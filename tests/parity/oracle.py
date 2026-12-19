@@ -52,6 +52,34 @@ TONES = {
 }
 
 
+VOWEL_QUALITY = {"height", "centrality", "roundedness"}
+VOICING = {"voiced", "voiceless"}
+VOICING_MARKS = "\u0325\u030a\u032c"  # ring below, ring above, caron below
+
+
+def one_x_conventions(grapheme: str, labels: set[str]) -> set[str]:
+    """Where merkmal 1.0 changed a convention, not a fact, apply 1.x's.
+
+    Written independently of the C code (src/context.c). In 1.x's table, without
+    exception: vowels carry no voicing; consonants carry no vowel height,
+    centrality or roundedness; a devoiced or revoiced segment carries its base
+    letter's voicing.
+    """
+    import merkmal
+
+    if "vowel" in labels:
+        return labels - VOICING
+    if "consonant" in labels:
+        labels = {x for x in labels if ipa.FEATURE_CATEGORIES.get(x) not in VOWEL_QUALITY}
+    if labels & {"devoiced", "revoiced"} and not labels & VOICING:
+        base = "".join(c for c in unicodedata.normalize("NFD", grapheme) if c not in VOICING_MARKS)
+        try:
+            labels = labels | (VOICING & set(merkmal.get_features(base, system="descriptive")))
+        except Exception:  # noqa: BLE001 - base unknown to merkmal: nothing to add
+            pass
+    return labels
+
+
 def merkmal_projection() -> dict[str, frozenset[str]]:
     """grapheme -> labels, over 1.x's grapheme universe, from merkmal."""
     import merkmal
@@ -62,7 +90,7 @@ def merkmal_projection() -> dict[str, frozenset[str]]:
     table: dict[str, frozenset[str]] = {}
     for g in resources.load_sounds():
         try:
-            labels = merkmal.get_features(g, "descriptive")
+            labels = merkmal.get_features(g, system="descriptive")
         except Exception:  # noqa: BLE001 - merkmal does not know it: None
             continue
         tone = {}
@@ -74,12 +102,15 @@ def merkmal_projection() -> dict[str, frozenset[str]]:
                     tone[part] = int(lab[len(pre):])
             if lab in vocab:
                 out.add(lab)
+            elif lab == "with-friction":  # merkmal 1.0's name for 1.x's label
+                out.add("with-frication")
         if "tone-present" in labels:
             name = TONES.get((tone.get("onset"), tone.get("mid"), tone.get("offset")))
             if name:
                 out.add(name)
         if "labial" in out and out & finer_places:
             out.discard("labial")
+        out = one_x_conventions(g, out)
         if out:
             table[g] = frozenset(out)
     return table
@@ -92,6 +123,11 @@ def install_merkmal_features() -> None:
         reverse.setdefault(f, g)
     ipa._build_grapheme_table = lambda: table
     ipa._build_features_to_grapheme = lambda: reverse
+    # 2.0's lookup normalisation adds one equivalence to 1.x's (6e3497e): dark l
+    # (U+026B) is l + velarized (U+02E0), merkmal's own convention
+    import alteruphono.features as features_module
+
+    features_module._IPA_EQUIVALENCES["\u026b"] = "l\u02e0"
 
 
 # ---- fixed quantified forward ------------------------------------------------

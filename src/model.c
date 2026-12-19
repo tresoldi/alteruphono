@@ -361,7 +361,7 @@ static ap_status get_dist(ap_model *m, const char *a, const char *b, double *out
             m->dists = grown;
             m->dist_cap = cap;
         }
-        if (mk_system_segment_distance_with_weights(m->ctx->system, a, b, NULL, &d) != MK_OK) {
+        if (mk_system_segment_distance(m->ctx->system, a, b, NULL, &d) != MK_OK) {
             d = 1.0; /* not comparable */
         }
         m->dists[m->dist_count] = d;

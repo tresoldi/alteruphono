@@ -27,8 +27,8 @@ if(AP_ENABLE_SANITIZER AND MSVC)
 endif()
 
 # merkmal: an installed package first, else the sibling source tree.
-# alteruphono needs mk_system_inventory and mk_unicode_normalize (merkmal master,
-# 1a8a90c or later).
+# alteruphono needs merkmal 1.0.0 or later (its API, and the `descriptive`
+# conventions that the projection of src/context.c is written against).
 find_package(merkmal CONFIG QUIET)
 if(NOT merkmal_FOUND)
     if(NOT EXISTS "${AP_MERKMAL_SOURCE_DIR}/CMakeLists.txt")
@@ -42,6 +42,9 @@ if(NOT merkmal_FOUND)
 endif()
 if(NOT merkmal_VERSION)
     message(FATAL_ERROR "cannot determine the merkmal version")
+endif()
+if(merkmal_VERSION VERSION_LESS 1.0.0)
+    message(FATAL_ERROR "alteruphono needs merkmal 1.0.0 or later (found ${merkmal_VERSION})")
 endif()
 
 # Warnings for everything below this line (merkmal is already added above).

@@ -90,7 +90,7 @@ int main(void)
         const mk_system *sys = NULL;
         double d = 0.0;
         mk_registry_get_system(test_registry, "descriptive", &sys);
-        mk_system_segment_distance(sys, "p", "b", &d);
+        mk_system_segment_distance(sys, "p", "b", NULL, &d);
         CHECK(fabs(eta[1] - (0.75 - 2.0 * d)) < 1e-12);
     }
     {

@@ -46,4 +46,4 @@ python tests/parity/run_parity.py --cli build/parity/alteruphono-cli --oracle /t
 
 Two results agree when both are OK with identical output (graphemes, sorted features, and the partial flag of every element), or when both are errors of any kind.
 
-merkmal must be `master` at `1a8a90c` or later (it has `mk_system_inventory` and `mk_unicode_normalize`), checked out next to this repository. The parity record was made at `af81477`, the commit merged there.
+merkmal must be 1.0.0 or later, checked out next to this repository, with its Python package installed for the oracle (`pip install <merkmal checkout>`). The M1 record was made at merkmal `af81477`; the merkmal 1.0 record (PARITY.md, "merkmal 1.0") at 1.0.0 (`4afaf59`).

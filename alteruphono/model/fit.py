@@ -62,13 +62,13 @@ def vec(g: str) -> np.ndarray:
     if g in ("#", "-"):
         return np.zeros(WIDTH)
     try:
-        return np.array(merkmal.feature_vector(g, SYSTEM), dtype=float)
+        return np.array(merkmal.feature_vector(g, system=SYSTEM), dtype=float)
     except Exception:  # noqa: BLE001 - unknown to merkmal: no features
         return np.zeros(WIDTH)
 
 
-WIDTH = len(merkmal.vector_labels(SYSTEM))
-LABELS = list(merkmal.vector_labels(SYSTEM))
+WIDTH = len(merkmal.vector_labels(system=SYSTEM))
+LABELS = list(merkmal.vector_labels(system=SYSTEM))
 VOWEL_DIM = LABELS.index("vocoid")
 
 
