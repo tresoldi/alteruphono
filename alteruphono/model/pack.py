@@ -18,7 +18,7 @@ def export(path, names, theta, rules, system="descriptive", note=""):
     """rules: (text, weight) pairs, in order (the fitter's Catalogue.rules)."""
     import merkmal  # only the exporter needs merkmal's Python package
 
-    lines = [MAGIC, f"system\t{system}", "labels\t" + "\t".join(merkmal.vector_labels(system))]
+    lines = [MAGIC, f"system\t{system}", "labels\t" + "\t".join(merkmal.vector_labels(system=system))]
     if note:
         lines.append("% " + note.replace("\n", " "))
     for n, v in zip(names, theta):

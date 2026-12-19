@@ -3,6 +3,12 @@
 
 #include "alteruphono.h"
 
+/* merkmal 1.0's API: mk_system_segment_distance takes score options, and its
+ * `descriptive` conventions are those the projection rules of context.c undo */
+#if !defined(MK_VERSION_MAJOR) || MK_VERSION_MAJOR < 1
+#error "alteruphono needs merkmal 1.0.0 or later"
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 
@@ -85,6 +91,11 @@ struct ap_context {
     uint32_t tone_label[5];       /* falling, mid, low, high, rising */
     uint32_t vocabulary_count;    /* labels 0..n-1 are the projection's vocabulary */
     int labial_label;             /* dropped by the projection where a finer place exists */
+    /* labels and categories read by the projection's convention rules
+     * (docs/v2/DESIGN.md 4.1, merkmal 1.0); -1 when absent; backness is 1.x's "centrality" */
+    int lab_vowel, lab_consonant, lab_voiced, lab_voiceless, lab_devoiced, lab_revoiced;
+    int lab_with_frication;
+    int cat_height, cat_backness, cat_roundedness;
 
     /* classes */
     api_class *classes;

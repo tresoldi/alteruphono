@@ -56,8 +56,8 @@ library and keeps the 1.x Python API. The design is
 
 ## Installation
 
-2.0 is built from source, next to a merkmal checkout (merkmal `master` at
-`1a8a90c` or later, which has the two merkmal calls 2.0 needs):
+2.0 is built from source, next to a merkmal checkout (merkmal 1.0.0 or later;
+the build refuses an older one):
 
 ```bash
 git clone https://github.com/tresoldi/merkmal.git

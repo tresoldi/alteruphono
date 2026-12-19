@@ -88,11 +88,50 @@ int main(void)
     CHECK(has_label(ctx, ts, "voiced") == 0);
     CHECK(ap_intern(ctx, "a\xcc\x82", &tone) == AP_OK);               /* â, NFD */
     CHECK(has_label(ctx, tone, "with_falling_tone") == 1);
+    {   /* merkmal 1.0 corrections, kept under D1 */
+        ap_seg s;
+        CHECK(ap_intern(ctx, "\xc3\xa7", &s) == AP_OK);                /* ç */
+        CHECK(has_label(ctx, s, "sibilant") == 0);
+        CHECK(ap_intern(ctx, "\xc7\x81", &s) == AP_OK);                /* ǁ */
+        CHECK(has_label(ctx, s, "alveolar") == 1);
+    }
 
-    /* 1.x lookup is exact over its grapheme universe: ASCII g is a key, ɡ is not */
-    CHECK(ap_grapheme_features(ctx, "g", &labels, &n, &found) == AP_OK && found == 1);
-    ap_strings_free(labels, n);
-    CHECK(ap_grapheme_features(ctx, "\xc9\xa1", &labels, &n, &found) == AP_OK && found == 0);
+    /* merkmal 1.0 conventions that the projection restores to 1.x's (context.c) */
+    {
+        ap_seg s;
+        CHECK(ap_intern(ctx, "a", &s) == AP_OK);                         /* no voicing on vowels */
+        CHECK(has_label(ctx, s, "voiced") == 0 && has_label(ctx, s, "vowel") == 1);
+        CHECK(ap_intern(ctx, "w", &s) == AP_OK);                         /* no vowel qualities on glides */
+        CHECK(has_label(ctx, s, "back") == 0 && has_label(ctx, s, "close") == 0);
+        CHECK(has_label(ctx, s, "rounded") == 0 && has_label(ctx, s, "labio-velar") == 1);
+        CHECK(ap_intern(ctx, "j", &s) == AP_OK);
+        CHECK(has_label(ctx, s, "front") == 0 && has_label(ctx, s, "palatal") == 1);
+        CHECK(ap_intern(ctx, "b\xcc\xa5", &s) == AP_OK);                /* b̥: base voicing kept */
+        CHECK(has_label(ctx, s, "devoiced") == 1 && has_label(ctx, s, "voiced") == 1);
+        CHECK(ap_intern(ctx, "t\xcc\xac", &s) == AP_OK);                /* t̬ */
+        CHECK(has_label(ctx, s, "revoiced") == 1 && has_label(ctx, s, "voiceless") == 1);
+        CHECK(ap_intern(ctx, "a\xcc\xa5", &s) == AP_OK);                /* ḁ: a vowel, no voicing */
+        CHECK(has_label(ctx, s, "devoiced") == 1 && has_label(ctx, s, "voiced") == 0);
+        CHECK(ap_intern(ctx, "\xc9\xbf", &s) == AP_OK);                /* ɿ: with-friction renamed */
+        CHECK(has_label(ctx, s, "with-frication") == 1);
+    }
+
+    /* ASCII g is a key of the 1.x universe; IPA ɡ (U+0261) is not, but a miss
+     * is retried through the lookup normalisation (6e3497e), so it resolves to
+     * the same labels as g */
+    {
+        char **g_labels = NULL;
+        size_t g_n = 0;
+        size_t k;
+        CHECK(ap_grapheme_features(ctx, "g", &g_labels, &g_n, &found) == AP_OK && found == 1);
+        CHECK(ap_grapheme_features(ctx, "\xc9\xa1", &labels, &n, &found) == AP_OK && found == 1);
+        CHECK(n == g_n);
+        for (k = 0; k < n && k < g_n; k++) {
+            CHECK(strcmp(labels[k], g_labels[k]) == 0);
+        }
+        ap_strings_free(labels, n);
+        ap_strings_free(g_labels, g_n);
+    }
 
     /* reverse lookup, first match in 1.x file order */
     {

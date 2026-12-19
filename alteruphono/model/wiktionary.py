@@ -133,7 +133,7 @@ def convert(form: str, family: str) -> list[str]:
         # a doubled letter is two segments (a geminate or a long vowel written twice)
         segs.append(seg)
     for s in segs:
-        if not merkmal.is_segment(s, "descriptive"):
+        if not merkmal.is_segment(s, system="descriptive"):
             raise Unmapped(form)
     return segs
 

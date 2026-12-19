@@ -65,7 +65,7 @@ def dist(a: str, b: str) -> float:
     if a == b:
         return 0.0
     try:
-        return float(merkmal.distance(a, b, SYSTEM))
+        return float(merkmal.distance(a, b, system=SYSTEM))
     except Exception:  # noqa: BLE001 - not comparable
         return 1.0
 

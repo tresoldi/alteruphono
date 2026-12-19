@@ -219,6 +219,94 @@ static int tone_digit(const char *label, const char *prefix)
     return -1;
 }
 
+static int has_lab(const ap_labels *l, int id)
+{
+    return id >= 0 && api_labels_has(l, (uint32_t)id);
+}
+
+static void clear_lab(ap_labels *l, int id)
+{
+    if (id >= 0) {
+        api_labels_clear(l, (uint32_t)id);
+    }
+}
+
+/* Where merkmal 1.0 changed a convention, not a fact, restore 1.x's
+ * (docs/v2/DESIGN.md 4.1, PARITY.md "merkmal 1.0"); each holds without
+ * exception over 1.x's own table:
+ *  - a vowel carries no voicing label (merkmal 1.0 marks vowels `voiced`);
+ *  - a consonant carries no vowel height, backness or roundedness (merkmal 1.0
+ *    gives glides their vowel's qualities);
+ *  - a devoiced or revoiced segment carries its base letter's voicing (merkmal
+ *    1.0 drops it): the voicing merkmal gives the grapheme without U+0325,
+ *    U+030A and U+032C. */
+static ap_status convention_rules(ap_context *ctx, const char *grapheme, ap_labels *out)
+{
+    uint32_t j;
+
+    if (has_lab(out, ctx->lab_vowel)) {
+        clear_lab(out, ctx->lab_voiced);
+        clear_lab(out, ctx->lab_voiceless);
+        return AP_OK;
+    }
+    if (has_lab(out, ctx->lab_consonant)) {
+        for (j = 0; j < ctx->vocabulary_count; j++) {
+            int c = ctx->label_category[j];
+            if (c >= 0 && (c == ctx->cat_height || c == ctx->cat_backness || c == ctx->cat_roundedness)) {
+                api_labels_clear(out, j);
+            }
+        }
+    }
+    if ((has_lab(out, ctx->lab_devoiced) || has_lab(out, ctx->lab_revoiced))
+        && !has_lab(out, ctx->lab_voiced) && !has_lab(out, ctx->lab_voiceless)) {
+        char *nfd = NULL;
+        char *base;
+        const char *r;
+        char *w;
+        mk_string_list *list = NULL;
+        mk_status ms = mk_unicode_normalize(grapheme, MK_NFD, &nfd);
+        if (ms == MK_ERR_OOM) {
+            return AP_ERR_OOM;
+        }
+        if (ms != MK_OK) {
+            return AP_OK;
+        }
+        base = api_strdup(nfd);
+        mk_string_free(nfd);
+        if (base == NULL) {
+            return AP_ERR_OOM;
+        }
+        /* drop U+0325 (CC A5), U+030A (CC 8A), U+032C (CC AC) */
+        for (r = base, w = base; *r != '\0';) {
+            if ((unsigned char)r[0] == 0xCC && ((unsigned char)r[1] == 0xA5 || (unsigned char)r[1] == 0x8A
+                                               || (unsigned char)r[1] == 0xAC)) {
+                r += 2;
+            } else {
+                *w++ = *r++;
+            }
+        }
+        *w = '\0';
+        ms = mk_system_grapheme_features(ctx->system, base, &list);
+        free(base);
+        if (ms == MK_ERR_OOM) {
+            return AP_ERR_OOM;
+        }
+        if (ms == MK_OK) {
+            size_t k;
+            for (k = 0; k < mk_string_list_size(list); k++) {
+                const char *lab = mk_string_list_get(list, k);
+                if (strcmp(lab, "voiced") == 0 && ctx->lab_voiced >= 0) {
+                    api_labels_set(out, (uint32_t)ctx->lab_voiced);
+                } else if (strcmp(lab, "voiceless") == 0 && ctx->lab_voiceless >= 0) {
+                    api_labels_set(out, (uint32_t)ctx->lab_voiceless);
+                }
+            }
+            mk_string_list_free(list);
+        }
+    }
+    return AP_OK;
+}
+
 /* merkmal labels -> alteruphono-1 labels (docs/v2/DESIGN.md section 4.1):
  * keep the 1.x vocabulary, drop merkmal's hierarchical `labial` where a finer
  * place is present, and map
@@ -257,11 +345,22 @@ static ap_status project(ap_context *ctx, const char *grapheme, ap_labels *out, 
             offset = d;
         } else if (strcmp(label, "tone-present") == 0) {
             tone = 1;
+        } else if (strcmp(label, "with-friction") == 0) {
+            /* merkmal 1.0 renamed 1.x's (and merkmal 0.9's) `with-frication` */
+            if (ctx->lab_with_frication >= 0) {
+                api_labels_set(out, (uint32_t)ctx->lab_with_frication);
+            }
         } else if (api_strmap_get(&ctx->label_index, label, &id) && id < ctx->vocabulary_count) {
             api_labels_set(out, id);
         }
     }
     mk_string_list_free(list);
+    {
+        ap_status st = convention_rules(ctx, grapheme, out);
+        if (st != AP_OK) {
+            return st;
+        }
+    }
     /* merkmal's `labial` is a major-place label above bilabial/labio-dental;
      * 1.x uses it only as the place of segments with no finer place (ʘ).
      * Keep it only when it is the sole place label. */
@@ -745,6 +844,23 @@ static ap_status context_init(ap_context *ctx)
     {
         uint32_t id;
         ctx->labial_label = api_strmap_get(&ctx->label_index, "labial", &id) ? (int)id : -1;
+        ctx->lab_vowel = api_strmap_get(&ctx->label_index, "vowel", &id) ? (int)id : -1;
+        ctx->lab_consonant = api_strmap_get(&ctx->label_index, "consonant", &id) ? (int)id : -1;
+        ctx->lab_voiced = api_strmap_get(&ctx->label_index, "voiced", &id) ? (int)id : -1;
+        ctx->lab_voiceless = api_strmap_get(&ctx->label_index, "voiceless", &id) ? (int)id : -1;
+        ctx->lab_devoiced = api_strmap_get(&ctx->label_index, "devoiced", &id) ? (int)id : -1;
+        ctx->lab_revoiced = api_strmap_get(&ctx->label_index, "revoiced", &id) ? (int)id : -1;
+        ctx->lab_with_frication = api_strmap_get(&ctx->label_index, "with-frication", &id) ? (int)id : -1;
+        ctx->cat_height = ctx->cat_backness = ctx->cat_roundedness = -1;
+        for (i = 0; i < ctx->category_count; i++) {
+            if (strcmp(ctx->category_names[i], "height") == 0) {
+                ctx->cat_height = (int)i;
+            } else if (strcmp(ctx->category_names[i], "centrality") == 0) {
+                ctx->cat_backness = (int)i;
+            } else if (strcmp(ctx->category_names[i], "roundedness") == 0) {
+                ctx->cat_roundedness = (int)i;
+            }
+        }
         for (i = 0; i < 5; i++) {
             if (!api_strmap_get(&ctx->label_index, tones[i], &ctx->tone_label[i])) {
                 return AP_ERR_INVALID_ARGUMENT;

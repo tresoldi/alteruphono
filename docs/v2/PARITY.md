@@ -164,3 +164,82 @@ The uncached Python parse is no faster than 1.x. The C parse takes 1.5 µs; the 
 | C, cold caches | 100–200 µs | every catalogue rule runs once per new environment |
 
 DESIGN §9's targets were ≥ 20× (met) and ≤ 0.2 µs per opportunity in C. The second is **not met**: it comes to about 0.3–0.4 µs per *candidate*, including the Python crossing.
+
+## merkmal 1.0 (2026-12-19)
+
+merkmal 1.0.0 (`4afaf59`) arrived 288 commits after the merkmal that M1 used (`af81477`, from 0.9). Its C API was consolidated, and its `descriptive` system was rebuilt from CLTS. This section records what that changes for alteruphono, measured with this harness. The setup was:
+- oracle: 1.x at `b466d90`, with `3fdb52b` applied;
+- merkmal 1.0's Python package for the oracle;
+- run seed 20261113;
+- blindrec's stream regenerated from Index Diachronica: 50,000 cases.
+
+### The API
+
+The only call that alteruphono used and that is gone is `mk_system_segment_distance_with_weights`. The change model now calls `mk_system_segment_distance`, which takes score options; NULL gives the defaults. merkmal's Python functions take `system=` as a keyword only.
+
+Every Python call in `alteruphono/model/` and in the oracle passed it positionally, so every one would have raised. In the oracle the error would have been silent: its `except` turns an error into "merkmal does not know this grapheme". The build now refuses a merkmal older than 1.0.0.
+
+### Features: four conventions changed, and the projection restores them
+
+Over the 7,356 graphemes of 1.x's `sounds.tsv`, the unchanged projection of M1 gives labels different from 1.x for **2,166** graphemes with merkmal 1.0; with merkmal 0.9 it was 14. Almost all of the change is convention, not fact.
+
+Each of the following conventions holds without exception in 1.x's own table, so the projection applies it. The rules are in `src/context.c` (`convention_rules`) and, written independently, in `tests/parity/oracle.py` (`one_x_conventions`).
+
+| merkmal 1.0 | graphemes | 1.x convention, now applied by the projection |
+|---|--:|---|
+| vowels are `voiced` | 1,501 | a vowel carries no voicing label |
+| glides take their vowel's height, backness and rounding (`w`: close, back, rounded) | 194 | a consonant carries no height, centrality or roundedness |
+| `b̥` has `devoiced` and no voicing; `t̬` has `revoiced` and no voicing | 349 | a devoiced or revoiced segment carries its base letter's voicing: merkmal's voicing for the grapheme without U+0325, U+030A and U+032C. This reproduces 1.x on 393 of 394 graphemes; the exception, `k̬`, is a 1.x inconsistency (it is voiced in 1.x, while `p̬` is voiceless) |
+| `with-friction` | 11 | 1.x's (and merkmal 0.9's) spelling `with-frication` |
+
+The lowered mid vowels (`ê̞ː`, `ô̞` and 6 more) were among M1's 11 differences. merkmal 1.0 now describes them as 1.x does (`mid`), so they no longer differ.
+
+### Features: what still differs (96 graphemes, all kept under D1)
+
+| grapheme(s) | 1.x | merkmal 1.0 (projected) | count |
+|---|---|---|--:|
+| `ç` and its variants | `sibilant` | not a sibilant | 44 |
+| `ǁ` and the other lateral clicks | no place | `alveolar` | 44 |
+| `ts̪ʰ` | not a sibilant | `sibilant` | 1 |
+| `k̬` | `voiced` | `voiceless` (its base letter's voicing) | 1 |
+| `ʈʂː`, `ǃǃ`, `ⁿgǃ`, and three unresolved graphemes | as in M1 | as in M1 | 6 |
+
+### Parity on merkmal 1.0
+
+| stream | cases | engine: C vs oracle(merkmal) | features: oracle(merkmal) vs oracle(1x) |
+|---|--:|--:|---|
+| catalogue | 1,602 | **0** | 19, all feature-only: `ç` without `sibilant`, and `ɫ` resolved |
+| regression | 5 | **0** | 0 |
+| blindrec (gate G1) | 50,000 | **0** | 3, all feature-only: an output `ç` without `sibilant`; **output graphemes identical in all 50,000** |
+| random | 200,000 | **0** | 3,126 (M1: 789). 18 change graphemes (M1: 4): 12 through `ɫ`, 3 through `ʈʂː`, 2 through `ç`, and 1 more |
+
+The `ç` cases that change graphemes are corrections. For example, `C → # @0[+voiceless,-voiced]` on `ʝ`:
+- with 1.x's table it stays `ʝ`, because 1.x's `ç` is a sibilant and so is not the voiceless partner of `ʝ`;
+- with merkmal 1.0 it gives `ç`.
+
+**`ɫ` is not a merkmal change.** alteruphono `6e3497e` (PR #2) made the lookup normalisation map `ɫ` to `lˠ`, but did not update the oracle. With merkmal 0.9 or 1.0 alike, that left the C engine and the oracle disagreeing on every case with `ɫ`: 2 catalogue cases and 3 of the first 2,000 random cases. The oracle now applies the same equivalence when it runs on merkmal features, and the engine comparison is 0 everywhere.
+
+`tests/c/test_context.c` also still expected the pre-`6e3497e` behaviour for IPA `ɡ`, so it had failed on `master` since that commit; that commit only ran the Python tests. It now expects `ɡ` to resolve as `g`.
+
+### The change model
+
+merkmal 1.0's `descriptive` feature vectors have **281 columns**; 0.9's had 62. The new columns include `Manner=…` and the parts of clusters (`c1:`…`c3:`). The pack loader checks a pack's columns against merkmal's, so a pack fitted with 0.9 is **refused** with a clear error, not mis-read.
+
+Segment distances moved too:
+
+| pair | 0.9 | 1.0 |
+|---|--:|--:|
+| d(p, b) | 0.125 | 0.143 |
+| d(k, x) | 0.238 | 0.270 |
+| d(i, j) | 0.326 | 0.169 |
+| d(u, w) | 0.387 | 0.227 |
+
+M3–M4b's fitted parameters therefore belong to merkmal 0.9; to be used with 1.0, the model must be refitted. The fitting data are not in this environment, so that refit is not done here.
+
+blindrec's v16 packs and results stay reproducible with the vendored copy built against merkmal 0.9 (`af81477`/`1a8a90c`).
+
+### Checks
+
+- C tests (6 suites) pass under gcc and clang with `-Werror`, ASan and UBSan; new checks in `test_context.c` cover the four rules and two of the D1 cases.
+- The four fuzzers ran 15 s each with no failure.
+- The Python suite passes: 219 tests.

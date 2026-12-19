@@ -4,6 +4,30 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### merkmal 1.0
+- Builds against merkmal 1.0.0 and requires it (CMake and the C headers refuse an older
+  merkmal). `mk_system_segment_distance_with_weights` is gone; the change model calls
+  `mk_system_segment_distance` with default score options. The Python model code passes
+  `system=` by keyword, as merkmal 1.0's Python API requires.
+- The `alteruphono-1` projection gains four rules, because merkmal 1.0 changed conventions,
+  not facts: `with-friction` is read as 1.x's `with-frication`; a vowel carries no voicing
+  label; a consonant carries no vowel height, centrality or roundedness (merkmal 1.0 gives
+  glides their vowel's qualities); a devoiced or revoiced segment carries its base letter's
+  voicing. Without them 2,166 of 1.x's 7,356 graphemes would change labels; with them, 96
+  (old merkmal: 14).
+- **Behaviour change to note:** the 96 are facts on which merkmal 1.0 corrects 1.x, kept
+  under decision D1 (merkmal's values win): `ç` is not a sibilant (44 graphemes), a lateral
+  click `ǁ` is alveolar (44), `ts̪ʰ` is a sibilant, `k̬` and `ʈʂː` are voiceless, plus the
+  5 of M1. On blindrec's 50,000-application stream the output graphemes are identical; 3
+  outputs carry `ç` without `sibilant`. Details in docs/v2/PARITY.md, "merkmal 1.0".
+- Parity: 0 engine disagreements with the oracle on 251,607 cases (catalogue, regression,
+  blindrec's stream, 200,000 random).
+- **Change-model packs** built with an earlier merkmal are refused at load (merkmal 1.0's
+  feature vectors have 281 columns, not 62), and segment distances moved (d(p, b)
+  0.125 -> 0.143, d(i, j) 0.326 -> 0.169); the model must be refitted to be used with 1.0.
+- `tests/c/test_context.c` now expects IPA ɡ to resolve, as the fix below intended (the C
+  test had been left at the earlier behaviour).
+
 ### Fixed: grapheme_features now normalises alternate codepoints, as sound() does
 - `ap_grapheme_features` (and so `IPAFeatureSystem.grapheme_to_features`) looked graphemes up
   literally in the 1.x universe, so IPA ɡ (U+0261), and with it ɡʱ and ɡʲ, returned no features
