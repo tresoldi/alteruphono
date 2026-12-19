@@ -24,7 +24,13 @@ All notable changes to AlteruPhono will be documented in this file.
   blindrec's stream, 200,000 random).
 - **Change-model packs** built with an earlier merkmal are refused at load (merkmal 1.0's
   feature vectors have 281 columns, not 62), and segment distances moved (d(p, b)
-  0.125 -> 0.143, d(i, j) 0.326 -> 0.169); the model must be refitted to be used with 1.0.
+  0.125 -> 0.143, d(i, j) 0.326 -> 0.169).
+- **The change model is refitted on merkmal 1.0** (docs/v2/CALIBRATION_MERKMAL1.md): same
+  code, inputs (re-verified by sha256) and seeds. M3-M4b's conclusions hold: M4 still fails
+  on the ECE of P(change), and M4b's two gates still pass on Turkic, the fresh family. Two
+  results moved against the model: Vietic's post hoc Q1 now misses (upper bound +0.005), and
+  the l/r asymmetry check no longer covers 0. The v16 packs are rebuilt locally (never
+  committed). The C scorer matches the Python fitter to 1.1e-14.
 - `tests/c/test_context.c` now expects IPA ɡ to resolve, as the fix below intended (the C
   test had been left at the earlier behaviour).
 

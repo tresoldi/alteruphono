@@ -42,3 +42,4 @@ The goal had two parts:
 - **Real tracks** (v16 with `v16_real.pack` on Romance, Germanic and Tukanoan): not run, because their data are not in this environment.
 - **Release.** 2.0 is merged into alteruphono `master` after merkmal's branch (2026-11-14), but not tagged. The tags `v1.0.0rc1` and `v1.0.0rc1-simultaneous` exist locally only (the push was refused).
 - **merkmal.** Its inventory and normalisation API is merged into merkmal `master` (`1a8a90c`); 2.0 builds against it.
+- **merkmal 1.0 (2026-12-19).** alteruphono now builds against merkmal 1.0.0 and needs it (PARITY.md, "merkmal 1.0"). The change model was refitted on 1.0, and the conclusions above hold (CALIBRATION_MERKMAL1.md). The numbers in this report are the merkmal 0.9 ones.
