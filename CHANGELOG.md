@@ -4,6 +4,37 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Derivations (docs/ROADMAP.md, milestone C1)
+- `alteruphono.derivation`, which makes a reconstruction executable:
+  - `Law`: a rule with `id`, `source`, `locus` and `note`;
+  - `Cascade`: ordered laws, where the order is the relative chronology;
+  - `Cascade.derive`: a step-by-step trace;
+  - `Cascade.antecedents`: backward through a whole cascade, with every candidate verified
+    forward, since single-rule `backward` over-generates;
+  - `check`: the residue against an attested reflex, aligned with merkmal's distance;
+  - `audit`: the regularity test over a cognate table, with regular rates, the work each
+    law did, idle laws and residue patterns;
+  - `reconstruct`: the proto-forms that derive every daughter's reflex, or, on conflict,
+    the daughters each candidate fails.
+
+  Cascades round-trip through JSON with their provenance.
+- C API: `ap_segment_distance`, merkmal's segment dissimilarity in the context's system
+  (additive; ABI unchanged). Python: `_native.segment_distance`.
+- **The derivation layer is in C** (`src/derivation.c`; all additions, ABI unchanged):
+  - `ap_cascade_*`: laws with provenance;
+  - `ap_cascade_derive` and `ap_derivation_*`: stage-by-stage traces;
+  - `ap_cascade_antecedents`: verified backward search, with a per-stage limit and a
+    completeness flag;
+  - `ap_cascade_check` and `ap_check_*`: residue as `ap_residue` records, with
+    `AP_SEG_GAP` for a gap.
+
+  `alteruphono.derivation` now wraps it. The pure-Python version is kept as the test
+  oracle (`tests/derivation_reference.py`), and the two agree exactly on 400 random
+  cascades from the catalogue. The C layer has a unit test and a new fuzz target,
+  `fuzz_derivation`.
+- `Cascade.antecedents` now refuses `limit < 1`. `check` now reads the attested form the
+  way it reads every other form: as text, re-parsed.
+
 ### merkmal 1.0
 - Builds against merkmal 1.0.0 and requires it (CMake and the C headers refuse an older
   merkmal). `mk_system_segment_distance_with_weights` is gone; the change model calls

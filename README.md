@@ -111,6 +111,33 @@ for proto in protos:
 # → # a p a #
 ```
 
+### Derivations: laws, chronology and the regularity test
+
+`alteruphono.derivation` makes a reconstruction executable: laws with their provenance,
+ordered cascades, verified backward search and a regularity audit
+([docs/ROADMAP.md](docs/ROADMAP.md)). The laws below are illustrative.
+
+```python
+from alteruphono.derivation import Cascade, check, reconstruct
+
+west = (Cascade("West").add("p > b / V _ V", id="lenition", source="handbook", locus="§12")
+                       .add("u > o / _ #", id="final-u"))
+east = Cascade("East")
+
+print(check("l u p u", west, "l u b o").explain())
+# *l u p u  (West)
+#   > l u b u   [lenition]
+#   > l u b o   [final-u]
+#   = l u b o: regular
+
+r = reconstruct({"West": "l u b o", "East": "l u p u"}, {"West": west, "East": east})
+print(r.forms)   # proto-forms that derive every reflex: (('l', 'u', 'p', 'u'),)
+```
+
+`audit(protos, cascades, reflexes)` runs the test over a whole cognate table. It reports
+regular rates per daughter, the cognate sets each law changed, laws that changed nothing,
+and the residue correspondences that no law accounts for.
+
 ### Command Line
 
 ```bash

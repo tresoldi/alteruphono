@@ -15,6 +15,7 @@
 
 #define CTX_NAME "alteruphono._native.context"
 #define RULE_NAME "alteruphono._native.rule"
+#define CASCADE_NAME "alteruphono._native.cascade"
 
 typedef struct native_ctx {
     mk_registry *registry;
@@ -775,6 +776,277 @@ static PyObject *grapheme_features(PyObject *self, PyObject *args)
     return t;
 }
 
+/* ---- derivations ---- */
+
+static void cascade_destroy(PyObject *capsule)
+{
+    ap_cascade *c = (ap_cascade *)PyCapsule_GetPointer(capsule, CASCADE_NAME);
+    PyObject *ctx = (PyObject *)PyCapsule_GetContext(capsule);
+
+    ap_cascade_free(c);
+    Py_XDECREF(ctx);
+}
+
+static ap_cascade *get_cascade(PyObject *ccap, native_ctx *n)
+{
+    ap_cascade *c = (ap_cascade *)PyCapsule_GetPointer(ccap, CASCADE_NAME);
+
+    if (c != NULL && get_ctx((PyObject *)PyCapsule_GetContext(ccap)) != n) {
+        PyErr_SetString(PyExc_ValueError, "cascade belongs to another context");
+        return NULL;
+    }
+    return c;
+}
+
+static const char *opt_str(PyObject *t, Py_ssize_t i)
+{
+    PyObject *o = PyTuple_GetItem(t, i);
+    return (o == NULL || o == Py_None) ? "" : PyUnicode_AsUTF8AndSize(o, NULL);
+}
+
+/* cascade_new(ctx, name, [(rule, id, source, locus, note), ...]) -> capsule */
+static PyObject *cascade_new(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *laws, *fast, *ccap;
+    const char *name;
+    native_ctx *n;
+    ap_cascade *c = NULL;
+    ap_status st;
+    Py_ssize_t i, len;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OsO", &cap, &name, &laws) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    fast = laws;
+    if ((len = PySequence_Size(fast)) < 0) {
+        return NULL;
+    }
+    Py_INCREF(fast);
+    st = ap_cascade_new(name, &c);
+    if (st != AP_OK) {
+        Py_DECREF(fast);
+        return raise_status(st, NULL, NULL);
+    }
+    for (i = 0; i < len; i++) {
+        PyObject *t = PySequence_GetItem(fast, i);
+        const char *f[5];
+        Py_ssize_t k;
+        ap_diagnosis d;
+        if (t == NULL) {
+            goto fail;
+        }
+        if (!PyTuple_Check(t) || PyTuple_Size(t) != 5) {
+            Py_DECREF(t);
+            PyErr_SetString(PyExc_TypeError, "a law is (rule, id, source, locus, note)");
+            goto fail;
+        }
+        for (k = 0; k < 5; k++) {
+            if ((f[k] = opt_str(t, k)) == NULL) {
+                Py_DECREF(t);
+                goto fail;
+            }
+        }
+        memset(&d, 0, sizeof(d));
+        st = ap_cascade_add(c, n->ctx, f[0], f[1], f[2], f[3], f[4], &d);
+        Py_DECREF(t);
+        if (st != AP_OK) {
+            raise_status(st, &d, NULL);
+            goto fail;
+        }
+    }
+    Py_DECREF(fast);
+    ccap = PyCapsule_New(c, CASCADE_NAME, cascade_destroy);
+    if (ccap == NULL) {
+        ap_cascade_free(c);
+        return NULL;
+    }
+    Py_INCREF(cap);
+    PyCapsule_SetContext(ccap, cap);
+    return ccap;
+fail:
+    Py_DECREF(fast);
+    ap_cascade_free(c);
+    return NULL;
+}
+
+static PyObject *stages_list(const ap_derivation *d)
+{
+    size_t i, count = ap_derivation_stage_count(d);
+    PyObject *out = PyList_New((Py_ssize_t)count);
+
+    if (out == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < count; i++) {
+        const ap_seg *s;
+        size_t sl;
+        PyObject *l;
+        ap_derivation_stage(d, i, &s, &sl);
+        if ((l = ids_to_list(s, sl)) == NULL) {
+            Py_DECREF(out);
+            return NULL;
+        }
+        PyList_SetItem(out, (Py_ssize_t)i, l);
+    }
+    return out;
+}
+
+/* cascade_derive(ctx, cascade, ids) -> [stage ids, ...] */
+static PyObject *cascade_derive(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *seq, *out;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_seg *in;
+    size_t len = 0;
+    ap_derivation *d = NULL;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO", &cap, &ccap, &seq) || (n = get_ctx(cap)) == NULL
+        || (c = get_cascade(ccap, n)) == NULL || (in = list_to_ids(seq, &len)) == NULL) {
+        return NULL;
+    }
+    st = ap_cascade_derive(n->ctx, c, in, len, &d);
+    free(in);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, PyExc_IndexError);
+    }
+    out = stages_list(d);
+    ap_derivation_free(d);
+    return out;
+}
+
+/* cascade_antecedents(ctx, cascade, ids, limit) -> ([form ids, ...], complete) */
+static PyObject *cascade_antecedents(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *seq, *out;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_seg *in;
+    size_t len = 0, i;
+    unsigned long limit;
+    ap_candidates *cands = NULL;
+    int complete = 0;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOOk", &cap, &ccap, &seq, &limit) || (n = get_ctx(cap)) == NULL
+        || (c = get_cascade(ccap, n)) == NULL || (in = list_to_ids(seq, &len)) == NULL) {
+        return NULL;
+    }
+    st = ap_cascade_antecedents(n->ctx, c, in, len, (size_t)limit, &cands, &complete);
+    free(in);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, PyExc_IndexError);
+    }
+    out = PyList_New((Py_ssize_t)ap_candidates_count(cands));
+    for (i = 0; out != NULL && i < ap_candidates_count(cands); i++) {
+        const ap_seg *s;
+        size_t sl;
+        PyObject *l;
+        ap_candidates_get(cands, i, &s, &sl);
+        if ((l = ids_to_list(s, sl)) == NULL) {
+            Py_CLEAR(out);
+            break;
+        }
+        PyList_SetItem(out, (Py_ssize_t)i, l);
+    }
+    ap_candidates_free(cands);
+    if (out == NULL) {
+        return NULL;
+    }
+    return Py_BuildValue("(NO)", out, complete ? Py_True : Py_False);
+}
+
+static PyObject *seg_or_none(ap_seg s)
+{
+    if (s == AP_SEG_GAP) {
+        Py_RETURN_NONE;
+    }
+    return PyLong_FromUnsignedLong((unsigned long)s);
+}
+
+/* cascade_check(ctx, cascade, proto ids, attested ids, gap)
+ *   -> (stages, attested ids, [(position, derived|None, attested|None, left, right), ...]) */
+static PyObject *cascade_check(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *pseq, *aseq, *stages = NULL, *att = NULL, *res = NULL;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_seg *p, *a;
+    size_t plen = 0, alen = 0, i;
+    double gap;
+    ap_check *ch = NULL;
+    ap_status st;
+    const ap_seg *as;
+    size_t asl;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOOOd", &cap, &ccap, &pseq, &aseq, &gap) || (n = get_ctx(cap)) == NULL
+        || (c = get_cascade(ccap, n)) == NULL || (p = list_to_ids(pseq, &plen)) == NULL) {
+        return NULL;
+    }
+    if ((a = list_to_ids(aseq, &alen)) == NULL) {
+        free(p);
+        return NULL;
+    }
+    st = ap_cascade_check(n->ctx, c, p, plen, a, alen, gap, &ch);
+    free(p);
+    free(a);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, PyExc_IndexError);
+    }
+    stages = stages_list(ap_check_derivation(ch));
+    ap_check_attested(ch, &as, &asl);
+    att = ids_to_list(as, asl);
+    res = PyList_New((Py_ssize_t)ap_check_residue_count(ch));
+    for (i = 0; res != NULL && i < ap_check_residue_count(ch); i++) {
+        ap_residue r;
+        PyObject *t;
+        ap_check_residue(ch, i, &r);
+        t = Py_BuildValue("(nNNkk)", (Py_ssize_t)r.position, seg_or_none(r.derived), seg_or_none(r.attested),
+                          (unsigned long)r.left, (unsigned long)r.right);
+        if (t == NULL) {
+            Py_CLEAR(res);
+            break;
+        }
+        PyList_SetItem(res, (Py_ssize_t)i, t);
+    }
+    ap_check_free(ch);
+    if (stages == NULL || att == NULL || res == NULL) {
+        Py_XDECREF(stages);
+        Py_XDECREF(att);
+        Py_XDECREF(res);
+        return NULL;
+    }
+    return Py_BuildValue("(NNN)", stages, att, res);
+}
+
+static PyObject *segment_distance(PyObject *self, PyObject *args)
+{
+    PyObject *cap;
+    const char *a, *b;
+    native_ctx *n;
+    double d = 1.0;
+    int comparable = 0;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "Oss", &cap, &a, &b) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    st = ap_segment_distance(n->ctx, a, b, &d, &comparable);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    if (!comparable) {
+        Py_RETURN_NONE;
+    }
+    return PyFloat_FromDouble(d);
+}
+
 static PyObject *class_features(PyObject *self, PyObject *args)
 {
     PyObject *cap;
@@ -991,6 +1263,11 @@ static PyMethodDef methods[] = {
     { "forward_many", forward_many, METH_VARARGS, "forward_many(ctx, rule, [[id]]) -> [[id]]" },
     { "backward", backward, METH_VARARGS, "backward(ctx, rule, [id]) -> [[id]]" },
     { "grapheme_features", grapheme_features, METH_VARARGS, "grapheme_features(ctx, g) -> labels | None" },
+    { "cascade_new", cascade_new, METH_VARARGS, "cascade_new(ctx, name, laws) -> cascade" },
+    { "cascade_derive", cascade_derive, METH_VARARGS, "cascade_derive(ctx, cascade, ids) -> stages" },
+    { "cascade_antecedents", cascade_antecedents, METH_VARARGS, "cascade_antecedents(ctx, cascade, ids, limit) -> (forms, complete)" },
+    { "cascade_check", cascade_check, METH_VARARGS, "cascade_check(ctx, cascade, proto, attested, gap) -> (stages, attested, residue)" },
+    { "segment_distance", segment_distance, METH_VARARGS, "segment_distance(ctx, a, b) -> float | None" },
     { "class_features", class_features, METH_VARARGS, "class_features(ctx, name) -> labels | None" },
     { "features_grapheme", features_grapheme, METH_VARARGS, "features_grapheme(ctx, labels) -> str | None" },
     { "model_load", model_load, METH_VARARGS, "model_load(ctx, text) -> model" },

@@ -166,6 +166,21 @@ int main(void)
         CHECK(clone == NULL && d.status == AP_ERR_INVALID_ARGUMENT);
     }
 
+    /* merkmal's segment distance */
+    {
+        double d = -1.0;
+        int cmp = -1;
+        CHECK(ap_segment_distance(NULL, "p", "b", &d, &cmp) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_segment_distance(ctx, "p", "p", &d, &cmp) == AP_OK && d == 0.0 && cmp == 1);
+        CHECK(ap_segment_distance(ctx, "p", "b", &d, &cmp) == AP_OK && cmp == 1 && d > 0.1 && d < 0.2);
+        {
+            double d2 = -1.0;
+            CHECK(ap_segment_distance(ctx, "b", "p", &d2, &cmp) == AP_OK && d2 == d);
+        }
+        CHECK(ap_segment_distance(ctx, "p", "o", &d, &cmp) == AP_OK && cmp == 1 && d > 0.9);
+        CHECK(ap_segment_distance(ctx, "p", "\xe2\x98\x83", &d, &cmp) == AP_OK && cmp == 0 && d == 1.0);
+    }
+
     ap_context_free(ctx);
     return test_finish("context");
 }
