@@ -178,6 +178,86 @@ AP_API ap_status ap_candidates_get(
 AP_API void ap_candidates_free(ap_candidates *candidates);
 
 
+/* ---- derivations (docs/ROADMAP.md, milestone C1) ----------------------------
+ *
+ * A cascade is the ordered laws of one line of descent, each a rule with its
+ * provenance (id, source, locus, note: strings, NULL or "" for none); the
+ * order is the relative chronology. Its rules are parsed in, and only valid
+ * with, the context given to ap_cascade_add.
+ *
+ * Forms. The functions here take and return *forms*: segments without word
+ * boundaries. A form is normalised as its written text: boundaries, "#"
+ * segments and empty graphemes are dropped, and the rest re-parsed as
+ * "# g1 g2 ... #", exactly as ap_parse_sequence reads it; every law sees that
+ * wrapped sequence, and its output is normalised again before the next law.
+ * Two forms are the same form when their graphemes are.
+ *
+ * ap_cascade_derive records every stage: stage 0 is the input, stage i the
+ * form after law i-1. ap_cascade_antecedents runs the cascade backward,
+ * undoing laws from last to first and keeping a proposal of ap_backward only
+ * if the law maps it back onto the current form; each stage keeps at most
+ * `limit` forms (>= 1), and *complete is 0 when a stage was cut short (the
+ * forms returned are then verified but not exhaustive). They come sorted by
+ * grapheme code points. ap_cascade_check derives a proto-form and aligns the
+ * output with an attested form (substitution: ap_segment_distance; a gap:
+ * `gap`); the residue is every aligned position where they differ. */
+
+typedef struct ap_cascade ap_cascade;
+typedef struct ap_derivation ap_derivation;
+typedef struct ap_check ap_check;
+
+/* a gap in a residue (a segment one side has and the other lacks) */
+#define AP_SEG_GAP ((ap_seg)0xFFFFFFFFu)
+
+typedef struct ap_residue {
+    size_t position;  /* index in the derived form (where the attested-only segment would go) */
+    ap_seg derived;   /* AP_SEG_GAP when only the attested form has a segment here */
+    ap_seg attested;  /* AP_SEG_GAP when only the derived form has one */
+    ap_seg left;      /* the derived form's neighbours; AP_SEG_BOUNDARY at an edge */
+    ap_seg right;
+} ap_residue;
+
+AP_API ap_status ap_cascade_new(const char *name, ap_cascade **out);
+AP_API void ap_cascade_free(ap_cascade *cascade);
+AP_API ap_status ap_cascade_add(
+    ap_cascade *cascade, ap_context *context, const char *rule,
+    const char *id, const char *source, const char *locus, const char *note,
+    ap_diagnosis *diagnosis);
+AP_API size_t ap_cascade_count(const ap_cascade *cascade);
+AP_API const char *ap_cascade_name(const ap_cascade *cascade);
+/* Borrowed strings, valid while the cascade lives; "" for an absent field. */
+AP_API ap_status ap_cascade_law(
+    const ap_cascade *cascade, size_t index, const char **rule, const char **id,
+    const char **source, const char **locus, const char **note);
+
+AP_API ap_status ap_cascade_derive(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *form, size_t length, ap_derivation **out);
+AP_API size_t ap_derivation_stage_count(const ap_derivation *derivation);
+AP_API ap_status ap_derivation_stage(
+    const ap_derivation *derivation, size_t index, const ap_seg **form, size_t *length);
+/* whether law `index` changed the form */
+AP_API ap_status ap_derivation_changed(const ap_derivation *derivation, size_t index, int *changed);
+AP_API void ap_derivation_free(ap_derivation *derivation);
+
+AP_API ap_status ap_cascade_antecedents(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *reflex, size_t length, size_t limit,
+    ap_candidates **out, int *complete);
+
+AP_API ap_status ap_cascade_check(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *proto, size_t proto_length,
+    const ap_seg *attested, size_t attested_length,
+    double gap, ap_check **out);
+AP_API const ap_derivation *ap_check_derivation(const ap_check *check);
+/* the attested form, normalised */
+AP_API ap_status ap_check_attested(const ap_check *check, const ap_seg **form, size_t *length);
+AP_API size_t ap_check_residue_count(const ap_check *check);
+AP_API ap_status ap_check_residue(const ap_check *check, size_t index, ap_residue *out);
+AP_API void ap_check_free(ap_check *check);
+
+
 /* ---- the change model (docs/v2/DESIGN.md 6; docs/v2/CALIBRATION_M4b.md) ----
  *
  * A pack is text: a version line, the merkmal system and its feature-vector

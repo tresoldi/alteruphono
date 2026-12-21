@@ -27,13 +27,19 @@ Nothing here decides between rival reconstructions. It makes each rival
 executable, so the evidence for and against it can be counted.
 
 Forms are space-separated segments without boundaries ("k w a t t u o r");
-word boundaries are added internally, so laws may refer to "#".
+word boundaries are added internally, so laws may refer to "#". A form is its
+written text: after every law it is re-read as "# g1 g2 ... #".
+
+The work is done in C (src/derivation.c, ``ap_cascade_*`` in
+include/alteruphono.h); this module holds the Python objects and the
+aggregations (``audit``, ``reconstruct``). The pure-Python reference it was
+ported from is tests/derivation_reference.py.
 """
 
 from __future__ import annotations
 
 import json
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
@@ -81,6 +87,14 @@ def _from_seq(seq) -> tuple[str, ...]:
 
 def _text(segs: tuple[str, ...]) -> str:
     return " ".join(segs)
+
+
+def _ids(segs: tuple[str, ...]) -> list[int]:
+    return [_core.seg_id(e) for e in _core.parse_sequence(" ".join(segs))]
+
+
+def _graphemes(ids) -> tuple[str, ...]:
+    return tuple(str(_core.element(i)) for i in ids)
 
 
 # ---------------------------------------------------------------------------
@@ -200,41 +214,38 @@ class Cascade:
     def __iter__(self):
         return iter(self.laws)
 
+    def _native(self):
+        key = tuple((law.rule, law.id, law.source, law.locus, law.note) for law in self.laws)
+        cached = self.__dict__.get("_native_cache")
+        if cached is None or cached[0] != key or cached[1] != self.name:
+            handle = _core._native.cascade_new(_core.context(), self.name, list(key))
+            cached = (key, self.name, handle)
+            self.__dict__["_native_cache"] = cached
+        return cached[2]
+
+    def _derivation(self, stages) -> Derivation:
+        forms = [_graphemes(st) for st in stages]
+        steps = tuple(Step(law, forms[k], forms[k + 1]) for k, law in enumerate(self.laws))
+        return Derivation(self.name, forms[0], steps)
+
     def derive(self, form: str | Iterable[str]) -> Derivation:
-        cur = _split(form)
-        start, steps = cur, []
-        for law in self.laws:
-            nxt = law.apply(cur)
-            steps.append(Step(law, cur, nxt))
-            cur = nxt
-        return Derivation(self.name, start, tuple(steps))
+        stages = _core._native.cascade_derive(_core.context(), self._native(), _ids(_split(form)))
+        return self._derivation(stages)
 
     def antecedents(self, reflex: str | Iterable[str], limit: int = 1000) -> Antecedents:
         """Run the cascade backward from ``reflex``.
 
-        Laws are undone from the last to the first. At each law, a proposal is
-        kept only if applying that law to it gives back the current form, so
-        what survives is exactly the set of forms the cascade derives the
-        reflex from (up to ``limit`` intermediate forms per stage).
+        Laws are undone from the last to the first. At each law, a proposal of
+        alteruphono's ``backward`` is kept only if applying that law to it
+        gives back the current form, so what survives is exactly the set of
+        forms the cascade derives the reflex from (up to ``limit`` forms per
+        stage; ``complete`` says whether a stage was cut short).
         """
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
         target = _split(reflex)
-        frontier, complete = {target}, True
-        for law in reversed(self.laws):
-            nxt = set()
-            for cur in sorted(frontier):
-                for cand in law.proposals(cur):
-                    if cand not in nxt and law.apply(cand) == cur:
-                        nxt.add(cand)
-                        if len(nxt) >= limit:
-                            complete = False
-                            break
-                if not complete and len(nxt) >= limit:
-                    break
-            frontier = nxt
-            if not frontier:
-                break
-        forms = tuple(sorted(f for f in frontier if self.derive(f).output == target))
-        return Antecedents(target, forms, complete)
+        forms, complete = _core._native.cascade_antecedents(_core.context(), self._native(), _ids(target), limit)
+        return Antecedents(_graphemes(_ids(target)), tuple(_graphemes(f) for f in forms), bool(complete))
 
     def to_dict(self) -> dict:
         d = {"name": self.name, "laws": [law.to_dict() for law in self.laws]}
@@ -279,49 +290,16 @@ class Residue:
 
 
 GAP = 0.55  # the change model's extraction uses the same gap cost (TRAINING_SPLIT.md 3)
-_DIST: dict[tuple[str, str], float] = {}
 
 
 def segment_distance(a: str, b: str) -> float:
     """merkmal's dissimilarity of two segments (1.0 when merkmal cannot compare them)."""
     if a == b:
         return 0.0
-    key = (a, b) if a < b else (b, a)
-    if key not in _DIST:
-        d = _core._native.segment_distance(_core.context(), a, b)
-        _DIST[key] = 1.0 if d is None else d
-    return _DIST[key]
-
-
-def _align(a: tuple[str, ...], b: tuple[str, ...]) -> list[tuple[str | None, str | None]]:
-    """Global alignment: substitution costs merkmal's distance, a gap GAP.
-
-    Deterministic: on equal cost a substitution is preferred, then a gap in
-    the attested form."""
-    n, m = len(a), len(b)
-    d = [[0.0] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        d[i][0] = i * GAP
-    for j in range(1, m + 1):
-        d[0][j] = j * GAP
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            d[i][j] = min(d[i - 1][j - 1] + segment_distance(a[i - 1], b[j - 1]),
-                          d[i - 1][j] + GAP, d[i][j - 1] + GAP)
-    out, i, j = [], n, m
-    eps = 1e-12
-    while i > 0 or j > 0:
-        if i > 0 and j > 0 and abs(d[i][j] - (d[i - 1][j - 1] + segment_distance(a[i - 1], b[j - 1]))) < eps:
-            out.append((a[i - 1], b[j - 1]))
-            i, j = i - 1, j - 1
-        elif i > 0 and abs(d[i][j] - (d[i - 1][j] + GAP)) < eps:
-            out.append((a[i - 1], None))
-            i -= 1
-        else:
-            out.append((None, b[j - 1]))
-            j -= 1
-    out.reverse()
-    return out
+    if b < a:
+        a, b = b, a
+    d = _core._native.segment_distance(_core.context(), a, b)
+    return 1.0 if d is None else d
 
 
 @dataclass(frozen=True)
@@ -343,20 +321,21 @@ class Check:
 
 
 def check(proto: str | Iterable[str], cascade: Cascade, attested: str | Iterable[str]) -> Check:
-    """Derive ``proto`` through ``cascade`` and compare with ``attested``."""
-    der = cascade.derive(proto)
-    att = _split(attested)
-    out = der.output
-    residue, pos = [], 0
-    for x, y in _align(out, att):
-        if x != y:
-            left = out[pos - 1] if pos > 0 else "#"
-            right_i = pos + 1 if x is not None else pos
-            right = out[right_i] if right_i < len(out) else "#"
-            residue.append(Residue(pos, x, y, left, right))
-        if x is not None:
-            pos += 1
-    return Check(der, att, tuple(residue))
+    """Derive ``proto`` through ``cascade`` and compare with ``attested``.
+
+    The derived and attested forms are aligned with merkmal's distance as the
+    substitution cost and ``GAP`` for a gap; on equal cost a substitution is
+    preferred, then a gap in the attested form."""
+    stages, att, res = _core._native.cascade_check(
+        _core.context(), cascade._native(), _ids(_split(proto)), _ids(_split(attested)), GAP)
+    der = cascade._derivation(stages)
+
+    def g(i):
+        return None if i is None else str(_core.element(i))
+
+    residue = tuple(Residue(pos, g(d), g(a), "#" if left == 0 else g(left), "#" if right == 0 else g(right))
+                    for pos, d, a, left, right in res)
+    return Check(der, _graphemes(att), residue)
 
 
 # ---------------------------------------------------------------------------

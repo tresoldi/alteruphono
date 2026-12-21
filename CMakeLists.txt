@@ -77,6 +77,7 @@ add_library(alteruphono
     src/forward.c
     src/backward.c
     src/model.c
+    src/derivation.c
     src/generated/compat1x.c
 )
 add_library(alteruphono::alteruphono ALIAS alteruphono)
@@ -118,7 +119,7 @@ endif()
 
 if(AP_BUILD_TESTS)
     include(CTest)
-    foreach(t context parser forward backward catalogue model)
+    foreach(t context parser forward backward catalogue model derivation)
         add_executable(test_${t} tests/c/test_${t}.c)
         target_link_libraries(test_${t} PRIVATE alteruphono)
         target_compile_options(test_${t} PRIVATE -UNDEBUG)
@@ -128,7 +129,7 @@ if(AP_BUILD_TESTS)
 endif()
 
 if(AP_BUILD_FUZZERS)
-    foreach(t parse_rule parse_sequence apply model_load)
+    foreach(t parse_rule parse_sequence apply model_load derivation)
         add_executable(fuzz_${t} fuzz/fuzz_${t}.c)
         target_link_libraries(fuzz_${t} PRIVATE alteruphono)
         target_link_options(fuzz_${t} PRIVATE -fsanitize=fuzzer,address,undefined)

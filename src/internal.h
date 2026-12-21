@@ -224,6 +224,13 @@ int api_match_one(
 ap_status api_syllable_roles(
     ap_context *ctx, const ap_seg *seq, size_t n, api_role *roles);
 
+/* Candidate sequences (backward, and a cascade's antecedents): each owned. */
+struct ap_candidates {
+    ap_seg **seqs;
+    size_t *lengths;
+    size_t count;
+};
+
 /* Growable segment buffer. */
 typedef struct api_segbuf {
     ap_seg *items;

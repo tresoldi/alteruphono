@@ -20,6 +20,20 @@ All notable changes to AlteruPhono will be documented in this file.
   Cascades round-trip through JSON with their provenance.
 - C API: `ap_segment_distance`, merkmal's segment dissimilarity in the context's system
   (additive; ABI unchanged). Python: `_native.segment_distance`.
+- **The derivation layer is in C** (`src/derivation.c`; all additions, ABI unchanged):
+  - `ap_cascade_*`: laws with provenance;
+  - `ap_cascade_derive` and `ap_derivation_*`: stage-by-stage traces;
+  - `ap_cascade_antecedents`: verified backward search, with a per-stage limit and a
+    completeness flag;
+  - `ap_cascade_check` and `ap_check_*`: residue as `ap_residue` records, with
+    `AP_SEG_GAP` for a gap.
+
+  `alteruphono.derivation` now wraps it. The pure-Python version is kept as the test
+  oracle (`tests/derivation_reference.py`), and the two agree exactly on 400 random
+  cascades from the catalogue. The C layer has a unit test and a new fuzz target,
+  `fuzz_derivation`.
+- `Cascade.antecedents` now refuses `limit < 1`. `check` now reads the attested form the
+  way it reads every other form: as text, re-parsed.
 
 ### merkmal 1.0
 - Builds against merkmal 1.0.0 and requires it (CMake and the C headers refuse an older

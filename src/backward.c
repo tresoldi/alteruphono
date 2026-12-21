@@ -7,12 +7,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct ap_candidates {
-    ap_seg **seqs;
-    size_t *lengths;
-    size_t count;
-};
-
 /* One reconstructed position: either an element, or a choice/set token of
  * the rule's ante (its alternatives are expanded at the end). */
 typedef struct recon_item {
