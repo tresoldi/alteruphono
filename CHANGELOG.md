@@ -4,6 +4,20 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Interchange records (docs/ROADMAP.md, milestone C5; docs/INTERCHANGE.md)
+- `alteruphono.interchange`: `record_cascade`, `record_audit`, `record_chronology`,
+  `record_induction` and `record_comparison` run the computation and return a versioned
+  record: kind, role, payload, inputs, compute record, watermarks, and a SHA-256
+  `bundle_id` over canonical JSON. Also `cascade_from_record` and `validate`.
+- Constitutional constraints built in:
+  - reflex tables are `q` tableaux with hypothesised grouping (`set_ref`, never
+    `cognate_set_id`);
+  - induced laws are `q`;
+  - classes are carried with their extension and the class-pack digest;
+  - chronology precedences are `beats_reverse`, with the rivals not tested listed;
+  - there is no `claim_record`, and `not_for_claim` is always set (plus `unpinned_code`
+    when the commit cannot be pinned).
+
 ### Rival hypotheses (docs/ROADMAP.md, milestone C4)
 - `alteruphono.hypotheses`:
   - `Hypothesis`: a name, proto-forms, cascades and a source;
