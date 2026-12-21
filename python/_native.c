@@ -913,9 +913,14 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
     ap_cascade *c = NULL;
     ap_status st;
     Py_ssize_t i, len;
+    Py_ssize_t max_onset = 0;
 
     (void)self;
-    if (!PyArg_ParseTuple(args, "OsO", &cap, &name, &laws) || (n = get_ctx(cap)) == NULL) {
+    if (!PyArg_ParseTuple(args, "OsO|n", &cap, &name, &laws, &max_onset) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    if (max_onset < 0) {
+        PyErr_SetString(PyExc_ValueError, "max_onset must be at least 1");
         return NULL;
     }
     fast = laws;
@@ -927,6 +932,10 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
     if (st != AP_OK) {
         Py_DECREF(fast);
         return raise_status(st, NULL, NULL);
+    }
+    if (max_onset > 0 && (st = ap_cascade_set_max_onset(c, (size_t)max_onset)) != AP_OK) {
+        raise_status(st, NULL, NULL);
+        goto fail;
     }
     for (i = 0; i < len; i++) {
         PyObject *t = PySequence_GetItem(fast, i);
@@ -1365,7 +1374,7 @@ static PyMethodDef methods[] = {
     { "forward_many", forward_many, METH_VARARGS, "forward_many(ctx, rule, [[id]]) -> [[id]]" },
     { "backward", backward, METH_VARARGS, "backward(ctx, rule, [id]) -> [[id]]" },
     { "grapheme_features", grapheme_features, METH_VARARGS, "grapheme_features(ctx, g) -> labels | None" },
-    { "cascade_new", cascade_new, METH_VARARGS, "cascade_new(ctx, name, laws) -> cascade" },
+    { "cascade_new", cascade_new, METH_VARARGS, "cascade_new(ctx, name, laws[, max_onset]) -> cascade" },
     { "cascade_derive", cascade_derive, METH_VARARGS, "cascade_derive(ctx, cascade, ids) -> stages" },
     { "cascade_antecedents", cascade_antecedents, METH_VARARGS, "cascade_antecedents(ctx, cascade, ids, limit) -> (forms, complete)" },
     { "cascade_check", cascade_check, METH_VARARGS, "cascade_check(ctx, cascade, proto, attested, gap) -> (stages, attested, residue)" },

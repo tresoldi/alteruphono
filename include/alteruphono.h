@@ -160,6 +160,13 @@ AP_API ap_status ap_render_sequence(
 AP_API ap_status ap_rule_parse(
     ap_context *context, const char *text, ap_rule **out, ap_diagnosis *diagnosis);
 AP_API void ap_rule_free(ap_rule *rule);
+/* The longest onset the syllabifier builds for this rule's "_.onset",
+ * "_.nucleus" and "_.coda" (default 3, as 1.x). It is a property of the
+ * language: 1 for a language without complex onsets (Quechua, Hausa), where
+ * the default, which maximises onsets by sonority alone, would make "p j" or
+ * "k n" an onset. Onset clusters must still rise in sonority. Word-initial
+ * clusters are onsets whatever the limit. n must be at least 1. */
+AP_API ap_status ap_rule_set_max_onset(ap_rule *rule, size_t n);
 /* The rule's token tree as JSON (the shape of 1.x's Rule dataclass); owned. */
 AP_API ap_status ap_rule_to_json(const ap_context *context, const ap_rule *rule, char **out);
 
@@ -238,6 +245,9 @@ AP_API ap_status ap_cascade_add(
     ap_cascade *cascade, ap_context *context, const char *rule,
     const char *id, const char *source, const char *locus, const char *note,
     ap_diagnosis *diagnosis);
+/* The longest syllable onset for every law of the cascade, those already
+ * added and those added later (see ap_rule_set_max_onset). */
+AP_API ap_status ap_cascade_set_max_onset(ap_cascade *cascade, size_t n);
 AP_API size_t ap_cascade_count(const ap_cascade *cascade);
 AP_API const char *ap_cascade_name(const ap_cascade *cascade);
 /* Borrowed strings, valid while the cascade lives; "" for an absent field. */

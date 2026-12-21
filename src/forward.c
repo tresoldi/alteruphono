@@ -135,7 +135,7 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
             }
             continue;
         }
-        if (!api_match_one(f->ctx, f->seq[start + i], at, f->roles, f->roles_len, start + i, &b[i])) {
+        if (!api_match_one(f->ctx, f->seq[start + i], at, f->roles, f->roles_len, start + i, f->n, &b[i])) {
             return AP_OK;
         }
     }
@@ -242,7 +242,7 @@ typedef struct qmatch {
 
 static int qm_one(qmatch *q, size_t pos, const api_tok *tok)
 {
-    return api_match_one(q->f->ctx, q->f->seq[pos], tok, q->f->roles, q->f->roles_len, pos, &q->elem_b[pos]);
+    return api_match_one(q->f->ctx, q->f->seq[pos], tok, q->f->roles, q->f->roles_len, pos, q->f->n, &q->elem_b[pos]);
 }
 
 /* Left phase: token ti (counting down), elements end before `edge`.
@@ -452,7 +452,7 @@ static ap_status forward_rules(
         if (roles == NULL) {
             return AP_ERR_OOM;
         }
-        st = api_syllable_roles(ctx, input, length, roles);
+        st = api_syllable_roles(ctx, input, length, rules[0]->max_onset, roles);
         if (st != AP_OK) {
             free(roles);
             return st;

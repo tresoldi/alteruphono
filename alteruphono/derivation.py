@@ -242,11 +242,23 @@ class Antecedents:
 
 @dataclass
 class Cascade:
-    """The ordered laws of one line of descent; the order is the chronology."""
+    """The ordered laws of one line of descent; the order is the chronology.
+
+    ``max_onset`` is the longest syllable onset the laws' ``_.onset``,
+    ``_.nucleus`` and ``_.coda`` assume: a property of the language. The
+    default (None) is 3, onsets maximised by sonority; 1 is a language
+    without complex onsets, such as Quechua or Hausa, where "u p j a"
+    syllabifies as up.ja, not u.pja.
+    """
 
     name: str = ""
     laws: list[Law] = field(default_factory=list)
     source: str = ""
+    max_onset: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_onset is not None and self.max_onset < 1:
+            raise ValueError("max_onset must be at least 1")
 
     def add(self, rule: str | Law, **meta) -> "Cascade":
         self.laws.append(rule if isinstance(rule, Law) else Law(rule, **meta))
@@ -261,9 +273,9 @@ class Cascade:
     def _native(self):
         key = tuple((law.rule, law.id, law.source, law.locus, law.note) for law in self.laws)
         cached = self.__dict__.get("_native_cache")
-        if cached is None or cached[0] != key or cached[1] != self.name:
-            handle = _core._native.cascade_new(_core.context(), self.name, list(key))
-            cached = (key, self.name, handle)
+        if cached is None or cached[0] != key or cached[1] != (self.name, self.max_onset):
+            handle = _core._native.cascade_new(_core.context(), self.name, list(key), self.max_onset or 0)
+            cached = (key, (self.name, self.max_onset), handle)
             self.__dict__["_native_cache"] = cached
         return cached[2]
 
@@ -295,11 +307,14 @@ class Cascade:
         d = {"name": self.name, "laws": [law.to_dict() for law in self.laws]}
         if self.source:
             d["source"] = self.source
+        if self.max_onset is not None:
+            d["max_onset"] = self.max_onset
         return d
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Cascade":
-        return cls(d.get("name", ""), [Law.from_dict(x) for x in d.get("laws", [])], d.get("source", ""))
+        return cls(d.get("name", ""), [Law.from_dict(x) for x in d.get("laws", [])], d.get("source", ""),
+                   d.get("max_onset"))
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)

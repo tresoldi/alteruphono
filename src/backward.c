@@ -362,6 +362,7 @@ ap_status ap_backward(ap_context *ctx, const ap_rule *rule, const ap_seg *input,
     ap_candidates *res;
     cand_key *keys = NULL;
     size_t nkeys = 0;
+    size_t input_inside = 0;     /* boundaries inside the input */
 
     if (ctx == NULL || rule == NULL || out == NULL || (input == NULL && length > 0)) {
         return AP_ERR_INVALID_ARGUMENT;
@@ -370,6 +371,9 @@ ap_status ap_backward(ap_context *ctx, const ap_rule *rule, const ap_seg *input,
     for (i = 0; i < length; i++) {
         if (input[i] >= ctx->seg_count) {
             return AP_ERR_INVALID_ARGUMENT;
+        }
+        if (input[i] == AP_SEG_BOUNDARY && i > 0 && i + 1 < length) {
+            input_inside++;
         }
     }
     res = (ap_candidates *)calloc(1, sizeof(ap_candidates));
@@ -480,13 +484,19 @@ ap_status ap_backward(ap_context *ctx, const ap_rule *rule, const ap_seg *input,
                 memcpy(flat + len, alts[i].options[odo[i]], alts[i].option_len[odo[i]] * sizeof(ap_seg));
                 len += alts[i].option_len[odo[i]];
             }
+            /* 1.x drops a candidate with a boundary inside it. A v2 form may
+             * have word boundaries inside ("k a # p a"): a candidate may keep
+             * those, so it is dropped only when it has more interior
+             * boundaries than the input (an edge the pattern matched,
+             * turned into a word boundary, as "r # k a" for "k a") */
             if (len >= 3) {
+                size_t inside = 0;
                 for (i = 1; i + 1 < len; i++) {
                     if (flat[i] == AP_SEG_BOUNDARY) {
-                        interior_boundary = 1;
-                        break;
+                        inside++;
                     }
                 }
+                interior_boundary = inside > input_inside;
             }
             if (!interior_boundary) {
                 char *key = NULL;

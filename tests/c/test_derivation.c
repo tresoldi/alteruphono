@@ -181,6 +181,39 @@ int main(void)
     ap_check_free(ch);
     CHECK(ap_cascade_check(ctx, c, in, n, at, m, 0.0, &ch) == AP_ERR_INVALID_ARGUMENT);
 
+    /* the longest onset is the language's: Quechua up.ja, not u.pja */
+    {
+        ap_cascade *q = NULL;
+        ap_rule *r = NULL;
+        CHECK(ap_cascade_new("quechua", &q) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "p > x / _.coda", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        n = form(ctx, "u p j a", in, 64);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK);
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "u p j a") == 0);
+        ap_derivation_free(d);
+        CHECK(ap_cascade_set_max_onset(q, 1) == AP_OK);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK);
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "u x j a") == 0);
+        ap_derivation_free(d);
+        /* and laws added later take it too */
+        CHECK(ap_cascade_add(q, ctx, "k > u / _.coda", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        n = form(ctx, "b a k n a", in, 64);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK);
+        ap_derivation_stage(d, 2, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "b a u n a") == 0);
+        ap_derivation_free(d);
+        CHECK(ap_cascade_set_max_onset(q, 0) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_cascade_set_max_onset(NULL, 1) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_rule_parse(ctx, "p > x / _.coda", &r, NULL) == AP_OK);
+        CHECK(ap_rule_set_max_onset(r, 2) == AP_OK);
+        CHECK(ap_rule_set_max_onset(r, 0) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_rule_set_max_onset(NULL, 1) == AP_ERR_INVALID_ARGUMENT);
+        ap_rule_free(r);
+        ap_cascade_free(q);
+    }
+
     ap_cascade_free(c);
     ap_cascade_free(c2);
     ap_cascade_free(empty);

@@ -24,6 +24,7 @@ struct ap_cascade {
     api_law *laws;
     size_t count;
     size_t capacity;
+    size_t max_onset;           /* 0: the rules' default */
 };
 
 /* a normalised form, always wrapped: items[0] and items[count-1] are boundaries */
@@ -344,7 +345,29 @@ ap_status ap_cascade_add(
         c->laws = grown;
         c->capacity = cap;
     }
+    if (c->max_onset > 0) {
+        size_t i;
+        for (i = 0; i < l.rule_count; i++) {
+            l.rules[i]->max_onset = c->max_onset;
+        }
+    }
     c->laws[c->count++] = l;
+    return AP_OK;
+}
+
+ap_status ap_cascade_set_max_onset(ap_cascade *c, size_t n)
+{
+    size_t i, j;
+
+    if (c == NULL || n == 0) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    c->max_onset = n;
+    for (i = 0; i < c->count; i++) {
+        for (j = 0; j < c->laws[i].rule_count; j++) {
+            c->laws[i].rules[j]->max_onset = n;
+        }
+    }
     return AP_OK;
 }
 

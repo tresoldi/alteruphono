@@ -176,3 +176,78 @@ def test_outer_boundaries_still_trimmed():
 
 def test_prestop_copies_place():
     assert _d("N > @1[-nasal,+stop] @1 / V _ V", "a m a n a ŋ a") == "a b m a d n a ɡ ŋ a"
+
+
+# ---- a pause is not a word boundary ("##") -----------------------------------------
+
+@pytest.mark.parametrize("form,expected", [
+    ("k ɑː r # ɪ z", "k ɑː r # ɪ z"),   # before a word: linking r kept
+    ("k ɑː r", "k ɑː"),                 # before a pause: lost
+    ("ɪ z # k ɑː r", "ɪ z # k ɑː"),
+])
+def test_pause_matches_the_form_edges_only(form, expected):
+    assert _d("r > :null: / _ ##", form) == expected
+
+
+def test_single_boundary_still_matches_both():
+    assert _d("r > :null: / _ #", "k ɑː r # ɪ z") == "k ɑː # ɪ z"
+    assert _d("r > :null: / _ #", "k ɑː r") == "k ɑː"
+
+
+def test_pause_at_the_left_edge():
+    assert _d("k > g / ## _", "k a # k a") == "g a # k a"
+
+
+def test_pause_in_the_rule_json():
+    from alteruphono import _core
+    _, tree = _core._native.parse_rule(_core.context(), "r > :null: / _ ##")
+    assert '"pause":true' in tree
+    _, tree = _core._native.parse_rule(_core.context(), "r > :null: / _ #")
+    assert "pause" not in tree
+
+
+def test_antecedents_keep_word_boundaries():
+    # before the fix, any form with "#" inside had no antecedents at all
+    c = Cascade("t").add("r > :null: / _ ##")
+    assert [" ".join(f) for f in c.antecedents("k ɑː # ɪ z").forms] == ["k ɑː # ɪ z", "k ɑː # ɪ z r"]
+    c = Cascade("t").add("{p|t|k} > {f|θ|x} / V # _")
+    assert [" ".join(f) for f in c.antecedents("a # x a").forms] == ["a # k a", "a # x a"]
+
+
+def test_antecedents_add_no_word_boundaries():
+    # an edge the pattern matched is not made into a new word ("r # k ɑː")
+    forms = [" ".join(f) for f in Cascade("t").add("r > :null: / _ #").antecedents("k ɑː").forms]
+    assert forms == ["k ɑː", "k ɑː r"]
+
+
+# ---- syllable onsets as a property of the language ----------------------------------
+
+@pytest.mark.parametrize("rule,form,default,one", [
+    ("p > x / _.coda", "u p j a", "u p j a", "u x j a"),           # Quechua up.ja
+    ("k > u / _.coda", "b a k n a", "b a k n a", "b a u n a"),     # Hausa bak.na
+    ("q > χ / _.coda", "s i n q a", "s i n q a", "s i n q a"),     # sin.qa either way
+    ("q > χ / _.coda", "a t u q", "a t u χ", "a t u χ"),
+    ("t > d / _.onset", "a t r a", "a d r a", "a t r a"),          # a.tra against at.ra
+])
+def test_max_onset(rule, form, default, one):
+    assert " ".join(Cascade("t").add(rule).derive(form).output) == default
+    assert " ".join(Cascade("t", max_onset=1).add(rule).derive(form).output) == one
+
+
+def test_max_onset_keeps_word_initial_clusters():
+    assert " ".join(Cascade("t", max_onset=1).add("t > d / _.onset").derive("t r a").output) == "d r a"
+
+
+def test_max_onset_round_trips_and_validates():
+    c = Cascade("q", max_onset=1).add("p > x / _.coda")
+    assert Cascade.from_json(c.to_json()).max_onset == 1
+    assert "max_onset" not in Cascade("q").to_dict()
+    with pytest.raises(ValueError):
+        Cascade("q", max_onset=0)
+
+
+def test_max_onset_change_rebuilds():
+    c = Cascade("q").add("p > x / _.coda")
+    assert " ".join(c.derive("u p j a").output) == "u p j a"
+    c.max_onset = 1
+    assert " ".join(c.derive("u p j a").output) == "u x j a"

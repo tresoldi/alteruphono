@@ -272,3 +272,30 @@ The other N1 forms are not in the random grammar, which never writes `:null:` as
 - The five fuzzers ran 60 s each with no failure, seeded with N1 notation. A first 30 s run found a heap overflow in the grapheme fallback: a malformed UTF-8 byte (the decoder's sentinel `0xFFFFFFFF`) was re-encoded as a 4-byte sequence. Fixed: malformed text gets no fallback and keeps no features, as in 1.x. The input is kept as `fuzz/corpus/n1_malformed_utf8`.
 - The Python suite passes: 318 tests (276 before, plus 42 for N1).
 - histling's casebook checker passes on the extended engine: 121 cases, all 191 executed examples giving their stated outputs, 0 errors.
+
+## N2: the pause and the longest onset (2026-12-21)
+
+N2 (ROADMAP N2, guide §2.5) adds `##`, the longest onset as a cascade setting, and antecedents for forms with interior boundaries. With their defaults none of these touches a rule 1.x ran:
+- `##` was an unknown grapheme in 1.x and matched nothing.
+- The onset limit defaults to 1.x's 3.
+- Backward is unchanged for an input with no boundary inside it.
+
+The harness was run again with the same oracle, flags and seed, on the first 50,000 random cases:
+
+| stream | cases | engine disagreements | of which different graphemes |
+|---|---|---|---|
+| catalogue | 1,602 | **0** | 0 |
+| regression | 5 | **0** | 0 |
+| random | 50,000 | 201 | 2 |
+
+Both grapheme differences are N1 causes listed above:
+- `_.onset > :null:` on `# ê̞ ts h a ts #` is the fallback making `ê̞` a vowel;
+- `!S !# @1 > V` is a back-reference in the match.
+
+The 199 others are the feature-only differences on `ê̞` and `x̃ʷ`. N2 adds no difference.
+
+### Checks
+
+- The C tests (7 suites) pass under gcc with `-Werror`, and under clang with ASan and UBSan. test_derivation covers the onset limit and its argument checks.
+- The five fuzzers ran 45 s each with no failure, seeded with `##` rules (`fuzz/corpus/n2_rule_seed`, `derivation_seed_n2`).
+- The Python suite passes: 334 tests (318 before, plus 16 for N2).
