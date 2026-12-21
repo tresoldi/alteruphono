@@ -120,6 +120,88 @@ static long parse_index(const char *s, size_t n)
 
 static ap_status parse_atom(ap_context *ctx, const char *atom, api_tok *out);
 
+/* v2 extension: a feature bundle as a pattern, "[f,g]" or "CLASS[f,g]".
+ * "+f" and "f" require the label f, "-f" requires its absence; "+voice" and
+ * "-voice" are read as voiced and voiceless. The class's labels, if a class
+ * is named, are required too. A feature the context does not know is an
+ * error, never a pattern that silently matches nothing. */
+static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n, api_tok *out)
+{
+    const char *open = strchr(atom, '[');
+    size_t plen = (size_t)(open - atom);
+    ap_labels labels;
+    char *body;
+    char *item;
+    char *save = NULL;
+    ap_status st = AP_OK;
+
+    memset(&labels, 0, sizeof(labels));
+    if (plen > 0) {
+        char *cname = api_strndup(atom, plen);
+        uint32_t cls;
+        int ok;
+        if (cname == NULL) {
+            return AP_ERR_OOM;
+        }
+        ok = api_strmap_get(&ctx->class_index, cname, &cls);
+        free(cname);
+        if (!ok) {
+            return AP_ERR_PARSE; /* "x[...]" with x not a class */
+        }
+        labels = ctx->classes[cls].labels;
+    }
+    body = api_strndup(open + 1, n - plen - 2);
+    if (body == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (item = body; item != NULL && st == AP_OK; item = save) {
+        int neg = 0;
+        save = strchr(item, ',');
+        if (save != NULL) {
+            *save++ = '\0';
+        }
+        const char *name;
+        char full[128];
+        uint32_t id;
+        if (item[0] == '+' || item[0] == '-') {
+            neg = item[0] == '-';
+            item++;
+        }
+        if (item[0] == '\0') {
+            st = AP_ERR_PARSE;
+            break;
+        }
+        if (strcmp(item, "voice") == 0) {
+            name = neg ? "voiceless" : "voiced";
+            neg = 0;
+        } else {
+            name = api_resolve_alias(ctx, item);
+        }
+        if (!api_strmap_get(&ctx->label_index, name, &id) || (uint32_t)id >= ctx->vocabulary_count) {
+            st = AP_ERR_PARSE; /* unknown feature */
+            break;
+        }
+        if (neg) {
+            if (strlen(name) + 2 > sizeof(full)) {
+                st = AP_ERR_PARSE;
+                break;
+            }
+            full[0] = '-';
+            strcpy(full + 1, name);
+            st = api_context_label(ctx, full, &id);
+        }
+        if (st == AP_OK) {
+            api_labels_set(&labels, id);
+        }
+    }
+    free(body);
+    if (st != AP_OK) {
+        return st;
+    }
+    out->kind = API_TOK_SEGMENT;
+    return api_intern_seg(ctx, atom, &labels, 1, &out->seg);
+}
+
 static ap_status parse_alternatives(ap_context *ctx, const char *text, size_t n, api_tok *out)
 {
     /* 1.x: str.split("|"), then each part is an atom (stripped) */
@@ -224,6 +306,9 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
                 return st;
             }
         }
+    }
+    if (n > 2 && atom[n - 1] == ']' && atom[0] != '@' && strchr(atom, '[') != NULL) {
+        return parse_feature_atom(ctx, atom, n, out);
     }
     if (n > 1 && (atom[n - 1] == '+' || atom[n - 1] == '?')) {
         char *inner = api_strndup(atom, n - 1);
@@ -411,6 +496,9 @@ ap_status ap_rule_parse(ap_context *ctx, const char *text, ap_rule **out, ap_dia
     if (st == AP_OK && with_context) {
         size_t focus = ctx_n;
         size_t nfocus = 0;
+        size_t nsyl = 0;
+        size_t syl = ctx_n;
+        api_role focus_role = API_ROLE_NONE;
         size_t i;
         size_t left;
         size_t right;
@@ -418,7 +506,24 @@ ap_status ap_rule_parse(ap_context *ctx, const char *text, ap_rule **out, ap_dia
             if (ctx_toks[i].kind == API_TOK_FOCUS) {
                 nfocus++;
                 focus = i;
+            } else if (ctx_toks[i].kind == API_TOK_SYLLABLE) {
+                nsyl++;
+                syl = i;
             }
+        }
+        /* v2 extension: "_.onset", "_.nucleus" or "_.coda" in the context is
+         * the focus, with the condition that the focus stands in that
+         * position of its syllable (the guide's "C > @1[+voiced] / _.onset") */
+        if (nfocus == 0 && nsyl == 1) {
+            focus = syl;
+            focus_role = ctx_toks[syl].role;
+            nfocus = 1;
+        }
+        /* v2 extension: ":null: > x / L _ R" inserts x between L and R; the
+         * focus is zero-width (1.x never matched :null:, so the rule did nothing) */
+        if (ante_n == 1 && ante[0].kind == API_TOK_EMPTY) {
+            api_tok_free_children(&ante[0]);
+            ante_n = 0;
         }
         if (nfocus != 1) {
             api_diag(diag, AP_ERR_PARSE, sl, "Context must contain exactly one focus (_) in rule %s (found %zu)",
@@ -442,6 +547,10 @@ ap_status ap_rule_parse(ap_context *ctx, const char *text, ap_rule **out, ap_dia
                     api_tok t = ante[i];
                     if (t.kind == API_TOK_BACKREF) {
                         t.index += (long)left;
+                    }
+                    if (focus_role != API_ROLE_NONE && t.kind != API_TOK_SYLLABLE) {
+                        t.role = focus_role;
+                        rule->has_syllable = 1;
                     }
                     rule->ante[rule->ante_count++] = t;
                     memset(&ante[i], 0, sizeof(api_tok));

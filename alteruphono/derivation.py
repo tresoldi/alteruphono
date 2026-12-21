@@ -67,12 +67,23 @@ __all__ = [
 # forms
 
 
+def _trim(segs: Iterable[str]) -> tuple[str, ...]:
+    """Drop the outer word boundaries; keep one "#" for each run inside."""
+    out: list[str] = []
+    for s in segs:
+        if s == "":
+            continue
+        if s == "#" and (not out or out[-1] == "#"):
+            continue
+        out.append(s)
+    while out and out[-1] == "#":
+        out.pop()
+    return tuple(out)
+
+
 def _split(form: str | Iterable[str]) -> tuple[str, ...]:
-    if isinstance(form, str):
-        segs = tuple(s for s in form.split() if s != "#")
-    else:
-        segs = tuple(str(s) for s in form if str(s) != "#")
-    if not segs:
+    segs = _trim(form.split() if isinstance(form, str) else (str(s) for s in form))
+    if not any(s != "#" for s in segs):
         raise ValueError("a form needs at least one segment")
     return segs
 
@@ -82,7 +93,7 @@ def _to_seq(segs: tuple[str, ...]):
 
 
 def _from_seq(seq) -> tuple[str, ...]:
-    return tuple(s for s in (str(e) for e in seq) if s not in ("#", ""))
+    return _trim(str(e) for e in seq)
 
 
 def _text(segs: tuple[str, ...]) -> str:
@@ -95,6 +106,14 @@ def _ids(segs: tuple[str, ...]) -> list[int]:
 
 def _graphemes(ids) -> tuple[str, ...]:
     return tuple(str(_core.element(i)) for i in ids)
+
+
+def _graphemes_trim(ids) -> tuple[str, ...]:
+    return _trim(str(_core.element(i)) for i in ids)
+
+
+def _quantified(rule) -> bool:
+    return any(type(t).__name__ == "QuantifiedToken" for t in rule.ante)
 
 
 # ---------------------------------------------------------------------------
@@ -117,24 +136,49 @@ class Law:
     note: str = ""
 
     def __post_init__(self) -> None:
-        parsed = parse_rule(self.rule)  # fail early, with the parser's diagnosis
+        # fail early, with the parser's diagnosis; a law can stand for
+        # several rules applied simultaneously (see ``rules``)
+        parsed = tuple(parse_rule(r) for r in _core._native.law_split(self.rule))
+        if len(parsed) > 1 and any(_quantified(p) for p in parsed):
+            raise ValueError(f"A simultaneous law takes fixed-length rules only: {self.rule}")
         object.__setattr__(self, "_parsed", parsed)
 
     @property
     def label(self) -> str:
         return self.id or self.rule
 
+    @property
+    def rules(self) -> tuple[str, ...]:
+        """The rules the law stands for. Usually one. Rules separated by ";"
+        ("e > i ; o > u") are one change, applied simultaneously, as is a set
+        of sequences: "{n k|š k} > {h k|s k}" is "n k > h k ; š k > s k"."""
+        return tuple(p.source for p in self._parsed)
+
     def apply(self, segs: tuple[str, ...]) -> tuple[str, ...]:
-        return _from_seq(_core.forward(_to_seq(segs), self._parsed))
+        if len(self._parsed) == 1:
+            return _from_seq(_core.forward(_to_seq(segs), self._parsed[0]))
+        handles = [p.__dict__.get("_ap_rule") or _core.rule_handle(p) for p in self._parsed]
+        ids = [_core.seg_id(e) for e in _to_seq(segs)]
+        return _graphemes_trim(_core._native.forward_group(_core.context(), handles, ids))
 
     def proposals(self, segs: tuple[str, ...]) -> list[tuple[str, ...]]:
-        """Unverified antecedents from alteruphono's backward."""
-        out = []
-        for cand in _core.backward(_to_seq(segs), self._parsed):
-            c = _from_seq(cand)
-            if c:
-                out.append(c)
-        return out
+        """Unverified antecedents from alteruphono's backward (for a
+        simultaneous law, each rule undone in turn on all proposals so far)."""
+        if len(self._parsed) == 1:
+            out = []
+            for cand in _core.backward(_to_seq(segs), self._parsed[0]):
+                c = _from_seq(cand)
+                if c:
+                    out.append(c)
+            return out
+        pool: list[tuple[str, ...]] = [tuple(segs)]
+        for rule in self._parsed:
+            for src in pool[:]:
+                for cand in _core.backward(_to_seq(src), rule):
+                    c = _from_seq(cand)
+                    if c and c not in pool:
+                        pool.append(c)
+        return pool
 
     def to_dict(self) -> dict:
         return {k: v for k, v in (("rule", self.rule), ("id", self.id), ("source", self.source),

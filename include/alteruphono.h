@@ -168,6 +168,21 @@ AP_API ap_status ap_forward(
     ap_context *context, const ap_rule *rule,
     const ap_seg *input, size_t length,
     ap_seg *output, size_t capacity, size_t *written);
+/* Several fixed-length rules applied simultaneously, as one change: at each
+ * position the first rule (in the order given) that matches rewrites, and
+ * every rule reads the input, never another rule's output. One rule is
+ * ap_forward. A quantified rule in a group of two or more is AP_ERR_RULE. */
+AP_API ap_status ap_forward_group(
+    ap_context *context, const ap_rule *const *rules, size_t count,
+    const ap_seg *input, size_t length,
+    ap_seg *output, size_t capacity, size_t *written);
+/* A law's text as the rules it stands for (owned; free with
+ * ap_strings_free). Rules separated by ";" are one simultaneous change; a set
+ * whose alternatives are sequences ("{n k|š k} > {h k|s k}") stands for one
+ * rule per alternative, applied simultaneously. Sets of sequences in one rule
+ * must have the same number of alternatives (AP_ERR_PARSE otherwise). Any
+ * other text is one rule, unchanged. */
+AP_API ap_status ap_law_split(const char *text, char ***rules, size_t *count);
 
 AP_API ap_status ap_backward(
     ap_context *context, const ap_rule *rule,
