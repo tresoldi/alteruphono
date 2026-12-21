@@ -243,3 +243,32 @@ blindrec's v16 packs and results stay reproducible with the vendored copy built 
 - C tests (6 suites) pass under gcc and clang with `-Werror`, ASan and UBSan; new checks in `test_context.c` cover the four rules and two of the D1 cases.
 - The four fuzzers ran 15 s each with no failure.
 - The Python suite passes: 219 tests.
+
+## N1: notation added for the casebook (2026-12-21)
+
+Each N1 extension (ROADMAP N1, guide §2.5) gives a meaning to a form that 1.x refused, or accepted and never matched. The harness's random grammar reaches two of them, so this run is not 0. Every difference is listed below with its cause. Same oracle and flags as above (`b466d90` + `3fdb52b`, `--features merkmal --quantifiers fixed`), merkmal 1.0, seed 20261113.
+
+| stream | cases | engine disagreements | of which different graphemes |
+|---|---|---|---|
+| catalogue | 1,602 | **0** | 0 |
+| regression | 5 | **0** | 0 |
+| random | 200,000 | 769 | 15 |
+
+**Feature-only differences (754).** The forms are the same; only the features reported on an output segment differ. They are all on `ê̞` and `x̃ʷ`, two of the grammar's deliberately odd graphemes, which merkmal does not know. 1.x gives them no features. The fallback gives `ê̞` the features of `e̞` (the circumflex set aside as an accent) and `x̃ʷ` those of `xʷ`.
+
+**Different graphemes (15).** Every case was inspected.
+
+- **Fallback features: 8.** Because `x̃ʷ` is now a consonant, `R`, `K` or a right context matches it: `R+ > p`, `{VN|K|} > …`, `{K|ã|ʒ} > …`, `… / _ V R`. Because `ê̞` is now a vowel, the syllabification changes for four rules with `_.onset`, `_.nucleus` or `_.coda`.
+- **Back-references in the match: 4.** These are `!S !# @1 > V`, `V !# @1 > :null:`, `!R i|C|ɔ @1 > …` and `E {L|ê̞} @1 > …`. In each, `@1` now matches the same sound as the first token, where 1.x matched nothing.
+- **The left-context set fix: 3.** These predate N1, and the master build gives the same three. alteruphono `32d0232` (merged in `5264d1d`) corrected a choice set in the left context shifting the output's set index, in the fixed matcher (2 cases) and the quantified one (1). The oracle still has the 1.x behaviour. PARITY did not record this before.
+
+A first run had a sixteenth case: `S @0 > :null: / !SV _` deleted `k e` in `b e ŋ j e k e y`. Once the left context shifted it, `@0` pointed at the left-context token. That was a bug of the extension, not a meaning anyone writes. A back-reference in the match now refers only to an earlier token of the focus, so `@0` never matches, as in 1.x. The case agrees again.
+
+The other N1 forms are not in the random grammar, which never writes `:null:` as an input, `[...]` after a class, `_.coda` without `_`, `;`, a set of sequences, or an internal `#` in a cascade. Every rule that 1.x ran is unchanged by them. Their tests are in `tests/test_notation_v2.py` (42) and `tests/c/test_parser.c`.
+
+### Checks
+
+- The C tests (7 suites) pass with `-Werror`, under gcc and under clang with ASan and UBSan.
+- The five fuzzers ran 60 s each with no failure, seeded with N1 notation. A first 30 s run found a heap overflow in the grapheme fallback: a malformed UTF-8 byte (the decoder's sentinel `0xFFFFFFFF`) was re-encoded as a 4-byte sequence. Fixed: malformed text gets no fallback and keeps no features, as in 1.x. The input is kept as `fuzz/corpus/n1_malformed_utf8`.
+- The Python suite passes: 318 tests (276 before, plus 42 for N1).
+- histling's casebook checker passes on the extended engine: 121 cases, all 191 executed examples giving their stated outputs, 0 errors.

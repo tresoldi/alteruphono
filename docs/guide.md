@@ -149,9 +149,10 @@ AlteruPhono accepts rules in several equivalent formats:
 | `{p\|b}` | Correspondence set | `{p\|b} > {f\|v}` (p↔f, b↔v) |
 | `C+` | One or more consonants | `C+ > :null:` (delete cluster) |
 | `V?` | Zero or one vowel | Optional matching |
-| `_.onset` | Syllable onset position | `C > @1[+voiced] / _.onset` |
-| `_.nucleus` | Syllable nucleus position | |
-| `_.coda` | Syllable coda position | |
+| `_.onset` | The focus, in a syllable onset (2.0) | `C > @1[+voiced] / _.onset` |
+| `_.nucleus` | The focus, in a syllable nucleus (2.0) | |
+| `_.coda` | The focus, in a syllable coda (2.0) | `C > :null: / V _.coda` |
+| `[-voice]`, `C[+long]` | A feature bundle as a pattern (2.0) | `a > ʌ / _ C[-voice]` |
 | `!V` | Negation (anything but a vowel) | `!V` matches consonants |
 | `!p\|b` | Negation of choice | Matches anything except p or b |
 
@@ -159,17 +160,103 @@ AlteruPhono accepts rules in several equivalent formats:
 
 Sound classes are uppercase letters that match sets of sounds by feature:
 
-| Class | Description | Typical Features |
+| Class | Description | Features |
 |-------|-------------|------------------|
-| `V` | Vowels | `{vowel}` |
-| `C` | Consonants | `{consonant}` |
-| `N` | Nasals | `{nasal}` |
-| `S` | Sibilants | `{sibilant}` |
-| `L` | Liquids | `{approximant}` or `{lateral}` |
-| `K` | Plosives/Stops | `{stop}` |
+| `V` | Vowels | `vowel` |
+| `C` | Consonants | `consonant` |
+| `N` | Nasal consonants | `consonant,nasal` |
+| `S` | Plosives (stops) | `stop` |
+| `SV`, `SVL` | Voiced, voiceless plosives | `stop,voiced`, `stop,voiceless` |
+| `F` | Fricatives | `fricative` |
+| `L` | Laterals | `lateral` |
+| `R` | Resonants | `consonant,-stop` |
+| `K` | Velars | `velar` |
 
-Sound classes are defined in `classes.tsv` and support negative features
-(e.g., `-stop` to exclude stops from a class).
+The full list is in `resources/classes.tsv`. A class may carry a negative
+feature (`R` is `consonant,-stop`: a consonant that is not a stop).
+
+### 2.5 Notation added in 2.0
+
+1.x refused each of the following forms, or accepted it and then never
+matched it, so a rule that used it silently did nothing. Rules that worked in
+1.x mean what they meant (the parity harness checks this; see
+`docs/v2/PARITY.md`).
+
+**Insertion.** `:null:` as the whole input inserts between its contexts:
+
+```text
+:null: > u / f _ r          f r e n t e  →  f u r e n t e   (anaptyxis)
+:null: > e / # _ s C        s t a        →  e s t a         (prothesis)
+```
+
+**Feature bundles.** `[f,g]` matches any sound with features f and g;
+`CLASS[f,g]` adds them to the class's own. `+f` (or bare `f`) requires a
+feature, `-f` requires its absence; `+voice` and `-voice` are read as
+`voiced` and `voiceless`. An unknown feature or class is a parse error, never
+a pattern that matches nothing.
+
+```text
+a > ʌ / _ C[-voice]                       (a before a voiceless consonant)
+[+stop,-voice] > @1[+voiced] / V _ V      (intervocalic voicing)
+```
+
+**Back-references in the match.** `@k` in the input matches the same sound
+as token k (with a modifier, that sound so modified):
+
+```text
+V C @2 > @1 @2              a t t a  →  a t a   (degemination)
+```
+
+**The syllable position of the focus.** `_.onset`, `_.nucleus` or `_.coda`
+in place of `_` is the focus, required to stand in that position:
+
+```text
+C > :null: / _.coda         p a s t a  →  p a t a
+```
+
+**Simultaneous laws.** In a `Cascade` (and a `Law`), rules separated by `;`
+are one change: every rule reads the same input, and at each position the
+first rule that matches rewrites. This is the push chain that a sequence of
+laws cannot state:
+
+```text
+aː > eː ; eː > iː           n aː m  →  n eː m   (in sequence: n iː m)
+```
+
+**Sets of sequences.** A set whose alternatives are sequences is the
+simultaneous law of one rule per alternative:
+
+```text
+{n k|š k} > {h k|s k}       =  n k > h k ; š k > s k
+```
+
+Sets of sequences in one rule must have the same number of alternatives.
+Neither form takes a quantified rule (`C+`, `V?`). `ap_rule_parse` (and
+`parse_rule`) still read one rule: the `;` and set expansion belong to laws.
+
+**Boundaries inside a form.** A `Cascade` keeps a `#` inside a form (a word
+or morpheme boundary), so sandhi can be stated: `k > g / m # _` gives
+`a m # g a` from `a m # k a`. The outer boundaries are dropped and put back,
+as before.
+
+**Graphemes the feature system does not know.** 1.x gave them no features,
+so no class matched them. Now, in order: `ɚ` and `ɝ` are read as `ə˞` and
+`ɜ˞`; combining accents, index digits (`h₃`), stress marks and tone letters
+are set aside (`á` is classed as `a`, `h₃` as `h`); a sequence of vowels
+(`aɪ`, `ai`) is a vowel, with the features its parts share. A grapheme none
+of these resolves (`H`) still has no features. The grapheme itself is kept
+as written.
+
+**Copying place.** This was already notation: a back-reference with a
+modifier keeps the features it does not change, so a prestop copies the
+place of its nasal:
+
+```text
+N > @1[-nasal,+stop] @1 / V _ V     a m a n a ŋ a  →  a b m a d n a ɡ ŋ a
+```
+
+Note that IPA `y` is the close front rounded vowel. The Australianist and
+Americanist palatal glide is IPA `j`.
 
 ---
 

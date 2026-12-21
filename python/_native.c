@@ -420,6 +420,106 @@ static PyObject *forward(PyObject *self, PyObject *args)
     return res;
 }
 
+/* forward_group(ctx, [rule, ...], [id]) -> [id]: the rules simultaneously */
+static PyObject *forward_group(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *rules, *seq, *fast, *res = NULL;
+    native_ctx *n;
+    const ap_rule **rs = NULL;
+    ap_seg *in = NULL, *out = NULL;
+    size_t len = 0, cap_out, w = 0;
+    Py_ssize_t count, i;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO", &cap, &rules, &seq) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    fast = rules;
+    if ((count = PySequence_Size(fast)) < 0) {
+        return NULL;
+    }
+    Py_INCREF(fast);
+    rs = (const ap_rule **)calloc((size_t)count + 1, sizeof(ap_rule *));
+    if (rs == NULL) {
+        Py_DECREF(fast);
+        return PyErr_NoMemory();
+    }
+    for (i = 0; i < count; i++) {
+        PyObject *item = PySequence_GetItem(fast, i);
+        if (item == NULL) {
+            goto done;
+        }
+        rs[i] = get_rule(item, n);
+        Py_DECREF(item); /* the rule stays owned by the caller's list */
+        if (rs[i] == NULL) {
+            goto done;
+        }
+    }
+    if ((in = list_to_ids(seq, &len)) == NULL) {
+        goto done;
+    }
+    cap_out = len * 2 + 16;
+    for (;;) {
+        ap_seg *grown = (ap_seg *)realloc(out, cap_out * sizeof(ap_seg));
+        if (grown == NULL) {
+            PyErr_NoMemory();
+            goto done;
+        }
+        out = grown;
+        st = ap_forward_group(n->ctx, rs, (size_t)count, in, len, out, cap_out, &w);
+        if (st == AP_ERR_BUFFER_TOO_SMALL) {
+            cap_out = w;
+            continue;
+        }
+        break;
+    }
+    if (st != AP_OK) {
+        raise_status(st, NULL, PyExc_ValueError);
+        goto done;
+    }
+    res = ids_to_list(out, w);
+done:
+    Py_DECREF(fast);
+    free(rs);
+    free(in);
+    free(out);
+    return res;
+}
+
+/* law_split(text) -> [rule text, ...] (see ap_law_split) */
+static PyObject *law_split(PyObject *self, PyObject *args)
+{
+    const char *text;
+    char **parts = NULL;
+    size_t np = 0, i;
+    PyObject *out;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "s", &text)) {
+        return NULL;
+    }
+    st = ap_law_split(text, &parts, &np);
+    if (st != AP_OK) {
+        PyErr_Format(PyExc_ValueError,
+            "Cannot read law %s: sets of sequences must have the same number of alternatives, "
+            "and a group no empty rule", text);
+        return NULL;
+    }
+    out = PyList_New((Py_ssize_t)np);
+    for (i = 0; out != NULL && i < np; i++) {
+        PyObject *u = PyUnicode_FromString(parts[i]);
+        if (u == NULL) {
+            Py_CLEAR(out);
+            break;
+        }
+        PyList_SetItem(out, (Py_ssize_t)i, u);
+    }
+    ap_strings_free(parts, np);
+    return out;
+}
+
 static PyObject *forward_many(PyObject *self, PyObject *args)
 {
     PyObject *cap;
@@ -1256,6 +1356,8 @@ static PyMethodDef methods[] = {
     { "seg_info", seg_info, METH_VARARGS, "seg_info(ctx, id) -> (grapheme, labels, partial)" },
     { "intern", intern, METH_VARARGS, "intern(ctx, grapheme[, labels, partial]) -> id" },
     { "forward", forward, METH_VARARGS, "forward(ctx, rule, [id]) -> [id]" },
+    { "forward_group", forward_group, METH_VARARGS, "forward_group(ctx, [rule], [id]) -> [id]" },
+    { "law_split", law_split, METH_VARARGS, "law_split(text) -> [rule text]" },
     { "forward_objs", forward_objs, METH_VARARGS,
       "forward_objs(ctx, rule, seq, objects, Boundary) -> tuple | [id] | None" },
     { "backward_objs", backward_objs, METH_VARARGS,

@@ -10,7 +10,8 @@
 #include <string.h>
 
 typedef struct api_law {
-    ap_rule *rule;
+    ap_rule **rules;     /* one, or a simultaneous group (ap_law_split) */
+    size_t rule_count;
     char *text;
     char *id;
     char *source;
@@ -46,6 +47,186 @@ static char *dup_or_empty(const char *s)
     return api_strdup(s != NULL ? s : "");
 }
 
+/* ---- laws: simultaneous groups and sets of sequences ---------------------- */
+
+typedef struct strlist {
+    char **items;
+    size_t count;
+    size_t capacity;
+} strlist;
+
+static ap_status strlist_push(strlist *l, char *s)
+{
+    if (s == NULL) {
+        return AP_ERR_OOM;
+    }
+    if (l->count == l->capacity) {
+        size_t cap = l->capacity == 0 ? 4 : l->capacity * 2;
+        char **grown = (char **)realloc(l->items, cap * sizeof(char *));
+        if (grown == NULL) {
+            free(s);
+            return AP_ERR_OOM;
+        }
+        l->items = grown;
+        l->capacity = cap;
+    }
+    l->items[l->count++] = s;
+    return AP_OK;
+}
+
+static int is_space(char c)
+{
+    return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+}
+
+/* a copy of s[a..b) without leading and trailing blanks */
+static char *trimmed(const char *s, size_t a, size_t b)
+{
+    while (a < b && is_space(s[a])) {
+        a++;
+    }
+    while (b > a && is_space(s[b - 1])) {
+        b--;
+    }
+    return api_strndup(s + a, b - a);
+}
+
+typedef struct seqset {
+    size_t start;   /* the "{" */
+    size_t end;     /* one past the "}" */
+    strlist alts;
+} seqset;
+
+/* Expands one rule's sets of sequences; pushes the rules to `out`. */
+static ap_status expand_rule(const char *rule, strlist *out)
+{
+    size_t len = strlen(rule), i = 0, ns = 0, k, a;
+    seqset sets[16];
+    size_t nalts = 0;
+    ap_status st = AP_OK;
+
+    memset(sets, 0, sizeof(sets));
+    while (i < len && st == AP_OK) {
+        size_t close, j, from;
+        int multi = 0;
+        if (rule[i] != '{') {
+            i++;
+            continue;
+        }
+        close = i + 1;
+        while (close < len && rule[close] != '}' && rule[close] != '{') {
+            close++;
+        }
+        if (close >= len || rule[close] != '}') {
+            break; /* not a set: the rule parser reports it */
+        }
+        for (j = i + 1; j < close; j++) {
+            if (is_space(rule[j])) {
+                multi = 1;
+            }
+        }
+        if (!multi) {
+            i = close + 1;
+            continue;
+        }
+        if (ns == sizeof(sets) / sizeof(sets[0])) {
+            st = AP_ERR_LIMIT;
+            break;
+        }
+        sets[ns].start = i;
+        sets[ns].end = close + 1;
+        from = i + 1;
+        for (j = i + 1; j <= close && st == AP_OK; j++) {
+            if (j == close || rule[j] == '|') {
+                st = strlist_push(&sets[ns].alts, trimmed(rule, from, j));
+                from = j + 1;
+            }
+        }
+        ns++;
+        i = close + 1;
+    }
+    for (k = 0; k < ns && st == AP_OK; k++) {
+        if (k == 0) {
+            nalts = sets[k].alts.count;
+        } else if (sets[k].alts.count != nalts) {
+            st = AP_ERR_PARSE; /* sets of sequences must correspond one to one */
+        }
+        for (a = 0; a < sets[k].alts.count && st == AP_OK; a++) {
+            if (sets[k].alts.items[a][0] == '\0') {
+                st = AP_ERR_PARSE;
+            }
+        }
+    }
+    if (st == AP_OK && ns == 0) {
+        st = strlist_push(out, api_strdup(rule));
+    }
+    for (a = 0; st == AP_OK && ns > 0 && a < nalts; a++) {
+        size_t total = len + 1, pos = 0, w = 0;
+        char *r;
+        for (k = 0; k < ns; k++) {
+            total += strlen(sets[k].alts.items[a]);
+        }
+        r = (char *)malloc(total);
+        if (r == NULL) {
+            st = AP_ERR_OOM;
+            break;
+        }
+        for (k = 0; k < ns; k++) {
+            size_t al = strlen(sets[k].alts.items[a]);
+            memcpy(r + w, rule + pos, sets[k].start - pos);
+            w += sets[k].start - pos;
+            memcpy(r + w, sets[k].alts.items[a], al);
+            w += al;
+            pos = sets[k].end;
+        }
+        memcpy(r + w, rule + pos, len - pos);
+        w += len - pos;
+        r[w] = '\0';
+        st = strlist_push(out, r);
+    }
+    for (k = 0; k < ns; k++) {
+        ap_strings_free(sets[k].alts.items, sets[k].alts.count);
+    }
+    return st;
+}
+
+ap_status ap_law_split(const char *text, char ***rules, size_t *count)
+{
+    strlist out = { NULL, 0, 0 };
+    size_t len, i, from = 0;
+    ap_status st = AP_OK;
+
+    if (text == NULL || rules == NULL || count == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *rules = NULL;
+    *count = 0;
+    len = strlen(text);
+    for (i = 0; i <= len && st == AP_OK; i++) {
+        if (i == len || text[i] == ';') {
+            char *part = trimmed(text, from, i);
+            if (part == NULL) {
+                st = AP_ERR_OOM;
+                break;
+            }
+            if (part[0] != '\0' || (i == len && out.count == 0 && from == 0)) {
+                st = expand_rule(part, &out);
+            } else if (part[0] == '\0' && memchr(text, ';', len) != NULL) {
+                st = AP_ERR_PARSE; /* an empty rule in a group */
+            }
+            free(part);
+            from = i + 1;
+        }
+    }
+    if (st != AP_OK) {
+        ap_strings_free(out.items, out.count);
+        return st;
+    }
+    *rules = out.items;
+    *count = out.count;
+    return AP_OK;
+}
+
 /* ---- cascades -------------------------------------------------------------- */
 
 ap_status ap_cascade_new(const char *name, ap_cascade **out)
@@ -71,7 +252,12 @@ ap_status ap_cascade_new(const char *name, ap_cascade **out)
 
 static void law_free(api_law *l)
 {
-    ap_rule_free(l->rule);
+    size_t i;
+
+    for (i = 0; i < l->rule_count; i++) {
+        ap_rule_free(l->rules[i]);
+    }
+    free(l->rules);
     free(l->text);
     free(l->id);
     free(l->source);
@@ -105,9 +291,39 @@ ap_status ap_cascade_add(
         return AP_ERR_INVALID_ARGUMENT;
     }
     memset(&l, 0, sizeof(l));
-    st = ap_rule_parse(ctx, rule, &l.rule, diag);
-    if (st != AP_OK) {
-        return st;
+    {
+        char **parts = NULL;
+        size_t np = 0, i;
+        st = ap_law_split(rule, &parts, &np);
+        if (st != AP_OK) {
+            api_diag(diag, st, 0, "Cannot parse law: %s", rule);
+            return st;
+        }
+        l.rules = (ap_rule **)calloc(np, sizeof(ap_rule *));
+        if (l.rules == NULL) {
+            ap_strings_free(parts, np);
+            return AP_ERR_OOM;
+        }
+        for (i = 0; i < np && st == AP_OK; i++) {
+            st = ap_rule_parse(ctx, parts[i], &l.rules[i], diag);
+            if (st == AP_OK) {
+                l.rule_count++;
+            }
+        }
+        ap_strings_free(parts, np);
+        if (st == AP_OK && np > 1) {
+            for (i = 0; i < np; i++) {
+                if (l.rules[i]->has_quantifiers) {
+                    api_diag(diag, AP_ERR_RULE, 0, "A simultaneous law takes fixed-length rules only: %s", rule);
+                    st = AP_ERR_RULE;
+                    break;
+                }
+            }
+        }
+        if (st != AP_OK) {
+            law_free(&l);
+            return st;
+        }
     }
     l.text = api_strdup(rule);
     l.id = dup_or_empty(id);
@@ -180,10 +396,19 @@ static int inner_segment(const ap_context *ctx, ap_seg s)
     return g[0] != '\0' && strcmp(g, "#") != 0;
 }
 
-/* Normalise `in` (any sequence) into `out` (reset first): its written text re-parsed. */
+static int is_boundary(const ap_context *ctx, ap_seg s)
+{
+    return s == AP_SEG_BOUNDARY || strcmp(ctx->segs[s].grapheme, "#") == 0;
+}
+
+/* Normalise `in` (any sequence) into `out` (reset first): its written text
+ * re-parsed. The outer boundaries are dropped and put back. A boundary
+ * inside the form (a word or morpheme boundary, "a m # k a") is kept, with
+ * runs of boundaries written once. */
 static ap_status normalize(ap_context *ctx, const ap_seg *in, size_t n, form_t *out, size_t *inner)
 {
-    size_t i, len = 2, k = 0;
+    size_t i, len = 2, k = 0, first = n, last = 0;
+    int prev_boundary = 0;
     char *text, *p;
     ap_status st;
 
@@ -193,8 +418,15 @@ static ap_status normalize(ap_context *ctx, const ap_seg *in, size_t n, form_t *
             return AP_ERR_INVALID_ARGUMENT;
         }
         if (inner_segment(ctx, in[i])) {
-            len += strlen(ctx->segs[in[i]].grapheme) + 1;
-            k++;
+            if (first == n) {
+                first = i;
+            }
+            last = i;
+        }
+    }
+    for (i = first; i < n && i <= last; i++) {
+        if (inner_segment(ctx, in[i]) || is_boundary(ctx, in[i])) {
+            len += strlen(ctx->segs[in[i]].grapheme) + 2;
         }
     }
     text = (char *)malloc(len + 3);
@@ -203,13 +435,23 @@ static ap_status normalize(ap_context *ctx, const ap_seg *in, size_t n, form_t *
     }
     p = text;
     *p++ = '#';
-    for (i = 0; i < n; i++) {
+    for (i = first; i < n && i <= last; i++) {
+        const char *g;
+        size_t gl;
         if (inner_segment(ctx, in[i])) {
-            size_t gl = strlen(ctx->segs[in[i]].grapheme);
-            *p++ = ' ';
-            memcpy(p, ctx->segs[in[i]].grapheme, gl);
-            p += gl;
+            g = ctx->segs[in[i]].grapheme;
+            prev_boundary = 0;
+            k++;
+        } else if (is_boundary(ctx, in[i]) && !prev_boundary) {
+            g = "#";
+            prev_boundary = 1;
+        } else {
+            continue;
         }
+        gl = strlen(g);
+        *p++ = ' ';
+        memcpy(p, g, gl);
+        p += gl;
     }
     if (k == 0) {
         *p++ = ' '; /* "#  #", as the reference writes an empty form */
@@ -319,7 +561,8 @@ static ap_status apply_law(ap_context *ctx, const api_law *law, const form_t *in
             return AP_ERR_OOM;
         }
         buf = grown;
-        st = ap_forward(ctx, law->rule, in->items, in->count, buf, cap, &written);
+        st = ap_forward_group(ctx, (const ap_rule *const *)law->rules, law->rule_count, in->items, in->count,
+            buf, cap, &written);
         if (st == AP_ERR_BUFFER_TOO_SMALL) {
             cap = written;
             continue;
@@ -504,6 +747,44 @@ static void set_sort(const ap_context *ctx, form_set *s)
 
 /* ---- antecedents ----------------------------------------------------------- */
 
+#define GROUP_POOL_LIMIT 20000u
+
+/* Unverified antecedents of `form` under a law, normalised, into `pool`.
+ * One rule: ap_backward's proposals. A simultaneous group: each rule is
+ * undone in turn on everything proposed so far (the form included), so a
+ * form changed at several places by different rules is reached. */
+static ap_status law_proposals(ap_context *ctx, const api_law *law, const form_t *form, form_set *pool)
+{
+    size_t ri, j, i;
+    int added;
+    form_t cand;
+    ap_status st = AP_OK;
+
+    memset(&cand, 0, sizeof(cand));
+    if (law->rule_count > 1) {
+        st = set_add(ctx, pool, form, &added);
+    }
+    for (ri = 0; ri < law->rule_count && st == AP_OK; ri++) {
+        size_t n0 = law->rule_count > 1 ? pool->count : 1;
+        for (j = 0; j < n0 && st == AP_OK; j++) {
+            const form_t *src = law->rule_count > 1 ? &pool->items[j] : form;
+            ap_candidates *props = NULL;
+            st = ap_backward(ctx, law->rules[ri], src->items, src->count, &props);
+            for (i = 0; st == AP_OK && i < props->count && pool->count < GROUP_POOL_LIMIT; i++) {
+                size_t k = 0;
+                st = normalize(ctx, props->seqs[i], props->lengths[i], &cand, &k);
+                if (st != AP_OK || k == 0) {
+                    continue;
+                }
+                st = set_add(ctx, pool, &cand, &added);
+            }
+            ap_candidates_free(props);
+        }
+    }
+    api_segbuf_free(&cand);
+    return st;
+}
+
 ap_status ap_cascade_antecedents(
     ap_context *ctx, const ap_cascade *c, const ap_seg *reflex, size_t length, size_t limit,
     ap_candidates **out, int *complete)
@@ -511,7 +792,7 @@ ap_status ap_cascade_antecedents(
     form_t target = { NULL, 0, 0 }, cand = { NULL, 0, 0 }, back = { NULL, 0, 0 };
     form_set frontier, next;
     ap_candidates *res = NULL;
-    size_t inner = 0, li, fi, i;
+    size_t inner = 0, li, fi;
     int done = 1, added;
     ap_status st;
 
@@ -534,24 +815,21 @@ ap_status ap_cascade_antecedents(
         const api_law *law = &c->laws[li];
         set_sort(ctx, &frontier);
         for (fi = 0; fi < frontier.count && st == AP_OK; fi++) {
-            ap_candidates *props = NULL;
-            st = ap_backward(ctx, law->rule, frontier.items[fi].items, frontier.items[fi].count, &props);
-            for (i = 0; st == AP_OK && i < props->count; i++) {
-                size_t k = 0;
-                st = normalize(ctx, props->seqs[i], props->lengths[i], &cand, &k);
-                if (st != AP_OK || k == 0) {
-                    continue;
-                }
-                st = apply_law(ctx, law, &cand, &back);
+            form_set pool;
+            size_t pi;
+            memset(&pool, 0, sizeof(pool));
+            st = law_proposals(ctx, law, &frontier.items[fi], &pool);
+            for (pi = 0; st == AP_OK && pi < pool.count; pi++) {
+                st = apply_law(ctx, law, &pool.items[pi], &back);
                 if (st == AP_OK && form_equal(ctx, &back, &frontier.items[fi])) {
-                    st = set_add(ctx, &next, &cand, &added);
+                    st = set_add(ctx, &next, &pool.items[pi], &added);
                     if (st == AP_OK && added && next.count >= limit) {
                         done = 0;
                         break;
                     }
                 }
             }
-            ap_candidates_free(props);
+            set_free(&pool);
             if (!done && next.count >= limit) {
                 break;
             }

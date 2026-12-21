@@ -74,6 +74,16 @@ int main(void)
     CHECK(parse(ctx, "p > @0") == AP_OK);                   /* 1.x: index -1 */
     CHECK(parse(ctx, "a > b > c") == AP_OK);                /* ">" is a sound in the output */
 
+    /* v2 extensions: forms 1.x refused or that matched nothing */
+    CHECK(parse(ctx, "C > @1[+voiced] / _.onset") == AP_OK); /* 1.x refused: no focus */
+    CHECK(parse(ctx, "C > :null: / V _.coda") == AP_OK);
+    CHECK(parse(ctx, "a > b / _ [-voice]") == AP_OK);
+    CHECK(parse(ctx, "a > b / _ C[+long,-voice]") == AP_OK);
+    CHECK(parse(ctx, ":null: > u / f _ r") == AP_OK);
+    CHECK(parse(ctx, "a > b / _ [nosuchfeature]") == AP_ERR_PARSE); /* unknown features refused */
+    CHECK(parse(ctx, "a > b / _ x[+long]") == AP_ERR_PARSE);       /* x is not a class */
+    CHECK(parse(ctx, "a > b / _ [+]") == AP_ERR_PARSE);
+
     /* refused forms */
     CHECK(parse(ctx, "") == AP_ERR_PARSE);
     CHECK(parse(ctx, " > b") == AP_ERR_PARSE);
@@ -82,7 +92,6 @@ int main(void)
     CHECK(parse(ctx, "a > b /") == AP_ERR_PARSE);
     CHECK(parse(ctx, "a > b / c") == AP_ERR_PARSE);         /* no focus */
     CHECK(parse(ctx, "a > b / _ _") == AP_ERR_PARSE);       /* two foci */
-    CHECK(parse(ctx, "C > @1[+voiced] / _.onset") == AP_ERR_PARSE); /* 1.x: _.onset is not a focus */
     CHECK(parse(ctx, "p|t > b|d") == AP_ERR_PARSE);         /* 3fdb52b: choice in the output */
     CHECK(parse(ctx, "a > {b|c}") == AP_ERR_PARSE);         /* more sets out than in */
 

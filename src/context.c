@@ -563,6 +563,168 @@ ap_status api_normalize_lookup(const char *in, char **out)
     return st;
 }
 
+static size_t utf8_put(char *p, uint32_t cp)
+{
+    if (cp < 0x80) {
+        p[0] = (char)cp;
+        return 1;
+    }
+    if (cp < 0x800) {
+        p[0] = (char)(0xC0 | (cp >> 6));
+        p[1] = (char)(0x80 | (cp & 0x3F));
+        return 2;
+    }
+    if (cp < 0x10000) {
+        p[0] = (char)(0xE0 | (cp >> 12));
+        p[1] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        p[2] = (char)(0x80 | (cp & 0x3F));
+        return 3;
+    }
+    p[0] = (char)(0xF0 | (cp >> 18));
+    p[1] = (char)(0x80 | ((cp >> 12) & 0x3F));
+    p[2] = (char)(0x80 | ((cp >> 6) & 0x3F));
+    p[3] = (char)(0x80 | (cp & 0x3F));
+    return 4;
+}
+
+/* Marks a feature lookup may set aside when the full grapheme is unknown.
+ * Level 1: accents and tone written on a vowel (acute, grave, circumflex,
+ * macron, breve, double acute and grave, caron, inverted breve), index digits
+ * (subscript or ASCII, as in the laryngeals h₁ h₂ h₃), stress marks and
+ * tone letters. Level 2: every combining mark. */
+static int is_index_mark(uint32_t cp, int level)
+{
+    if ((cp >= 0x2080 && cp <= 0x2089) || (cp >= '0' && cp <= '9') || cp == 0x02C8 || cp == 0x02CC
+        || (cp >= 0x02E5 && cp <= 0x02E9)) {
+        return 1;
+    }
+    if (level >= 2) {
+        return cp >= 0x0300 && cp <= 0x036F;
+    }
+    return cp == 0x0300 || cp == 0x0301 || cp == 0x0302 || cp == 0x0304 || cp == 0x0306 || cp == 0x030B
+        || cp == 0x030C || cp == 0x030F || cp == 0x0311;
+}
+
+/* v2 extension: features for a grapheme the feature system does not know.
+ * 1.x gave such a sound no features at all, so no class (V, C, ...) ever
+ * matched it. In order:
+ *   1. ɚ and ɝ are read as ə˞ and ɜ˞;
+ *   2. the grapheme without accents, tone and index marks (h₃ is h);
+ *   3. the grapheme without any diacritic;
+ *   4. a sequence of vowels (a diphthong written aɪ, ai, au): the features
+ *      the vowels share, with "vowel" always among them.
+ * A grapheme none of these resolves keeps no features, as before. */
+static ap_status fallback_features(ap_context *ctx, const char *atom, ap_labels *labels, int *found)
+{
+    char *nfd = NULL;
+    char *buf;
+    size_t len;
+    size_t i = 0;
+    size_t w = 0;
+    size_t nvowels = 0;
+    int all_vowels = 1;
+    int level;
+    uint32_t vowel_id;
+    ap_labels common;
+    ap_status st = AP_OK;
+    mk_status ms;
+
+    *found = 0;
+    ms = mk_unicode_normalize(atom, MK_NFD, &nfd);
+    if (ms != MK_OK) {
+        return ms == MK_ERR_OOM ? AP_ERR_OOM : AP_ERR_MERKMAL;
+    }
+    len = strlen(nfd);
+    buf = (char *)malloc(len * 2 + 8);
+    if (buf == NULL) {
+        mk_string_free(nfd);
+        return AP_ERR_OOM;
+    }
+    for (level = 1; level <= 2; level++) {
+        i = 0;
+        w = 0;
+        while (i < len) {
+            uint32_t cp;
+            i += api_utf8_decode((const unsigned char *)nfd + i, len - i, &cp);
+            if (cp > 0x10FFFF) { /* malformed UTF-8: no fallback, no features */
+                mk_string_free(nfd);
+                free(buf);
+                return AP_OK;
+            }
+            if (cp == 0x025A) { /* r-coloured schwa */
+                w += utf8_put(buf + w, 0x0259);
+                w += utf8_put(buf + w, 0x02DE);
+            } else if (cp == 0x025D) { /* r-coloured open-mid central vowel */
+                w += utf8_put(buf + w, 0x025C);
+                w += utf8_put(buf + w, 0x02DE);
+            } else if (!is_index_mark(cp, level)) {
+                w += utf8_put(buf + w, cp);
+            }
+        }
+        buf[w] = '\0';
+        if (w > 0 && strcmp(buf, atom) != 0 && strcmp(buf, nfd) != 0) {
+            st = api_lookup(ctx, buf, labels, found);
+            if (st != AP_OK || *found) {
+                mk_string_free(nfd);
+                free(buf);
+                return st;
+            }
+        }
+    }
+    mk_string_free(nfd);
+    if (!api_strmap_get(&ctx->label_index, "vowel", &vowel_id)) {
+        free(buf);
+        return AP_OK;
+    }
+    /* a diphthong: every code point (with its modifier letters) a vowel */
+    memset(&common, 0, sizeof(common));
+    i = 0;
+    while (i < w && all_vowels && st == AP_OK) {
+        size_t start = i;
+        uint32_t cp;
+        char piece[64];
+        ap_labels pl;
+        int pf = 0;
+        i += api_utf8_decode((const unsigned char *)buf + i, w - i, &cp);
+        /* modifier letters and combining marks go with the vowel before them */
+        while (i < w) {
+            uint32_t next;
+            size_t k = api_utf8_decode((const unsigned char *)buf + i, w - i, &next);
+            if (!((next >= 0x02B0 && next <= 0x02FF) || (next >= 0x0300 && next <= 0x036F))) {
+                break;
+            }
+            i += k;
+        }
+        if (i - start >= sizeof(piece)) {
+            all_vowels = 0;
+            break;
+        }
+        memcpy(piece, buf + start, i - start);
+        piece[i - start] = '\0';
+        st = api_lookup(ctx, piece, &pl, &pf);
+        if (st != AP_OK || !pf || !api_labels_has(&pl, vowel_id)) {
+            all_vowels = 0;
+            break;
+        }
+        if (nvowels == 0) {
+            common = pl;
+        } else {
+            size_t k;
+            for (k = 0; k < AP_LABEL_WORDS; k++) {
+                common.w[k] &= pl.w[k];
+            }
+        }
+        nvowels++;
+    }
+    free(buf);
+    if (st == AP_OK && all_vowels && nvowels >= 2) {
+        api_labels_set(&common, vowel_id);
+        *labels = common;
+        *found = 1;
+    }
+    return st;
+}
+
 ap_status api_make_sound(ap_context *ctx, const char *atom, ap_seg *out)
 {
     uint32_t cls;
@@ -587,6 +749,12 @@ ap_status api_make_sound(ap_context *ctx, const char *atom, ap_seg *out)
             st = api_lookup(ctx, norm, &labels, &found);
         }
         free(norm);
+        if (st != AP_OK) {
+            return st;
+        }
+    }
+    if (!found && strcmp(atom, "#") != 0 && atom[0] != '\0') {
+        st = fallback_features(ctx, atom, &labels, &found);
         if (st != AP_OK) {
             return st;
         }

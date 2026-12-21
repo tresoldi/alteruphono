@@ -79,81 +79,143 @@ static ap_status emit_post_token(
     return AP_OK;
 }
 
-static ap_status forward_fixed(fwd *f)
+static int backref_matches(fwd *f, const api_tok *tok, size_t start, size_t i)
+{
+    ap_seg ref;
+    ap_seg here = f->seq[start + i];
+
+    if (tok->index < (long)f->rule->left_len || (size_t)tok->index >= i) {
+        return 0; /* only an earlier token of the focus (so "@0" never matches) */
+    }
+    ref = f->seq[start + (size_t)tok->index];
+    if (ref == AP_SEG_BOUNDARY || here == AP_SEG_BOUNDARY) {
+        return ref == here;
+    }
+    if (tok->modifier != NULL) {
+        ap_seg mod;
+        if (api_apply_backref_modifier(f->ctx, ref, tok->modifier, &mod) != AP_OK) {
+            return 0;
+        }
+        ref = mod;
+    }
+    return ref == here || strcmp(api_seg(f->ctx, ref)->grapheme, api_seg(f->ctx, here)->grapheme) == 0;
+}
+
+/* Tries the fixed-length rule f->rule with its focus at idx. On a match the
+ * focus's output is emitted and *matched set; *advance is the focus length
+ * (0 for an insertion, whose position is then copied by the caller). */
+static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int *matched, size_t *advance)
 {
     const ap_rule *r = f->rule;
     size_t len_rule = r->ante_count;
     size_t left = r->left_len;
     size_t right = r->right_len;
-    size_t focus_len = len_rule - left - right;
-    size_t idx = 0;
-    api_binding *b = (api_binding *)malloc((len_rule + 1) * sizeof(api_binding));
-    size_t *sets = (size_t *)malloc((len_rule + 1) * sizeof(size_t));
+    size_t start;
+    size_t i;
+    size_t nsets = 0;
+    size_t cursor = 0;
     ap_status st = AP_OK;
 
+    *matched = 0;
+    *advance = 0;
+    if (len_rule == 0 || idx < left || idx - left + len_rule > f->n) {
+        return AP_OK;
+    }
+    start = idx - left;
+    for (i = 0; i < len_rule; i++) {
+        const api_tok *at = &r->ante[i];
+        if (at->kind == API_TOK_BACKREF) {
+            /* v2 extension: "@k" in a pattern matches what token k matched
+             * (1.x never matched it); with a modifier, that, so modified */
+            b[i].is_set = 0;
+            b[i].set_index = 0;
+            b[i].seg = f->seq[start + i];
+            if (!backref_matches(f, at, start, i)) {
+                return AP_OK;
+            }
+            continue;
+        }
+        if (!api_match_one(f->ctx, f->seq[start + i], at, f->roles, f->roles_len, start + i, &b[i])) {
+            return AP_OK;
+        }
+    }
+    for (i = 0; i < len_rule; i++) {
+        if (b[i].is_set) {
+            sets[nsets++] = b[i].set_index;
+        }
+    }
+    /* the post's left context is not re-emitted, so its sets are not
+     * consumed: start after the left context's set indices */
+    for (i = 0; i < left; i++) {
+        if (b[i].is_set) {
+            cursor++;
+        }
+    }
+    for (i = left; i + right < r->post_count && st == AP_OK; i++) {
+        const api_tok *t = &r->post[i];
+        long k = t->index;
+        int present = 0;
+        ap_seg elem = AP_SEG_BOUNDARY;
+        if (t->kind == API_TOK_BACKREF) {
+            /* 1.x: sub_seq[index] if index < len(sub_seq); Python indexing,
+             * so -1 (from "@0") is the last element */
+            if (k < 0) {
+                k += (long)len_rule;
+            }
+            if (k >= 0 && (size_t)k < len_rule) {
+                present = 1;
+                elem = f->seq[start + (size_t)k];
+            } else if (k < 0) {
+                return AP_ERR_RULE;
+            }
+        }
+        st = emit_post_token(f, t, &elem, &cursor, sets, nsets, present);
+    }
+    if (st == AP_OK) {
+        *matched = 1;
+        *advance = len_rule - left - right;
+    }
+    return st;
+}
+
+/* Fixed-length rules, one or several applied simultaneously: at each
+ * position the first rule (in order) that matches rewrites, every context
+ * is read against the input, and a rewritten focus is skipped. One rule is
+ * exactly 1.x forward. */
+static ap_status forward_fixed_group(fwd *f, const ap_rule *const *rules, size_t nrules)
+{
+    size_t idx = 0;
+    size_t maxlen = 1;
+    size_t k;
+    api_binding *b;
+    size_t *sets;
+    ap_status st = AP_OK;
+
+    for (k = 0; k < nrules; k++) {
+        if (rules[k]->ante_count > maxlen) {
+            maxlen = rules[k]->ante_count;
+        }
+    }
+    b = (api_binding *)malloc((maxlen + 1) * sizeof(api_binding));
+    sets = (size_t *)malloc((maxlen + 1) * sizeof(size_t));
     if (b == NULL || sets == NULL) {
         free(b);
         free(sets);
         return AP_ERR_OOM;
     }
     while (idx < f->n && st == AP_OK) {
-        if (idx >= left && idx - left + len_rule <= f->n) {
-            size_t start = idx - left;
-            size_t i;
-            int ok = 1;
-            for (i = 0; i < len_rule; i++) {
-                if (!api_match_one(f->ctx, f->seq[start + i], &r->ante[i], f->roles, f->roles_len, start + i, &b[i])) {
-                    ok = 0;
-                    break;
-                }
-            }
-            if (ok) {
-                size_t nsets = 0;
-                size_t cursor = 0;
-                for (i = 0; i < len_rule; i++) {
-                    if (b[i].is_set) {
-                        sets[nsets++] = b[i].set_index;
-                    }
-                }
-                /* the post's left context is not re-emitted, so its sets are
-                 * not consumed: start after the left context's set indices */
-                for (i = 0; i < left; i++) {
-                    if (b[i].is_set) {
-                        cursor++;
-                    }
-                }
-                for (i = left; i + right < r->post_count && st == AP_OK; i++) {
-                    const api_tok *t = &r->post[i];
-                    long k = t->index;
-                    int present = 0;
-                    ap_seg elem = AP_SEG_BOUNDARY;
-                    if (t->kind == API_TOK_BACKREF) {
-                        /* 1.x: sub_seq[index] if index < len(sub_seq); Python
-                         * indexing, so -1 (from "@0") is the last element */
-                        if (k < 0) {
-                            k += (long)len_rule;
-                        }
-                        if (k >= 0 && (size_t)k < len_rule) {
-                            present = 1;
-                            elem = f->seq[start + (size_t)k];
-                        } else if (k < 0) {
-                            st = AP_ERR_RULE;
-                            break;
-                        }
-                    }
-                    st = emit_post_token(f, t, &elem, &cursor, sets, nsets, present);
-                }
-                if (st != AP_OK) {
-                    break;
-                }
-                if (focus_len > 0) {
-                    idx += focus_len;
-                } else {
-                    st = api_segbuf_push(f->out, f->seq[idx]);
-                    idx++;
-                }
-                continue;
-            }
+        int matched = 0;
+        size_t advance = 0;
+        for (k = 0; k < nrules && !matched && st == AP_OK; k++) {
+            f->rule = rules[k];
+            st = fixed_try(f, idx, b, sets, &matched, &advance);
+        }
+        if (st != AP_OK) {
+            break;
+        }
+        if (matched && advance > 0) {
+            idx += advance;
+            continue;
         }
         st = api_segbuf_push(f->out, f->seq[idx]);
         idx++;
@@ -340,8 +402,8 @@ done:
     return st;
 }
 
-ap_status ap_forward(
-    ap_context *ctx, const ap_rule *rule, const ap_seg *input, size_t length,
+static ap_status forward_rules(
+    ap_context *ctx, const ap_rule *const *rules, size_t nrules, const ap_seg *input, size_t length,
     ap_seg *output, size_t capacity, size_t *written)
 {
     fwd f;
@@ -349,18 +411,32 @@ ap_status ap_forward(
     api_role *roles = NULL;
     ap_status st;
     size_t i;
+    int syllable = 0;
+    int quantified = 0;
+    int any = 0;
 
-    if (ctx == NULL || rule == NULL || written == NULL || (input == NULL && length > 0)
+    if (ctx == NULL || rules == NULL || nrules == 0 || written == NULL || (input == NULL && length > 0)
         || (output == NULL && capacity > 0)) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     *written = 0;
+    for (i = 0; i < nrules; i++) {
+        if (rules[i] == NULL) {
+            return AP_ERR_INVALID_ARGUMENT;
+        }
+        syllable |= rules[i]->has_syllable;
+        quantified |= rules[i]->has_quantifiers;
+        any |= rules[i]->ante_count > 0;
+    }
+    if (quantified && nrules > 1) {
+        return AP_ERR_RULE; /* a simultaneous group takes fixed-length rules */
+    }
     for (i = 0; i < length; i++) {
         if (input[i] >= ctx->seg_count) {
             return AP_ERR_INVALID_ARGUMENT;
         }
     }
-    if (rule->ante_count == 0 || length == 0) {
+    if (!any || length == 0) {
         if (length > capacity) {
             *written = length;
             return AP_ERR_BUFFER_TOO_SMALL;
@@ -371,7 +447,7 @@ ap_status ap_forward(
         *written = length;
         return AP_OK;
     }
-    if (rule->has_syllable) {
+    if (syllable) {
         roles = (api_role *)malloc(length * sizeof(api_role));
         if (roles == NULL) {
             return AP_ERR_OOM;
@@ -383,13 +459,13 @@ ap_status ap_forward(
         }
     }
     f.ctx = ctx;
-    f.rule = rule;
+    f.rule = rules[0];
     f.seq = input;
     f.n = length;
     f.roles = roles;
     f.roles_len = roles != NULL ? length : 0;
     f.out = &out;
-    st = rule->has_quantifiers ? forward_quantified(&f) : forward_fixed(&f);
+    st = quantified ? forward_quantified(&f) : forward_fixed_group(&f, rules, nrules);
     free(roles);
     if (st == AP_OK) {
         if (out.count > capacity) {
@@ -404,4 +480,21 @@ ap_status ap_forward(
     }
     api_segbuf_free(&out);
     return st;
+}
+
+ap_status ap_forward(
+    ap_context *ctx, const ap_rule *rule, const ap_seg *input, size_t length,
+    ap_seg *output, size_t capacity, size_t *written)
+{
+    if (rule == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    return forward_rules(ctx, &rule, 1, input, length, output, capacity, written);
+}
+
+ap_status ap_forward_group(
+    ap_context *ctx, const ap_rule *const *rules, size_t count, const ap_seg *input, size_t length,
+    ap_seg *output, size_t capacity, size_t *written)
+{
+    return forward_rules(ctx, rules, count, input, length, output, capacity, written);
 }

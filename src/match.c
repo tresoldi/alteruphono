@@ -34,6 +34,13 @@ int api_match_one(
     out->is_set = 0;
     out->seg = elem;
     out->set_index = 0;
+    /* v2 extension: a focus token carrying a syllable position ("_.coda");
+     * without a syllable map (backward) the condition is not checked, and
+     * backward results are verified forward by their callers */
+    if (tok->kind != API_TOK_SYLLABLE && tok->role != API_ROLE_NONE && roles != NULL
+        && (position >= roles_len || roles[position] != tok->role)) {
+        return 0;
+    }
     switch (tok->kind) {
     case API_TOK_BOUNDARY:
         return elem == AP_SEG_BOUNDARY;
