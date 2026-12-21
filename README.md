@@ -138,6 +138,29 @@ print(r.forms)   # proto-forms that derive every reflex: (('l', 'u', 'p', 'u'),)
 regular rates per daughter, the cognate sets each law changed, laws that changed nothing,
 and the residue correspondences that no law accounts for.
 
+`infer_chronology(cascade, protos, reflexes)` asks the evidence for the relative chronology
+instead of assuming it. It scores every order of the cascade's laws by the number of
+regular reflexes (exhaustively up to 8 laws, by seeded local search beyond). For each pair
+of laws it reports whether one order is *established*: the best order with A before B
+explains more cognate sets than any order with B before A. The margin, the sets that decide
+it, and the interaction (feeding, bleeding, counterfeeding, counterbleeding) come with it.
+
+```python
+from alteruphono.chronology import infer_chronology
+
+west = (Cascade("West").add("p p > p", id="degemination")
+                       .add("p > b / V _ V", id="voicing").add("u > o / _ #", id="final-u"))
+protos = {"cup": "k u p p a", "wolf": "l u p u", "rope": "r u p p a"}
+reflexes = {"cup": "k u p a", "wolf": "l u b o", "rope": "r u p a"}
+print(infer_chronology(west, protos, reflexes).summary())
+# West: given order 1/3 regular; best 3/3 (3 optimal of 6 orders)
+#   best order: voicing > degemination > final-u
+#   voicing before degemination: established by 2 set(s) (cup, rope); counterfeeding  [contradicts the given order]
+#   undetermined: degemination / final-u; voicing / final-u
+```
+
+A pair with no deciding set stays *undetermined*; nothing is inferred from silence.
+
 ### Command Line
 
 ```bash
