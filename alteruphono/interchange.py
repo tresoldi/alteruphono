@@ -77,16 +77,33 @@ def _git_pin() -> str | None:
     return None if dirty or not sha else sha
 
 
-def _compute_record(seeds=(), data_profile="unspecified") -> tuple[dict, list[str]]:
-    import merkmal
+def _merkmal_version() -> str | None:
+    """merkmal's version, from its Python package if one is installed."""
+    try:
+        import merkmal
 
+        return getattr(merkmal, "__version__", None)
+    except ImportError:
+        pass
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+
+        return version("merkmal")
+    except (ImportError, PackageNotFoundError):
+        return None
+
+
+def _compute_record(seeds=(), data_profile="unspecified") -> tuple[dict, list[str]]:
     pin = _git_pin()
+    mk = _merkmal_version()
     watermarks = ["not_for_claim"]
     if pin is None:
         watermarks.append("unpinned_code")
+    if mk is None:
+        watermarks.append("merkmal_version_unknown")
     return {
         "code_pins": {"alteruphono": {"version": alteruphono.__version__, "commit": pin},
-                      "merkmal": {"version": getattr(merkmal, "__version__", None)}},
+                      "merkmal": {"version": mk}},
         "feature_system": "merkmal:descriptive",
         "class_pack": {"path": "resources/classes.tsv", "digest": _file_digest(_RESOURCES_DIR / "classes.tsv")},
         "seeds": list(seeds),

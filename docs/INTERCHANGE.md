@@ -20,7 +20,7 @@ there, not applied: the framework file is normative and is edited by its owner.
 | `payload` | kind-specific (§2) |
 | `inputs` | digests of the hypotheses and of the tableau the result was computed on |
 | `compute_record` | code pins (alteruphono version and commit, merkmal version), feature system, class-pack digest, seeds, `data_profile`, `compliance_level` (`L0_dev`), `approx_tier` (null: exact computation over stated hypotheses, no likelihood) |
-| `watermarks` | always `not_for_claim`; also `unpinned_code` when the alteruphono commit cannot be pinned (an installed wheel, or a checkout with local changes) |
+| `watermarks` | always `not_for_claim`; also `unpinned_code` when the alteruphono commit cannot be pinned (an installed wheel, or a checkout with local changes), and `merkmal_version_unknown` when merkmal's version cannot be read (no merkmal Python package installed; the C engine links merkmal statically) |
 | `bundle_id` | `sha256:` + SHA-256 of the canonical JSON of the record without `bundle_id` (sorted keys, separators `,` `:`, UTF-8, no ASCII escaping) |
 
 There is no `claim_record`. alteruphono supplies the deterministic consequences
