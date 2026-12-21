@@ -4,6 +4,16 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Chronology (docs/ROADMAP.md, milestone C2)
+- `alteruphono.chronology.infer_chronology`: relative chronology inferred from a cognate
+  table. Orders are scored by regular reflexes, exhaustively up to `max_exhaustive` laws
+  (default 8; 40,320 orders over 64 sets take about 1.4 s), otherwise by seeded local search
+  over pairwise swaps (`exhaustive` is then false).
+- `Chronology`: best and given scores, the number of optimal orders, per-pair `Precedence`
+  records (`established` or `undetermined`, margin, deciding and contrary sets, feeding /
+  bleeding / counterfeeding / counterbleeding per deciding set, agreement with the given
+  order), `established()`, `contradicted()`, `summary()`.
+
 ### Derivations (docs/ROADMAP.md, milestone C1)
 - `alteruphono.derivation`, which makes a reconstruction executable:
   - `Law`: a rule with `id`, `source`, `locus` and `note`;
