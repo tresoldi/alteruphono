@@ -187,6 +187,24 @@ print(ind.summary())
 Here the data cannot choose between `V _` and `V _ V`: no set has a *p* after a vowel and
 before a consonant. The tie says so.
 
+`compare_hypotheses([Hypothesis(...), Hypothesis(...)], reflexes)` audits rival
+reconstructions on the same table. A hypothesis is its proto-forms plus its cascades. The
+comparison reports the reflexes and whole sets each hypothesis explains, which ones only
+some of them explain, and which none explains. Reflexes a hypothesis does not reach are
+kept apart from those it derives irregularly. For every law, it gives the reflexes that
+need it (they become irregular when that law alone is removed) and the laws nothing needs.
+It does not declare a winner.
+
+```
+4 cognate sets, 7 reflexes
+A (lenition): 7/7 reflexes, 4/4 sets regular; 1 law, 1 needed
+B (devoicing): 5/7 reflexes, 2/4 sets regular; 2 laws, 1 needed
+  explained by all: 5
+  explained by only A: 2  (s3/East, s4/West)
+  B: not reached (no proto-form or no cascade): s4/West
+  B: not needed by any reflex: debuccalisation (West)
+```
+
 ### Command Line
 
 ```bash

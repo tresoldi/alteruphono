@@ -4,6 +4,16 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Rival hypotheses (docs/ROADMAP.md, milestone C4)
+- `alteruphono.hypotheses`:
+  - `Hypothesis`: a name, proto-forms, cascades and a source;
+  - `compare_hypotheses`: runs every hypothesis's audit on the same reflex table;
+  - `Comparison`: reflexes grouped by the exact subset of hypotheses that explain them
+    (`groups`, `only`, `shared`, `neither`), regular whole sets (`sets_explained`),
+    reflexes not reached (no proto-form or no cascade; kept apart from irregular), and
+    per-law `needs`, found by removing one law at a time (`needed_laws`,
+    `unneeded_laws`). There is no verdict.
+
 ### Law induction (docs/ROADMAP.md, milestone C3)
 - `alteruphono.induction.induce_laws`: candidate conditioned laws for one daughter's
   residue. The training/held-out split is seeded, or given as set ids. Candidates come
