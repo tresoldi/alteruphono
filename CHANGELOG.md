@@ -4,6 +4,20 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Law induction (docs/ROADMAP.md, milestone C3)
+- `alteruphono.induction.induce_laws`: candidate conditioned laws for one daughter's
+  residue. The training/held-out split is seeded, or given as set ids. Candidates come
+  from training residue only (`min_support` sets). Each environment slot is unconditioned,
+  `#`, an observed neighbour, the choice of observed neighbours, or a class from
+  `resources/classes.tsv`. Each candidate is appended to the cascade, ranked on training
+  (net residue removed, then fewer created, then generality), and scored once on the
+  held-out sets.
+- `Candidate` records the law, the correspondence, the supporting sets, the training and
+  held-out `Score` (sets gained and broken, residue removed and created), and `tied`: the
+  number of environments that training cannot distinguish. An optional `model` reports
+  `direction` (log P of x > y and of the reverse) and never enters the ranking.
+- Insertions are listed in `uninduced`, not proposed.
+
 ### Chronology (docs/ROADMAP.md, milestone C2)
 - `alteruphono.chronology.infer_chronology`: relative chronology inferred from a cognate
   table. Orders are scored by regular reflexes, exhaustively up to `max_exhaustive` laws

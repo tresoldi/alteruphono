@@ -161,6 +161,32 @@ print(infer_chronology(west, protos, reflexes).summary())
 
 A pair with no deciding set stays *undetermined*; nothing is inferred from silence.
 
+`induce_laws(cascade, protos, reflexes)` proposes laws for the residue a daughter's cascade
+leaves. It splits the cognate sets into training and held-out sets (seeded). It builds
+candidates from the training residue only: environments are generalised over the observed
+neighbours, the word boundary and the sound classes, whose members come from merkmal
+features. It ranks the candidates on training and scores each once on the held-out sets:
+sets gained, sets broken, residue removed and created. Environments that the training data
+cannot tell apart are counted as ties, not resolved silently. An optional change model
+reports the direction separately, outside the ranking.
+
+```python
+from alteruphono.induction import induce_laws
+
+# PROTOS, REFLEXES: the 12-set table of tests/test_induction.py, whose reflexes come
+# from "p > b / V _ V" and "u > o / _ #"; the cascade given lacks the first law.
+ind = induce_laws(Cascade("West").add("u > o / _ #"), PROTOS, REFLEXES, seed=1)
+print(ind.summary())
+# West: 2/8 training and 1/4 held-out sets regular; 81 candidate laws examined
+#   p > b / V _   [p : b, from 6 set(s); 3 environments tie on training]
+#     training: 6 gained, 0 broken of 8; residue -6 +0
+#     held-out: 3 gained, 0 broken of 4; residue -3 +0
+#   ...
+```
+
+Here the data cannot choose between `V _` and `V _ V`: no set has a *p* after a vowel and
+before a consonant. The tie says so.
+
 ### Command Line
 
 ```bash
