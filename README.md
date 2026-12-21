@@ -195,6 +195,12 @@ kept apart from those it derives irregularly. For every law, it gives the reflex
 need it (they become irregular when that law alone is removed) and the laws nothing needs.
 It does not declare a winner.
 
+`alteruphono.interchange` writes all of these as versioned, content-addressed JSON
+records, specified in [docs/INTERCHANGE.md](docs/INTERCHANGE.md). Each record carries the
+code pins, the class pack's digest and the input digests. Its reflex table is labelled a
+proposal whose grouping into sets is part of the hypothesis. Every record has the
+`not_for_claim` watermark, and `validate(record)` checks the contract.
+
 ```
 4 cognate sets, 7 reflexes
 A (lenition): 7/7 reflexes, 4/4 sets regular; 1 law, 1 needed
