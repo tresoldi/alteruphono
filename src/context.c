@@ -1301,3 +1301,24 @@ ap_status ap_features_grapheme(ap_context *ctx, const char *const *labels, size_
         return st;
     }
 }
+
+ap_status ap_segment_distance(ap_context *ctx, const char *a, const char *b, double *out, int *comparable)
+{
+    double d = 1.0;
+
+    if (ctx == NULL || a == NULL || b == NULL || out == NULL || comparable == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *out = 1.0;
+    *comparable = 0;
+    if (strcmp(a, b) == 0) {
+        *out = 0.0;
+        *comparable = 1;
+        return AP_OK;
+    }
+    if (mk_system_segment_distance(ctx->system, a, b, NULL, &d) == MK_OK) {
+        *out = d;
+        *comparable = 1;
+    }
+    return AP_OK;
+}

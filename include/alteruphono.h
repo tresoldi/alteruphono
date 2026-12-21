@@ -141,6 +141,12 @@ AP_API ap_status ap_grapheme_features(
 AP_API ap_status ap_features_grapheme(
     ap_context *context, const char *const *labels, size_t count, const char **out, int *found);
 
+/* merkmal's segment dissimilarity in the context's system (0 = identical, 1 = maximal), with
+ * merkmal's default score options. *comparable is 0, and *out 1.0, when merkmal cannot compare
+ * the two graphemes (one is unknown to it). */
+AP_API ap_status ap_segment_distance(
+    ap_context *context, const char *a, const char *b, double *out, int *comparable);
+
 /* Sequences: space-separated text, "#" for a boundary. The caller's buffer;
  * AP_ERR_BUFFER_TOO_SMALL reports the needed length in *length. */
 AP_API ap_status ap_parse_sequence(

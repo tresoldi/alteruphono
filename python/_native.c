@@ -775,6 +775,29 @@ static PyObject *grapheme_features(PyObject *self, PyObject *args)
     return t;
 }
 
+static PyObject *segment_distance(PyObject *self, PyObject *args)
+{
+    PyObject *cap;
+    const char *a, *b;
+    native_ctx *n;
+    double d = 1.0;
+    int comparable = 0;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "Oss", &cap, &a, &b) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    st = ap_segment_distance(n->ctx, a, b, &d, &comparable);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    if (!comparable) {
+        Py_RETURN_NONE;
+    }
+    return PyFloat_FromDouble(d);
+}
+
 static PyObject *class_features(PyObject *self, PyObject *args)
 {
     PyObject *cap;
@@ -991,6 +1014,7 @@ static PyMethodDef methods[] = {
     { "forward_many", forward_many, METH_VARARGS, "forward_many(ctx, rule, [[id]]) -> [[id]]" },
     { "backward", backward, METH_VARARGS, "backward(ctx, rule, [id]) -> [[id]]" },
     { "grapheme_features", grapheme_features, METH_VARARGS, "grapheme_features(ctx, g) -> labels | None" },
+    { "segment_distance", segment_distance, METH_VARARGS, "segment_distance(ctx, a, b) -> float | None" },
     { "class_features", class_features, METH_VARARGS, "class_features(ctx, name) -> labels | None" },
     { "features_grapheme", features_grapheme, METH_VARARGS, "features_grapheme(ctx, labels) -> str | None" },
     { "model_load", model_load, METH_VARARGS, "model_load(ctx, text) -> model" },

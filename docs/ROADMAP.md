@@ -1,0 +1,45 @@
+# Roadmap: alteruphono as the engine of the computational comparative method
+
+Written 2026-12-21. Tiago's direction: alteruphono should become the standard tool for this kind of work, and the building block his projects use to offer actual reconstructions.
+
+## What "actual reconstruction" requires of a library
+
+A reconstruction states three things:
+- a proto-form for each cognate set;
+- for each daughter, the ordered sound laws that lead from proto-language to daughter;
+- the claim that those laws derive the attested reflexes *regularly*.
+
+The comparative method's test is that last claim. A library that wants to be its engine has to make the whole statement **executable**, so the claim can be run rather than asserted:
+- run the proto-form forward through the laws;
+- compare the output with what is attested;
+- count what is regular and what is not, and say where the rest goes: a missing law, a wrong chronology, a loan, analogy, or a wrong cognate judgment.
+
+## Where it sits among the other projects
+
+This follows the framework's constitution, and nothing here changes it:
+- **merkmal** gives features and distances.
+- **regulae** describes correspondences synchronically, without direction.
+- **historia** does historical inference with "alteruphono internal" (framework `00_overview.md`).
+- **blindrec** is the testbed, with its own sealed evaluation.
+- **histling's Layer A** ("executable derivations") is a consumer of exactly this layer.
+
+alteruphono supplies the diachronic primitives: rules, cascades, derivations, verified backward search, regularity audits and the change-model prior. It does not author confidence. Majority-leaf direction stays a proposal, as the constitution requires. A `Reconstruction` here is a set of forms *consistent with* stated laws, not a verdict between rival hypotheses.
+
+## Milestones
+
+| | milestone | state |
+|---|---|---|
+| **C1** | **Derivations.** `Law` (rule + provenance), `Cascade` (ordered = chronology), `derive` with step trace, `antecedents` (backward through a cascade, each candidate verified forward), `check` (residue aligned with merkmal distance), `audit` (regularity over a cognate table: rates, law work, idle laws, residue patterns), `reconstruct` (proto-forms = intersection of each daughter's verified antecedents; on conflict, the daughters each candidate fails). JSON round-trip with provenance. C: `ap_segment_distance`. | **done (Python, 2026-12-21)** |
+| C1b | Move cascades, derivations and verified backward into the C ABI (`ap_cascade_*`, `ap_derivation_*`), so that historia and other non-Python consumers get them. The Python layer becomes a thin wrapper, with parity tests between the two. | next |
+| R | **Release 2.0.** Tag; abi3 wheels from CI; an installed CMake package config and pkg-config file; the ABI frozen at 1 for 2.x. Pushing tags was refused by this environment's proxy, and PyPI needs Tiago's credentials. | needs Tiago |
+| C2 | **Chronology.** From an audit, find the orders of a cascade's laws that maximise regular reflexes. Report feeding, bleeding and counterfeeding with the cognate sets that decide them, using `engine/ordering.py`'s interaction classes. A chronology then becomes a claim with its evidence listed. | planned |
+| C3 | **Law induction from residue.** Turn residue patterns, with their environments, into candidate conditioned laws, generalising environments over merkmal feature classes. Score each candidate by regularity gained against exceptions created on held-out cognate sets. The change model gives a prior on direction, reported separately, never folded in silently. | planned |
+| C4 | **Rival hypotheses side by side.** Two reconstructions, meaning proto-forms plus cascades, are audited on the same table. The comparison reports which sets each one explains, which only one explains, and the laws each one needs. This is the comparative method's actual argument form, and what histling's dossiers record by hand. | planned |
+| C5 | **Interop.** An interchange schema for laws, cascades and audits, offered to the framework's `interchange.md`. Then a histling Layer A pilot (its `clm.rs-agua-cuatro` derivation run, not asserted), and a blindrec use: audit v8's reconstructions with its own sound-law candidates, as a regularity diagnostic. | planned |
+
+## Rules this work keeps
+
+- A law always carries its provenance, or is marked as the user's own. Results name laws by `id`.
+- Backward results are verified forward, always. An over-generating proposal is never returned as an antecedent.
+- Truncated searches say so (`complete = False`). A form may be missing from them, but none is wrongly included.
+- Negative results are reported, as in M3–M4b.
