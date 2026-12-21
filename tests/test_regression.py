@@ -1,5 +1,7 @@
 """Regression tests — pin specific bug-fix behaviors."""
 
+import pytest
+
 from alteruphono.features import get_system, sound
 from alteruphono.features.ipa import IPAFeatureSystem
 
@@ -122,3 +124,18 @@ class TestAllTSVClasses:
         sys = IPAFeatureSystem()
         for cls_name in classes:
             assert sys.is_class(cls_name), f"Class {cls_name} not recognized"
+
+
+# A choice set in the left context must not shift which output of the focus
+# set is chosen: the post's left context is not re-emitted, so its set
+# indices must be skipped (found by the histling casebook, December 2026).
+@pytest.mark.parametrize("rule, seq, expected", [
+    ("{t|s} > {d|z} / {k|s} V C V _", "s a b a t", "s a b a d"),
+    ("{t|s} > {d|z} / {k|s} V C V _", "k a b a s", "k a b a z"),
+    ("{tˤ|sˤ} > {t|s} / {q|tˤ|sˤ} V C? V? _", "sˤ a b a tˤ u m", "sˤ a b a t u m"),
+    ("{f|θ} > {β|ð} / {a|e} _", "f a θ e r", "f a ð e r"),
+    ("{t|s} > {d|z} / _ V C V {k|s}", "t a b a s", "d a b a s"),
+])
+def test_left_context_set_does_not_shift_focus_set(rule, seq, expected):
+    from alteruphono.derivation import Cascade
+    assert " ".join(Cascade("t").add(rule).derive(seq).output) == expected

@@ -115,6 +115,13 @@ static ap_status forward_fixed(fwd *f)
                         sets[nsets++] = b[i].set_index;
                     }
                 }
+                /* the post's left context is not re-emitted, so its sets are
+                 * not consumed: start after the left context's set indices */
+                for (i = 0; i < left; i++) {
+                    if (b[i].is_set) {
+                        cursor++;
+                    }
+                }
                 for (i = left; i + right < r->post_count && st == AP_OK; i++) {
                     const api_tok *t = &r->post[i];
                     long k = t->index;
@@ -294,6 +301,9 @@ static ap_status forward_quantified(fwd *f)
                     const api_binding *b = &q.elem_b[q.tok_start[t] + i];
                     if (b->is_set) {
                         sets[nsets++] = b->set_index;
+                        if (t < q.left) {
+                            cursor++; /* left context: not re-emitted (see above) */
+                        }
                     }
                 }
             }
