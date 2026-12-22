@@ -309,6 +309,121 @@ AP_API ap_status ap_check_residue(const ap_check *check, size_t index, ap_residu
 AP_API void ap_check_free(ap_check *check);
 
 
+/* ---- law induction from residue (ROADMAP C3; docs/v2/INDUCTION-PLAN.md) ----
+ *
+ * ap_induce proposes laws for what a cascade leaves unexplained in one
+ * daughter, keeping fitting and testing apart, as alteruphono.induction
+ * describes. The reflex table holds each cognate set's proto-form and the
+ * daughter's attested reflex (a set without a reflex is left out of the
+ * table). The class pack holds the sound classes an environment may be
+ * generalised to, each with its member graphemes, and the size of the
+ * grapheme universe (an unconditioned slot's generality is that size + 1).
+ *
+ * The held-out sets are given by id (held_out non-NULL; count may be 0), or
+ * drawn from the table with the options' fraction and seed (held_out NULL).
+ * The seeded draw is SplitMix64 with a Fisher-Yates shuffle of the sorted
+ * ids; it is not Python's random.shuffle, so the Python wrapper passes ids.
+ *
+ * Every string an induction returns is owned by it and lives until
+ * ap_induction_free. A pattern's sides are graphemes, "-" for a gap; an
+ * environment slot is "" when unconditioned. */
+
+typedef struct ap_reflex_table ap_reflex_table;
+typedef struct ap_class_pack ap_class_pack;
+typedef struct ap_induction ap_induction;
+
+AP_API ap_status ap_reflex_table_new(ap_reflex_table **out);
+AP_API void ap_reflex_table_free(ap_reflex_table *table);
+/* A duplicate set id, an empty id or an empty attested form is
+ * AP_ERR_INVALID_ARGUMENT. */
+AP_API ap_status ap_reflex_table_add(
+    ap_reflex_table *table, const char *set_id,
+    const ap_seg *proto, size_t proto_length, const ap_seg *attested, size_t attested_length);
+AP_API size_t ap_reflex_table_count(const ap_reflex_table *table);
+
+AP_API ap_status ap_class_pack_new(size_t universe_size, ap_class_pack **out);
+AP_API void ap_class_pack_free(ap_class_pack *pack);
+/* A class without members is ignored; a duplicate name is AP_ERR_INVALID_ARGUMENT. */
+AP_API ap_status ap_class_pack_add(
+    ap_class_pack *pack, const char *name, const char *const *members, size_t count);
+
+typedef struct ap_induce_options {
+    size_t struct_size;       /* sizeof(ap_induce_options) */
+    size_t min_support;       /* training sets a correspondence needs (default 2) */
+    size_t top;               /* candidates kept per correspondence (default 3) */
+    double held_out_fraction; /* with held_out NULL: in [0, 1) (default 0.3) */
+    uint64_t seed;            /* with held_out NULL (default 0) */
+    unsigned kinds;           /* AP_INDUCE_* bits proposed (default substitution | deletion,
+                                 C3's); a callers' struct ending before it gets the default */
+} ap_induce_options;
+
+/* the kinds of law ap_induce proposes (docs/v2/INDUCTION-PLAN.md, I1); a
+ * correspondence of a kind not asked for is listed as uninduced */
+#define AP_INDUCE_SUBSTITUTION 1u /* x > y */
+#define AP_INDUCE_DELETION 2u     /* x > :null: */
+#define AP_INDUCE_INSERTION 4u    /* :null: > y / L _ R, at least one slot conditioned */
+
+AP_API void ap_induce_options_init(ap_induce_options *options);
+
+AP_API ap_status ap_induce(
+    ap_context *context, const ap_cascade *cascade, const ap_reflex_table *table,
+    const char *const *held_out, size_t held_out_count, const ap_class_pack *classes,
+    const ap_induce_options *options, ap_induction **out);
+AP_API void ap_induction_free(ap_induction *induction);
+
+typedef enum ap_induce_list {
+    AP_INDUCE_TRAIN_SETS = 0,  /* of the induction: the training set ids, sorted */
+    AP_INDUCE_HELD_OUT_SETS,   /* of the induction: the held-out set ids, sorted */
+    AP_INDUCE_SUPPORT,         /* of a candidate: training sets showing its correspondence */
+    AP_INDUCE_TRAIN_GAINED,    /* of a candidate: sets it makes regular */
+    AP_INDUCE_TRAIN_BROKEN,    /* of a candidate: regular sets it breaks */
+    AP_INDUCE_HELD_OUT_GAINED,
+    AP_INDUCE_HELD_OUT_BROKEN
+} ap_induce_list;
+
+typedef struct ap_induce_score {
+    size_t sets, gained, broken, residue_removed, residue_created;
+} ap_induce_score;
+
+typedef struct ap_induce_candidate {
+    const char *rule;      /* the law, in alteruphono notation */
+    const char *derived;   /* the correspondence: derived : attested */
+    const char *attested;
+    const char *left;      /* environment slots as written in the rule */
+    const char *right;
+    size_t generality;     /* product of the slots' generalities */
+    size_t tied;           /* environments tying with the best on training */
+    size_t pattern;        /* index of its correspondence (ap_induction_occurrence) */
+    ap_induce_score train;
+    ap_induce_score held_out;
+    int has_held_out;      /* 0 when nothing is held out */
+} ap_induce_candidate;
+
+AP_API size_t ap_induction_regular(const ap_induction *induction, int held_out);
+AP_API size_t ap_induction_examined(const ap_induction *induction);
+/* AP_INDUCE_TRAIN_SETS or _HELD_OUT_SETS */
+AP_API ap_status ap_induction_sets(
+    const ap_induction *induction, ap_induce_list list, const char *const **ids, size_t *count);
+/* Candidates, the best per correspondence first and then ranked by training. */
+AP_API size_t ap_induction_candidate_count(const ap_induction *induction);
+AP_API ap_status ap_induction_candidate(
+    const ap_induction *induction, size_t index, ap_induce_candidate *out);
+AP_API ap_status ap_induction_candidate_sets(
+    const ap_induction *induction, size_t index, ap_induce_list list,
+    const char *const **ids, size_t *count);
+/* Correspondences with enough support that no candidate grammar covers
+ * (insertions), in the order of support. */
+AP_API size_t ap_induction_uninduced_count(const ap_induction *induction);
+AP_API ap_status ap_induction_uninduced(
+    const ap_induction *induction, size_t index, const char **derived, const char **attested,
+    const char *const **support, size_t *count);
+/* A correspondence's training occurrences: set id and the derived form's
+ * neighbours ("#" at an edge), in set order then position. */
+AP_API size_t ap_induction_occurrence_count(const ap_induction *induction, size_t pattern);
+AP_API ap_status ap_induction_occurrence(
+    const ap_induction *induction, size_t pattern, size_t index,
+    const char **set_id, const char **left, const char **right);
+
 /* ---- the change model (docs/v2/DESIGN.md 6; docs/v2/CALIBRATION_M4b.md) ----
  *
  * A pack is text: a version line, the merkmal system and its feature-vector

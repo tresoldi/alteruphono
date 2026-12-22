@@ -107,10 +107,10 @@ class FocusToken:
 
 @dataclass(frozen=True)
 class QuantifiedToken:
-    """Token with quantifier: C+ (one-or-more) or C? (optional)."""
+    """Token with quantifier: C+ (one-or-more), C* (zero-or-more) or C? (optional)."""
 
     inner: Token
-    quantifier: str  # "+" or "?"
+    quantifier: str  # "+", "*" or "?"
 
     def __str__(self) -> str:
         return f"{self.inner}{self.quantifier}"

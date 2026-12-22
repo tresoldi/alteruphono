@@ -109,7 +109,7 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
         return 1;
     }
     tok = &s->pattern[pat_idx];
-    if (tok->kind == API_TOK_QUANT && tok->quantifier == '+') {
+    if (tok->kind == API_TOK_QUANT && (tok->quantifier == '+' || tok->quantifier == '*')) {
         size_t base = s->depth;
         size_t k = 0;
         size_t idx = seq_idx;
@@ -134,6 +134,9 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
             }
         }
         s->depth = base;
+        if (tok->quantifier == '*') { /* greedy, then none (N4) */
+            return backtrack(s, seq_idx, pat_idx + 1);
+        }
         return 0;
     }
     if (tok->kind == API_TOK_QUANT && tok->quantifier == '?') {

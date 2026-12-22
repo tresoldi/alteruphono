@@ -100,6 +100,11 @@ struct ap_context {
     int cat_stress, cat_contour;
     uint32_t lab_stress, lab_stress2;
     uint32_t lab_tone_derived[6]; /* tone, H, M, L, rising, falling */
+    /* merkmal distances between segments, for the residue alignment:
+     * open addressing on the unordered pair of ids (0 = empty slot) */
+    uint64_t *dist_keys;
+    double *dist_vals;
+    size_t dist_capacity, dist_count;
     int prosody_hint;             /* how the last modifier wrote a tone: 0 not, 1 by name, 2 by number */
 
     /* classes */
@@ -200,7 +205,7 @@ typedef struct api_tok {
     long index;                 /* BACKREF: 0-based, may be negative (1.x "@0");
                                  * BOUNDARY: 1 for "##", a pause (the form's edges only) */
     api_modifier *modifier;     /* BACKREF, or NULL */
-    char quantifier;            /* QUANT: '+' or '?' */
+    char quantifier;            /* QUANT: '+', '*' (zero or more, N4) or '?' */
     api_role role;              /* SYLLABLE */
     struct api_tok *children;   /* CHOICE, SET: n children; QUANT, NEGATION: 1 */
     size_t child_count;

@@ -1216,6 +1216,8 @@ void ap_context_free(ap_context *ctx)
     api_strmap_free(&ctx->universe_index);
     free(ctx->universe);
     free(ctx->reverse_table);
+    free(ctx->dist_keys);
+    free(ctx->dist_vals);
     free(ctx);
 }
 

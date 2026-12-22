@@ -117,8 +117,8 @@ def _backtrack(
     tok = pattern[pat_idx]
 
     if isinstance(tok, QuantifiedToken):
-        if tok.quantifier == "+":
-            # One-or-more: must match at least 1, then greedily try more
+        if tok.quantifier in ("+", "*"):
+            # One-or-more (zero-or-more for "*"): greedy, then fewer
             return _backtrack_plus(
                 sequence,
                 seq_idx,
@@ -215,8 +215,8 @@ def _backtrack_plus(
         matched_bindings.append(m)
         idx += 1
 
-    # Try from most to fewest matches (greedy)
-    for n in range(len(matched_bindings), 0, -1):
+    # Try from most to fewest matches (greedy); "*" may also match none
+    for n in range(len(matched_bindings), -1 if tok.quantifier == "*" else 0, -1):
         result = _backtrack(
             sequence,
             seq_idx + n,

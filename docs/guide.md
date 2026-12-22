@@ -681,10 +681,14 @@ result = forward(seq, rule)
 # V? matches zero or one vowel
 rule = parse_rule("V? C > :null: @1")
 # Optionally matches a vowel before a consonant
+
+# C* matches zero or more consonants (greedy); the Latin accent on a long
+# penult, whatever the consonants around it
+rule = parse_rule("V[+long] > @1[+stress] / _ C* V C* #")
 ```
 
-The matching engine uses recursive backtracking: `+` is greedy (tries most
-matches first), `?` tries skip-first (0 matches, then 1).
+The matching engine uses recursive backtracking: `+` and `*` are greedy (try
+most matches first; `*` tries none last), `?` tries skip-first (0 matches, then 1).
 
 ### 5.5 Syllable Conditions
 
@@ -952,6 +956,50 @@ proto = reconstruct_proto(
     system_name="ipa",
 )
 ```
+
+### 7.7 Law Induction from Residue
+
+`alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade
+leaves unexplained (ROADMAP C3). The cognate sets are split, seeded, into
+training and held-out sets. Candidates `x > y / L _ R` come from the training
+residue only, ranked on training, and scored once on the held-out sets. The
+held-out numbers never feed back into the ranking. Environments the training
+sets cannot tell apart are counted as ties, not resolved.
+
+```python
+from alteruphono.derivation import Cascade
+from alteruphono.induction import induce_laws
+
+ind = induce_laws(Cascade("West").add("u > o / _ #"), protos, reflexes, seed=1)
+for c in ind.best():
+    print(c.law.rule, c.train, c.held_out, c.tied)
+```
+
+The search runs in the C engine (`ap_induce`, include/alteruphono.h), so
+callers outside Python get the same induction. With the same split, C and
+Python give identical results. The Python wrapper passes its seeded split as
+explicit set ids. A C caller can instead ask for a fraction and a seed;
+that split is drawn with SplitMix64 and differs from Python's.
+
+`kinds` chooses the kinds of law proposed: `"substitution"`, `"deletion"`
+and `"insertion"` (`AP_INDUCE_*` bits in C). The default is the first two,
+as before insertions were added. An insertion, `:null: > y / L _ R`, has at
+least one slot conditioned: with both unconditioned, it would insert between
+any two segments. A correspondence of a kind not asked for is listed in
+`ind.uninduced`. The kinds share one ranking, but they are rivals side by
+side, and `ind.best(kind)` takes one kind:
+
+```python
+ind = induce_laws(Cascade("given"), protos, reflexes, seed=3,
+                  kinds=("substitution", "deletion", "insertion"))
+print(ind.best("insertion")[0].law.rule)  # prothesis, e.g. :null: > e / # _ F
+```
+
+Each slot is still one segment wide. A condition beyond the neighbour, such
+as English intrusive r (`:null: > ɹ / {ɔː|ɑː} _ # V`, conditioned on the
+next word's vowel), is out of reach (tests/test_induction_insertions.py).
+The other extensions (feature bundles, multi-segment targets, chronology
+placement) are planned in docs/v2/INDUCTION-PLAN.md.
 
 ---
 

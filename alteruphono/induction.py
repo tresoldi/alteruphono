@@ -29,9 +29,17 @@ keeps fitting and testing apart:
    held-out sets. Those numbers are the evidence for a law; they never feed
    back into the ranking.
 
-Insertions (a segment attested where nothing was derived) are listed in
-``uninduced`` rather than proposed: they need an epenthesis notation that
-the induced rules do not cover.
+``kinds`` says which kinds of law are proposed: ``"substitution"``
+(``x > y``), ``"deletion"`` (``x > :null:``) and ``"insertion"`` (a segment
+attested where nothing was derived, ``:null: > y / L _ R``). The default is
+substitutions and deletions, as before insertions were added
+(docs/v2/INDUCTION-PLAN.md, I1). An insertion's environment is its two
+neighbours, and at least one slot is conditioned: with both unconditioned
+it would insert between any two segments. A correspondence of a kind not asked for
+is listed in ``uninduced``. Candidates of different kinds are ranked by the
+same training score but are rivals side by side: an insertion and a
+substitution can explain the same residue, and nothing here prefers one
+kind to the other (``Induction.best(kind)``).
 
 A ``model`` (a ``alteruphono.model.pack.ChangeModel`` or anything with its
 ``logprob`` method) adds the change model's view of direction, reported
@@ -41,19 +49,26 @@ It is never folded into the ranking.
 
 Nothing here judges a candidate. The numbers are counts on named cognate
 sets; what makes a law accepted is the argument built on them.
+
+The search runs in the C engine (``ap_induce``, docs/v2/INDUCTION-PLAN.md
+I0a). This module splits the sets, builds the class pack, and reports the
+change model's direction, which needs the Python model.
 """
 
 from __future__ import annotations
 
 import random
-from collections import defaultdict
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Iterable, Mapping
 
-from alteruphono.derivation import Cascade, Law, _split, _text, check
+from alteruphono import _core
+from alteruphono.derivation import Cascade, Law, _ids, _split
 from alteruphono.resources import load_graphemes, sound_class_graphemes
 
 ANY = ""  # an unconditioned slot
+KINDS = {"substitution": 1, "deletion": 2, "insertion": 4}  # the C engine's AP_INDUCE_* bits
+DEFAULT_KINDS = ("substitution", "deletion")
 
 
 @dataclass(frozen=True)
@@ -78,7 +93,7 @@ class Score:
 @dataclass(frozen=True)
 class Candidate:
     law: Law
-    pattern: tuple[str, str]  # (derived, attested); "-" for a deletion
+    pattern: tuple[str, str]  # (derived, attested); "-" for a deletion or an insertion
     left: str  # environment slot as written in the rule; "" = unconditioned
     right: str
     generality: int  # inventory graphemes the environment admits (higher = more general)
@@ -87,6 +102,13 @@ class Candidate:
     held_out: Score | None
     direction: tuple[float, float] | None = None  # (log P(x>y), log P(y>x)), change model
     tied: int = 1  # environments for this correspondence with the same training score as the best
+
+    @property
+    def kind(self) -> str:
+        """substitution, deletion or insertion."""
+        if self.pattern[0] == "-":
+            return "insertion"
+        return "deletion" if self.pattern[1] == "-" else "substitution"
 
 
 @dataclass
@@ -100,10 +122,12 @@ class Induction:
     uninduced: list[tuple[tuple[str, str], tuple[str, ...]]] = field(default_factory=list)
     examined: int = 0  # candidate laws scored on training
 
-    def best(self) -> list[Candidate]:
-        """The training-best candidate for each correspondence."""
+    def best(self, kind: str | None = None) -> list[Candidate]:
+        """The training-best candidate for each correspondence (of one kind, if given)."""
         seen, out = set(), []
         for c in self.candidates:
+            if kind is not None and c.kind != kind:
+                continue
             if c.pattern not in seen:
                 seen.add(c.pattern)
                 out.append(c)
@@ -134,49 +158,6 @@ class Induction:
 # ---------------------------------------------------------------------------
 
 
-def _spec_options(observed: list[str], classes: Mapping[str, frozenset[str]],
-                  universe: frozenset[str]) -> list[tuple[str, int]]:
-    """Environment slot options for the observed neighbours, with their generality."""
-    opts: dict[str, int] = {ANY: len(universe) + 1}
-    segs = sorted({o for o in observed if o != "#"})
-    if "#" in observed:
-        opts["#"] = 1
-    for s in segs:
-        if s not in classes and "|" not in s:
-            opts[s] = 1
-    if 2 <= len(segs) <= 4 and all(s not in classes for s in segs):
-        opts["|".join(segs)] = len(segs)
-    for name, members in classes.items():
-        if any(s in members for s in segs):
-            opts[name] = len(members)
-    return sorted(opts.items(), key=lambda t: (-t[1], t[0]))
-
-
-def _rule(x: str, y: str, left: str, right: str) -> str:
-    post = ":null:" if y == "-" else y
-    if left == ANY and right == ANY:
-        return f"{x} > {post}"
-    return f"{x} > {post} / " + " ".join(t for t in (left, "_", right) if t)
-
-
-def _score(law: Law, rows: list[tuple[str, tuple[str, ...], tuple[str, ...], int]]) -> Score:
-    """rows: (set id, cascade output, attested, residue count before)."""
-    c = Cascade("candidate", [law])
-    gained, broken, removed, created = [], [], 0, 0
-    for sid, out, att, before in rows:
-        # a law that leaves the form unchanged leaves its residue unchanged
-        after = before if c.derive(out).output == out else len(check(out, c, att).residue)
-        if before and not after:
-            gained.append(sid)
-        if not before and after:
-            broken.append(sid)
-        if after < before:
-            removed += before - after
-        else:
-            created += after - before
-    return Score(len(rows), tuple(gained), tuple(broken), removed, created)
-
-
 def _direction(model, x: str, y: str, envs: list[tuple[str, str]]) -> tuple[float, float] | None:
     if model is None or y == "-":
         return None
@@ -197,6 +178,7 @@ def induce_laws(
     min_support: int = 2,
     top: int = 3,
     model=None,
+    kinds: Iterable[str] = DEFAULT_KINDS,
 ) -> Induction:
     """Propose laws for what ``cascade`` leaves unexplained in one daughter.
 
@@ -204,8 +186,14 @@ def induce_laws(
     daughter's attested reflex (sets without one are skipped).
     ``held_out`` is the fraction of sets held out (seeded by ``seed``) or the
     held-out set ids themselves; 0 holds out nothing and leaves every
-    ``held_out`` score None.
+    ``held_out`` score None. ``kinds`` are the kinds of law proposed
+    (``KINDS``; default substitutions and deletions).
     """
+    kinds = tuple(kinds)
+    unknown_kinds = set(kinds) - set(KINDS)
+    if unknown_kinds or not kinds:
+        raise ValueError(f"kinds must be a non-empty subset of {sorted(KINDS)}: {sorted(unknown_kinds)}")
+    mask = sum(KINDS[k] for k in set(kinds))
     sids = sorted(s for s in protos if reflexes.get(s) is not None
                   and not (isinstance(reflexes[s], str) and not reflexes[s].strip()))
     if not sids:
@@ -228,61 +216,30 @@ def induce_laws(
     if not train_ids:
         raise ValueError("no training sets left")
 
-    def rows_for(ids):
-        rows, residue = [], {}
-        for s in ids:
-            ch = check(protos[s], cascade, reflexes[s])
-            rows.append((s, ch.derivation.output, ch.attested, len(ch.residue)))
-            residue[s] = ch.residue
-        return rows, residue
-
-    train_rows, train_res = rows_for(train_ids)
-    test_rows, _ = rows_for(test_ids)
-
-    occ: dict[tuple[str, str], list[tuple[str, str, str]]] = defaultdict(list)
-    for s in train_ids:
-        for r in train_res[s]:
-            occ[r.pattern].append((s, r.left, r.right))
-
-    classes = {k: v for k, v in sound_class_graphemes().items() if v}
-    universe = frozenset(load_graphemes())
-    result = Induction(cascade.name, tuple(train_ids), tuple(test_ids),
-                       sum(1 for r in train_rows if not r[3]), sum(1 for r in test_rows if not r[3]))
-
-    for pat in sorted(occ, key=lambda p: (-len({o[0] for o in occ[p]}), p)):
-        support = tuple(sorted({o[0] for o in occ[pat]}))
-        if len(support) < min_support:
-            continue
-        x, y = pat
-        if x == "-":
-            result.uninduced.append((pat, support))
-            continue
-        lefts = _spec_options([o[1] for o in occ[pat]], classes, universe)
-        rights = _spec_options([o[2] for o in occ[pat]], classes, universe)
-        scored = []
-        for left, gl in lefts:
-            for right, gr in rights:
-                try:
-                    law = Law(_rule(x, y, left, right), id=f"induced:{x}>{y}")
-                except Exception:
-                    continue
-                result.examined += 1
-                sc = _score(law, train_rows)
-                if sc.residue_removed == 0:
-                    continue
-                scored.append((-sc.net, sc.residue_created, -(gl * gr), law.rule, law, left, right, gl * gr, sc))
-        scored.sort(key=lambda t: t[:4])
-        envs = [(o[1], o[2]) for o in occ[pat]]
-        direction = _direction(model, x, y, envs)
-        if scored:
-            b = scored[0][-1]
-            tied = sum(1 for t in scored if (t[-1].net, t[-1].residue_created) == (b.net, b.residue_created))
-        for *_, law, left, right, gen, sc in scored[:top]:
-            result.candidates.append(Candidate(
-                law, pat, left, right, gen, support, sc,
-                _score(law, test_rows) if test_rows else None, direction, tied))
-    result.candidates.sort(key=lambda c: (-c.train.net, c.train.residue_created, -c.generality, c.law.rule))
+    rows = [(s, _ids(_split(protos[s])), _ids(_split(reflexes[s]))) for s in sids]
+    pack = _class_pack()
+    trains, tests, train_regular, test_regular, examined, cands, uninduced = _core._native.induce(
+        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask)
+    result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
+    directions: dict[tuple[str, str], tuple[float, float] | None] = {}
+    for rule, x, y, left, right, gen, tied, support, train, held, envs in cands:
+        if (x, y) not in directions:
+            directions[(x, y)] = _direction(model, x, y, envs)
+        result.candidates.append(Candidate(
+            Law(rule, id=f"induced:{x}>{y}"), (x, y), left, right, gen, support, Score(*train),
+            None if held is None else Score(*held), directions[(x, y)], tied))
+    result.uninduced = [((x, y), support) for x, y, support in uninduced]
     return result
 
 
-__all__ = ["Candidate", "Induction", "Score", "induce_laws"]
+@cache
+def _class_pack() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    return tuple((k, tuple(sorted(v))) for k, v in sound_class_graphemes().items() if v)
+
+
+@cache
+def _universe() -> frozenset[str]:
+    return frozenset(load_graphemes())
+
+
+__all__ = ["DEFAULT_KINDS", "KINDS", "Candidate", "Induction", "Score", "induce_laws"]

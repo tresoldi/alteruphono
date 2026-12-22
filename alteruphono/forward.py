@@ -33,6 +33,8 @@ def _pattern_length_range(pattern: tuple[Token, ...]) -> tuple[int, int]:
             if tok.quantifier == "+":
                 min_len += 1
                 max_len += 100  # Generous upper bound
+            elif tok.quantifier == "*":
+                max_len += 100
             elif tok.quantifier == "?":
                 max_len += 1
         else:

@@ -4,6 +4,40 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Insertions in law induction (docs/v2/INDUCTION-PLAN.md, I1)
+- `induce_laws(..., kinds=...)` and `ap_induce_options.kinds` (`AP_INDUCE_SUBSTITUTION`,
+  `AP_INDUCE_DELETION`, `AP_INDUCE_INSERTION`) choose the kinds of law proposed. The
+  default, substitutions and deletions, reproduces C3 (2000 random tables identical to
+  the reference). With insertions, a segment attested where nothing was derived gives
+  `:null: > y / L _ R`, with at least one slot conditioned. `Candidate.kind` and
+  `Induction.best(kind)` keep the kinds side by side. A caller's `ap_induce_options`
+  from before `kinds` existed keeps the default.
+- Benchmark: `scripts/bench/induction/templates.py` (six templates instantiated on each
+  family's words, plus the catalogue's 70 multi-segment rules), mixed into the families
+  with `run.py --mix`; `compare.py` compares two runs. `latin_spanish.py --kinds`.
+- Finding: one-segment slots cannot state intrusive r (conditioned on the next word's
+  vowel, `_ # V`); `tests/test_induction_insertions.py` keeps it as a strict xfail.
+
+### Zero-or-more quantifier (N4)
+- `C*` matches zero or more segments, greedily (forward and backward, C and Python).
+  Before, `C*` parsed as a grapheme named "C*" and matched nothing. No rule in the
+  catalogue or blindrec's stream uses it. Tests `tests/test_notation_n4.py`.
+
+### Latin > Spanish benchmark (docs/v2/INDUCTION-PLAN.md, I0c)
+- `scripts/bench/induction/latin_spanish.py`: Penny's laws as a 47-law cascade over
+  IE-CoR's 108 Latin–Spanish cognate pairs: regular rate, testable laws, and C3's
+  knock-outs. Report `docs/v2/bench/induction-I0c.md`.
+
+### Law induction in C (docs/v2/INDUCTION-PLAN.md, I0a)
+- `ap_induce` (`src/induction.c`) runs C3's search: `ap_reflex_table_*`,
+  `ap_class_pack_*`, `ap_induce_options`, and accessors for the sets, candidates,
+  scores, uninduced correspondences and occurrences. `induce_laws` is now a thin wrapper.
+  On the same split, its results are identical to the Python it replaced
+  (`tests/induction_reference.py`, `tests/test_induction_parity.py`). New fuzzer
+  `fuzz_induce`.
+- The residue alignment caches merkmal's segment distances per pair of segments, so
+  `check`, audits and induction are several times faster; no result changes.
+
 ### Stress, tone and morphology (docs/ROADMAP.md, N3; guide §2.5)
 - Stress and tone are features of the vowel, read from its marks (`src/prosody.c`):
   `ˈa`/`ˌa` give `stress`/`secondary_stress`; IPA tone diacritics, Chao letters and

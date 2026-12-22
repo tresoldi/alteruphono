@@ -318,7 +318,7 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
     if (n > 2 && atom[n - 1] == ']' && atom[0] != '@' && strchr(atom, '[') != NULL) {
         return parse_feature_atom(ctx, atom, n, out);
     }
-    if (n > 1 && (atom[n - 1] == '+' || atom[n - 1] == '?')) {
+    if (n > 1 && (atom[n - 1] == '+' || atom[n - 1] == '?' || atom[n - 1] == '*')) {
         char *inner = api_strndup(atom, n - 1);
         if (inner == NULL) {
             return AP_ERR_OOM;
@@ -833,8 +833,9 @@ static void jtok(jbuf *b, const ap_context *ctx, const api_tok *t)
         jlit(b, "{\"kind\":\"focus\"}");
         return;
     case API_TOK_QUANT:
-        jlit(b, t->quantifier == '+' ? "{\"kind\":\"quantified\",\"quantifier\":\"+\",\"inner\":"
-                                     : "{\"kind\":\"quantified\",\"quantifier\":\"?\",\"inner\":");
+        jlit(b, t->quantifier == '+'   ? "{\"kind\":\"quantified\",\"quantifier\":\"+\",\"inner\":"
+                : t->quantifier == '*' ? "{\"kind\":\"quantified\",\"quantifier\":\"*\",\"inner\":"
+                                       : "{\"kind\":\"quantified\",\"quantifier\":\"?\",\"inner\":");
         jtok(b, ctx, &t->children[0]);
         jlit(b, "}");
         return;

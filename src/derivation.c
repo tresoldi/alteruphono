@@ -1325,17 +1325,84 @@ ap_status ap_cascade_antecedents_tagged(
 
 /* ---- check ----------------------------------------------------------------- */
 
+static uint64_t dist_hash(uint64_t k)
+{
+    k ^= k >> 33;
+    k *= 0xFF51AFD7ED558CCDull;
+    k ^= k >> 33;
+    return k;
+}
+
+static ap_status dist_grow(ap_context *ctx)
+{
+    size_t cap = ctx->dist_capacity ? ctx->dist_capacity * 2 : 1024, i;
+    uint64_t *keys = (uint64_t *)calloc(cap, sizeof(uint64_t));
+    double *vals = (double *)malloc(cap * sizeof(double));
+    if (keys == NULL || vals == NULL) {
+        free(keys);
+        free(vals);
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i < ctx->dist_capacity; i++) {
+        if (ctx->dist_keys[i] != 0) {
+            size_t slot = (size_t)dist_hash(ctx->dist_keys[i]) & (cap - 1);
+            while (keys[slot] != 0) {
+                slot = (slot + 1) & (cap - 1);
+            }
+            keys[slot] = ctx->dist_keys[i];
+            vals[slot] = ctx->dist_vals[i];
+        }
+    }
+    free(ctx->dist_keys);
+    free(ctx->dist_vals);
+    ctx->dist_keys = keys;
+    ctx->dist_vals = vals;
+    ctx->dist_capacity = cap;
+    return AP_OK;
+}
+
+/* merkmal's distance, cached per pair of segments: a segment's grapheme
+ * never changes, so the distance of two ids is fixed for the context */
 static ap_status seg_dist(ap_context *ctx, ap_seg a, ap_seg b, double *out)
 {
     const char *ga = ctx->segs[a].grapheme, *gb = ctx->segs[b].grapheme;
     int cmp = 0;
+    uint64_t key = a < b ? ((uint64_t)a << 32 | b) : ((uint64_t)b << 32 | a);
+    size_t slot = 0;
+    ap_status st;
 
+    if (ctx->dist_capacity) {
+        slot = (size_t)dist_hash(key) & (ctx->dist_capacity - 1);
+        while (ctx->dist_keys[slot] != 0) {
+            if (ctx->dist_keys[slot] == key) {
+                *out = ctx->dist_vals[slot];
+                return AP_OK;
+            }
+            slot = (slot + 1) & (ctx->dist_capacity - 1);
+        }
+    }
     if (strcmp(ga, gb) > 0) { /* canonical order: symmetric by construction */
         const char *t = ga;
         ga = gb;
         gb = t;
     }
-    return ap_segment_distance(ctx, ga, gb, out, &cmp);
+    st = ap_segment_distance(ctx, ga, gb, out, &cmp);
+    if (st != AP_OK || key == 0) {
+        return st;
+    }
+    if (2 * (ctx->dist_count + 1) > ctx->dist_capacity) {
+        if (dist_grow(ctx) != AP_OK) {
+            return AP_OK; /* uncached, still correct */
+        }
+        slot = (size_t)dist_hash(key) & (ctx->dist_capacity - 1);
+        while (ctx->dist_keys[slot] != 0) {
+            slot = (slot + 1) & (ctx->dist_capacity - 1);
+        }
+    }
+    ctx->dist_keys[slot] = key;
+    ctx->dist_vals[slot] = *out;
+    ctx->dist_count++;
+    return AP_OK;
 }
 
 void ap_check_free(ap_check *ch)
