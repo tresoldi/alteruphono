@@ -366,6 +366,9 @@ typedef struct ap_induce_options {
 #define AP_INDUCE_INSERTION 4u    /* :null: > y / L _ R, at least one slot conditioned */
 #define AP_INDUCE_MERGED 8u       /* one feature change shared by several substitutions, as one
                                      law, X[...] > @1[...] (I2); proposed beside its parts */
+#define AP_INDUCE_MULTI 16u       /* a run of adjacent residue as one law (I3): x1 x2 > y1 y2,
+                                     fusion x1 x2 > y, fission x > y1 y2, metathesis
+                                     x1 x2 > @2 @1; proposed beside its one-segment parts */
 
 /* the environment options of a slot (INDUCTION-PLAN.md, I2) */
 #define AP_INDUCE_ENV_CLASSES 1u  /* the class pack's classes holding an observed neighbour */

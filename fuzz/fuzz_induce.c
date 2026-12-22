@@ -72,6 +72,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (flags & 64) {
         o.kinds |= AP_INDUCE_INSERTION;
     }
+    if ((flags & 68) == 68) { /* I3: runs, with insertions and min_support 2 */
+        o.kinds |= AP_INDUCE_MULTI;
+    }
     if ((flags & 192) == 192) { /* I2: merged laws, with insertions and bundles */
         o.kinds |= AP_INDUCE_MERGED;
     }

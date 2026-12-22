@@ -83,6 +83,16 @@ def main() -> None:
                   f"- candidate laws examined per induction: {args.baseline} "
                   f"{statistics.mean(r['examined'] for r in base):.0f}, {args.candidate} "
                   f"{statistics.mean(r['examined'] for r in cand):.0f}", ""]
+        runs = [(lab, [r for r in rows if r["kind"] == "multi-segment" and r["visible"]])
+                for lab, rows in ((args.baseline, base), (args.candidate, cand)) if rows and "run_share" in rows[0]]
+        if runs:
+            lines += ["### Runs (multi-segment knock-outs)", ""]
+            for lab, rows in runs:
+                shares = [r["run_share"] for r in rows if r["run_share"] is not None]
+                lines.append(f"- {lab}: {len(shares)} of {len(rows)} with a run proposed; best run seen in "
+                             f"all residue sets: {sum(s >= 1 for s in shares)}; mean share "
+                             f"{statistics.mean(shares) if shares else 0:.2f}")
+            lines.append("")
         merged = [(lab, rows) for lab, rows in ((args.baseline, base), (args.candidate, cand))
                   if rows and "merged" in rows[0]]
         if merged:

@@ -328,6 +328,9 @@ void ap_induce_options_init(ap_induce_options *o)
 /* the kind of a correspondence */
 static unsigned pattern_kind(const char *derived, const char *attested)
 {
+    if (strchr(derived, ' ') != NULL || strchr(attested, ' ') != NULL) {
+        return AP_INDUCE_MULTI; /* a run (I3) */
+    }
     if (strcmp(derived, "-") == 0) {
         return AP_INDUCE_INSERTION;
     }
@@ -387,6 +390,7 @@ struct ap_induction {
     size_t ncands, capcands;
     uninduced *unind;
     size_t nunind;
+    int multi; /* I3: runs were asked for */
 };
 
 static void score_free(score *s)
@@ -1066,6 +1070,22 @@ static char *rule_text(const char *x, const char *y, const char *left, const cha
     return r;
 }
 
+/* I3: a run "a b" > "b a" is a metathesis, written @2 @1 */
+static const char *swap_post(const char *x, const char *y)
+{
+    const char *sx = strchr(x, ' '), *sy = strchr(y, ' ');
+    size_t lx, ly;
+    if (sx == NULL || sy == NULL || strchr(sx + 1, ' ') != NULL || strchr(sy + 1, ' ') != NULL) {
+        return y;
+    }
+    lx = (size_t)(sx - x);
+    ly = (size_t)(sy - y);
+    if (strlen(sy + 1) == lx && strncmp(sy + 1, x, lx) == 0 && strlen(sx + 1) == ly && strncmp(sx + 1, y, ly) == 0) {
+        return "@2 @1";
+    }
+    return y;
+}
+
 /* ---- the split ----------------------------------------------------------- */
 
 static uint64_t splitmix64(uint64_t *state)
@@ -1156,8 +1176,146 @@ static int cmp_pattern(const void *a, const void *b)
 
 /* the rows of a group of sets, after the given cascade; occurrences of the
  * training residue appended to *occ when occ is given */
+static ap_status push_occ(raw_occ **occ, size_t *nocc, size_t *capocc, raw_occ o)
+{
+    if (*nocc == *capocc) {
+        size_t cap = *capocc ? *capocc * 2 : 64;
+        raw_occ *grown = (raw_occ *)realloc(*occ, cap * sizeof(raw_occ));
+        if (grown == NULL) {
+            return AP_ERR_OOM;
+        }
+        *occ = grown;
+        *capocc = cap;
+    }
+    o.seq = *nocc;
+    (*occ)[(*nocc)++] = o;
+    return AP_OK;
+}
+
+/* "a" + " " + "b", in the pool; a gap ("-") adds nothing */
+static const char *run_side(pool *p, const raw_occ *e, size_t n, int attested, size_t *count)
+{
+    char buf[256];
+    size_t i, w = 0;
+    *count = 0;
+    buf[0] = '\0';
+    for (i = 0; i < n; i++) {
+        const char *g = attested ? e[i].y : e[i].x;
+        size_t len = strlen(g);
+        if (strcmp(g, "-") == 0) {
+            continue;
+        }
+        if (w + len + 2 >= sizeof(buf)) {
+            return NULL;
+        }
+        if (w > 0) {
+            buf[w++] = ' ';
+        }
+        memcpy(buf + w, g, len);
+        w += len;
+        buf[w] = '\0';
+        (*count)++;
+    }
+    return pool_dup(p, buf);
+}
+
+/* I3: the runs of one set's residue. Two or three adjacent entries (their
+ * positions at most one apart) covering one or two derived and one or two
+ * attested segments, three in all at least, give one occurrence; its sides
+ * are the segments without the gaps, so two alignments of one change give
+ * one pattern, and its context is the first entry's left and the last
+ * entry's right. The same substitution at adjacent positions is two changes,
+ * not a run. */
+static ap_status add_runs(pool *p, const raw_occ *e, const size_t *pos, size_t n, raw_occ **occ, size_t *nocc,
+                          size_t *capocc)
+{
+    size_t i, len;
+    ap_status st = AP_OK;
+    for (i = 0; st == AP_OK && i + 1 < n; i++) {
+        for (len = 2; st == AP_OK && len <= 3 && i + len <= n; len++) {
+            size_t dx, dy, k;
+            int same = 1;
+            raw_occ o;
+            if (pos[i + len - 1] - pos[i + len - 2] > 1) {
+                break;
+            }
+            for (k = 1; k < len; k++) {
+                same &= strcmp(e[i + k].x, e[i].x) == 0 && strcmp(e[i + k].y, e[i].y) == 0
+                    && strcmp(e[i].x, "-") != 0 && strcmp(e[i].y, "-") != 0;
+            }
+            o.x = run_side(p, e + i, len, 0, &dx);
+            o.y = run_side(p, e + i, len, 1, &dy);
+            if (o.x == NULL || o.y == NULL) {
+                return AP_ERR_OOM;
+            }
+            if (same || dx < 1 || dx > 2 || dy < 1 || dy > 2 || dx + dy < 3 || strcmp(o.x, o.y) == 0) {
+                continue;
+            }
+            o.set = e[i].set;
+            o.left = e[i].left;
+            o.right = e[i + len - 1].right;
+            st = push_occ(occ, nocc, capocc, o);
+        }
+    }
+    /* a metathesis the alignment wrote as an insertion and a deletion two
+     * positions apart (a tie: the segment moved past equals its other
+     * neighbour, t a k a > t a a k), read back as the swap */
+    for (i = 0; st == AP_OK && i + 1 < n; i++) {
+        const raw_occ *f = &e[i], *g = &e[i + 1];
+        char buf[256];
+        raw_occ o;
+        if (pos[i + 1] - pos[i] == 1 && strcmp(f->x, "-") == 0 && strcmp(g->y, "-") == 0
+            && strcmp(f->y, g->x) == 0 && strcmp(f->right, g->left) == 0 && strcmp(f->right, "#") != 0) {
+            /* s inserted before y, the s after y deleted: y s > s y */
+            o.left = f->left;
+            o.right = g->right;
+            if (snprintf(buf, sizeof(buf), "%s %s", f->right, g->x) >= (int)sizeof(buf)) {
+                continue;
+            }
+            o.x = pool_dup(p, buf);
+            snprintf(buf, sizeof(buf), "%s %s", g->x, f->right);
+            goto push;
+        }
+        if (pos[i + 1] - pos[i] != 2) {
+            continue;
+        }
+        if (strcmp(f->x, "-") == 0 && strcmp(g->y, "-") == 0 && strcmp(f->y, g->x) == 0
+            && strcmp(f->right, f->y) == 0 && strcmp(g->left, "#") != 0) {
+            /* s inserted before s, s deleted after y: y s > s y */
+            o.left = f->right;
+            o.right = g->right;
+            if (snprintf(buf, sizeof(buf), "%s %s", g->left, g->x) >= (int)sizeof(buf)) {
+                continue;
+            }
+            o.x = pool_dup(p, buf);
+            snprintf(buf, sizeof(buf), "%s %s", g->x, g->left);
+        } else if (strcmp(f->y, "-") == 0 && strcmp(g->x, "-") == 0 && strcmp(f->x, g->y) == 0
+                   && strcmp(f->right, "#") != 0) {
+            /* s deleted before y, s inserted after y: s y > y s */
+            o.left = f->left;
+            o.right = g->right;
+            if (snprintf(buf, sizeof(buf), "%s %s", f->x, f->right) >= (int)sizeof(buf)) {
+                continue;
+            }
+            o.x = pool_dup(p, buf);
+            snprintf(buf, sizeof(buf), "%s %s", f->right, f->x);
+        } else {
+            continue;
+        }
+    push:
+        o.y = pool_dup(p, buf);
+        if (o.x == NULL || o.y == NULL) {
+            return AP_ERR_OOM;
+        }
+        o.set = f->set;
+        st = push_occ(occ, nocc, capocc, o);
+    }
+    return st;
+}
+
 static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex_table *t, const strvec *ids,
-                           pool *p, row **out, raw_occ **occ, size_t *nocc, size_t *capocc, size_t *regular)
+                           pool *p, row **out, raw_occ **occ, size_t *nocc, size_t *capocc, size_t *regular,
+                           int runs)
 {
     size_t i, r;
     ap_status st = AP_OK;
@@ -1212,10 +1370,18 @@ static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex
                 (*regular)++;
             }
         }
+        size_t first = occ != NULL ? *nocc : 0, *pos = NULL;
+        if (runs && occ != NULL && rows[i].before > 1
+            && (pos = (size_t *)malloc(rows[i].before * sizeof(size_t))) == NULL) {
+            st = AP_ERR_OOM;
+        }
         for (r = 0; st == AP_OK && occ != NULL && r < rows[i].before; r++) {
             ap_residue res;
             raw_occ o;
             st = ap_check_residue(ch, r, &res);
+            if (st == AP_OK && pos != NULL) {
+                pos[r] = res.position;
+            }
             if (st == AP_OK) {
                 st = seg_text(ctx, p, res.derived, &o.x);
             }
@@ -1230,20 +1396,21 @@ static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex
             }
             if (st == AP_OK) {
                 o.set = ids->items[i];
-                o.seq = *nocc;
-                if (*nocc == *capocc) {
-                    size_t cap = *capocc ? *capocc * 2 : 64;
-                    raw_occ *grown = (raw_occ *)realloc(*occ, cap * sizeof(raw_occ));
-                    if (grown == NULL) {
-                        st = AP_ERR_OOM;
-                        break;
-                    }
-                    *occ = grown;
-                    *capocc = cap;
-                }
-                (*occ)[(*nocc)++] = o;
+                st = push_occ(occ, nocc, capocc, o);
             }
         }
+        if (st == AP_OK && pos != NULL) {
+            size_t ne = rows[i].before;
+            raw_occ *copy = (raw_occ *)malloc(ne * sizeof(raw_occ));
+            if (copy == NULL) {
+                st = AP_ERR_OOM;
+            } else {
+                memcpy(copy, *occ + first, ne * sizeof(raw_occ));
+                st = add_runs(p, copy, pos, ne, occ, nocc, capocc);
+                free(copy);
+            }
+        }
+        free(pos);
         ap_check_free(ch);
     }
     return st;
@@ -1359,8 +1526,22 @@ static ap_status law_maps(ap_context *ctx, const char *rule, const ipattern *pat
             if (strcmp(pats[members[i]].attested, "-") == 0) { /* a deletion: nothing is left */
                 *ok = st == AP_OK && outlen == 0;
             } else {
-                *ok = st == AP_OK && outlen == 1 && ap_seg_grapheme(ctx, outf[0], &g) == AP_OK
-                    && strcmp(g, pats[members[i]].attested) == 0;
+                char buf[256];
+                size_t q, w = 0;
+                *ok = st == AP_OK && outlen >= 1;
+                for (q = 0; *ok && q < outlen; q++) { /* the output, as the pattern writes it */
+                    size_t gl;
+                    *ok = ap_seg_grapheme(ctx, outf[q], &g) == AP_OK && w + (gl = strlen(g)) + 2 < sizeof(buf);
+                    if (*ok) {
+                        if (w > 0) {
+                            buf[w++] = ' ';
+                        }
+                        memcpy(buf + w, g, gl);
+                        w += gl;
+                        buf[w] = '\0';
+                    }
+                }
+                *ok = *ok && strcmp(buf, pats[members[i]].attested) == 0;
             }
         } else {
             *ok = 0;
@@ -1537,6 +1718,68 @@ static int cv_of(ap_context *ctx, const char *g)
         return 2;
     }
     return 0;
+}
+
+/* "a b" into "a" and "b"; 0 unless two segments */
+static int split2(const char *s, char *a, char *b, size_t cap)
+{
+    const char *sp = strchr(s, ' ');
+    size_t la;
+    if (sp == NULL || strchr(sp + 1, ' ') != NULL || (la = (size_t)(sp - s)) >= cap || strlen(sp + 1) >= cap) {
+        return 0;
+    }
+    memcpy(a, s, la);
+    a[la] = '\0';
+    strcpy(b, sp + 1);
+    return 1;
+}
+
+/* the minimal bundle of the members' segments at one position of a
+ * two-segment run; *text NULL when there is none */
+static ap_status position_bundle(ap_context *ctx, ap_induction *ind, bcache *bc, const size_t *mem, size_t nm,
+                                 int which, const char **text)
+{
+    strvec xs = {0};
+    bundle_base b;
+    int keep[BUNDLE_MAX], ok = 0, valid = 0;
+    size_t a, gen;
+    ap_status st = AP_OK;
+    *text = NULL;
+    for (a = 0; st == AP_OK && a < nm; a++) {
+        char x1[64], x2[64];
+        const char *seg;
+        if (!split2(ind->patterns[mem[a]].derived, x1, x2, sizeof(x1))) {
+            sv_free(&xs);
+            return AP_OK;
+        }
+        size_t q;
+        int seen = 0;
+        for (q = 0; q < xs.n; q++) { /* distinct segments only */
+            seen |= strcmp(xs.items[q], which ? x2 : x1) == 0;
+        }
+        if (seen) {
+            continue;
+        }
+        seg = pool_dup(&ind->strings, which ? x2 : x1);
+        if (seg == NULL || !sv_push(&xs, seg)) {
+            st = AP_ERR_OOM;
+        }
+    }
+    if (st == AP_OK) {
+        st = bundle_shared(ctx, &xs, bc->has_stress, &b, &ok);
+    }
+    if (st == AP_OK && ok) {
+        if (xs.n == 1) {
+            *text = xs.items[0]; /* one segment: itself, not a bundle */
+        } else {
+            st = bundle_minimal(ctx, &ind->strings, bc, &b, keep, text, &gen, &valid);
+            if (st == AP_OK && !valid) {
+                *text = NULL;
+            }
+        }
+    }
+    sv_free(&xs);
+    return st;
 }
 
 /* Merged laws: correspondences grouped into one law over the members'
@@ -1746,6 +1989,45 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
             free(sy);
         }
     }
+    /* I3 runs: metatheses of segments of the same kinds (C V, V r) as one
+     * law, each position's minimal bundle, X Y > @2 @1 */
+    if (ind->multi) {
+        int c1, c2;
+        for (c1 = 1; st == AP_OK && c1 <= 2; c1++) {
+            for (c2 = 1; st == AP_OK && c2 <= 2; c2++) {
+                const char *b1 = NULL, *b2 = NULL;
+                const char *post = "@2 @1";
+                for (j = 0, nm = 0; j < n0; j++) {
+                    const ipattern *pt = &ind->patterns[j];
+                    char x1[64], x2[64];
+                    if (kind[j] != AP_INDUCE_MULTI || strcmp(swap_post(pt->derived, pt->attested), "@2 @1") != 0
+                        || !split2(pt->derived, x1, x2, sizeof(x1))) {
+                        continue;
+                    }
+                    if (cv_of(ctx, x1) == c1 && cv_of(ctx, x2) == c2) {
+                        mem[nm++] = j;
+                    }
+                }
+                if (nm < 2) {
+                    continue;
+                }
+                st = position_bundle(ctx, ind, bc, mem, nm, 0, &b1);
+                if (st == AP_OK) {
+                    st = position_bundle(ctx, ind, bc, mem, nm, 1, &b2);
+                }
+                if (st == AP_OK && b1 != NULL && b2 != NULL) {
+                    char *ante = (char *)malloc(strlen(b1) + strlen(b2) + 2);
+                    if (ante == NULL) {
+                        st = AP_ERR_OOM;
+                        break;
+                    }
+                    sprintf(ante, "%s %s", b1, b2);
+                    st = try_group(ctx, ind, bc, mem, nm, ante, &post, 1, NULL);
+                    free(ante);
+                }
+            }
+        }
+    }
 out:
     free(lost);
     free(gained);
@@ -1788,7 +2070,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     }
     n = t->n;
     if (n == 0 || o.min_support < 1 || o.top < 1 || o.kinds == 0
-        || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION | AP_INDUCE_MERGED)) != 0
+        || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION | AP_INDUCE_MERGED
+                        | AP_INDUCE_MULTI)) != 0
         || o.environments == 0 || (o.environments & ~(AP_INDUCE_ENV_CLASSES | AP_INDUCE_ENV_BUNDLES)) != 0) {
         return AP_ERR_INVALID_ARGUMENT;
     }
@@ -1865,11 +2148,12 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     ntrain_rows = ind->train.n;
     ntest_rows = ind->held.n;
     st = make_rows(ctx, cascade, t, &ind->train, &ind->strings, &train_rows, &occ, &nocc, &capocc,
-                   &ind->train_regular);
+                   &ind->train_regular, (o.kinds & AP_INDUCE_MULTI) != 0);
+    ind->multi = (o.kinds & AP_INDUCE_MULTI) != 0;
     if (st == AP_OK) {
         int merged = (o.kinds & AP_INDUCE_MERGED) != 0;
         st = make_rows(ctx, cascade, t, &ind->held, &ind->strings, &test_rows, merged ? &hocc : NULL,
-                       merged ? &nhocc : NULL, merged ? &caphocc : &dummy, &ind->held_regular);
+                       merged ? &nhocc : NULL, merged ? &caphocc : &dummy, &ind->held_regular, 0);
     }
     if (st != AP_OK) {
         goto done;
@@ -2014,7 +2298,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
                     continue;
                 }
                 rule = pt->merged ? rule_text(pt->ante, pt->post, lefts[a].text, rights[b].text)
-                                  : rule_text(pt->derived, pt->attested, lefts[a].text, rights[b].text);
+                                  : rule_text(pt->derived, swap_post(pt->derived, pt->attested), lefts[a].text,
+                                              rights[b].text);
                 if (rule == NULL) {
                     st = AP_ERR_OOM;
                     break;

@@ -200,10 +200,50 @@ int main(void)
         CHECK(ap_induction_candidate_kind(ind, 999) == 0);
         ap_induction_free(ind);
         ind = NULL;
-        o.kinds = 16;
+        o.kinds = 32;
         CHECK(ap_induce(ctx, none, t3, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
         ap_reflex_table_free(t3);
         ap_cascade_free(none);
+    }
+
+    /* I3: a run of adjacent residue, here a metathesis, as one law beside its parts */
+    {
+        ap_reflex_table *t4 = NULL;
+        ap_cascade *none4 = NULL;
+        int found = 0;
+        CHECK(ap_cascade_new("M", &none4) == AP_OK);
+        CHECK(ap_reflex_table_new(&t4) == AP_OK);
+        add(ctx, t4, "r0", "t a r k a", "t r a k a");
+        add(ctx, t4, "r1", "p a r t a", "p r a t a");
+        add(ctx, t4, "r2", "k a r p o", "k r a p o");
+        add(ctx, t4, "r3", "m a r i", "m r a i");
+        add(ctx, t4, "r4", "t a k a", "t a k a");
+        ap_induce_options_init(&o);
+        o.held_out_fraction = 0.0;
+        o.kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_MULTI;
+        CHECK(ap_induce(ctx, none4, t4, NULL, 0, pack, &o, &ind) == AP_OK);
+        for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+            CHECK(ap_induction_candidate(ind, i, &c) == AP_OK);
+            if (ap_induction_candidate_kind(ind, i) == AP_INDUCE_MULTI) {
+                CHECK(strcmp(c.derived, "a r") == 0 && strcmp(c.attested, "r a") == 0);
+                CHECK(strstr(c.rule, "a r > @2 @1") == c.rule);
+                found |= c.train.gained == 4 && c.train.broken == 0;
+            }
+        }
+        CHECK(found);
+        CHECK(i == 0 || ap_induction_candidate_count(ind) > 1); /* the parts are there too */
+        ap_induction_free(ind);
+        ind = NULL;
+        /* without the kind, the run is not formed: C3's candidates only */
+        o.kinds = AP_INDUCE_SUBSTITUTION;
+        CHECK(ap_induce(ctx, none4, t4, NULL, 0, pack, &o, &ind) == AP_OK);
+        for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+            CHECK(ap_induction_candidate_kind(ind, i) == AP_INDUCE_SUBSTITUTION);
+        }
+        ap_induction_free(ind);
+        ind = NULL;
+        ap_reflex_table_free(t4);
+        ap_cascade_free(none4);
     }
 
     /* deletions are induced, insertions listed */
@@ -256,7 +296,7 @@ int main(void)
     ind = NULL;
     o.kinds = 0;
     CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
-    o.kinds = 16;
+    o.kinds = 32;
     CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
     /* a caller's struct from before kinds existed gets the default */
     o.kinds = 0;

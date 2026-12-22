@@ -474,6 +474,36 @@ They are reported side by side.
 **Known shapes:** the casebook's metatheses (`rotuman-strata`, the liquid
 metathesis of `latin-sporadic`) and synthetic runs.
 
+### I3 done (2026-12-22)
+
+Built as planned, with these departures:
+
+- A run is two or three adjacent residue entries covering one or two
+  segments a side (three in all at least). Longer runs are not formed.
+- Alignment ties: beyond normalising a run by its segments, a metathesis
+  whose moved segment equals its other neighbour aligns as an insertion
+  and a deletion (one or two positions apart), not as a swap. Those
+  shapes are read back as the metathesis; without this, the benchmark's
+  metatheses were recovered in 2 of 15 (dev) and 0 of 12 (eval), with it
+  10 of 15 and 6 of 12.
+- With merged laws asked for, metatheses of segments of the same kinds
+  are grouped over each position's minimal bundle (Rotuman's final
+  consonant-vowel swap as `C V > @2 @1 / _ #`).
+- A fission that adds a segment beside an unchanged one (`o > w o`) is an
+  insertion and is induced as one (I1); only a fission that changes the
+  segment (`o > w a`) is a run.
+
+Results (`docs/v2/bench/induction-I3.md`; development numbers):
+
+- multi-segment knock-outs: 2 to 35 of 47 (dev), 5 to 27 of 49 (eval)
+  fully recovered at 3; fusion 0 to 18 of 21 (dev);
+- the support-split measure: the best run is seen in all of a
+  knock-out's residue sets in 33 of 41 (dev) and 25 of 40 (eval);
+- false proposals 101 to 120 (dev), 104 to 128 (eval);
+- Latin > Spanish, the 47 derived pairs: 7 of 19 laws (from 6, the
+  disyllable accent law); diphthongisation and the long-penult accent
+  law now restore half their sets.
+
 ## 6. I4: placing the law, and re-ordering
 
 ### Placement
