@@ -563,9 +563,15 @@ Built as planned, with these departures:
   laws unconnected to the missing one, left to `infer_chronology`.
 - Relations are reported with the two neighbouring laws only; the
   closure is reported as counts (`direct`, `interacting`).
-- A law's environment is read from the forms after the last law, so one
-  whose environment a later law changed is proposed with the environment
-  as it ends up. Not addressed.
+- A law's environment was read from the forms after the last law, so one
+  whose environment a later law changed was proposed with the environment
+  as it ends up. Fixed after the merge (`docs/v2/bench/induction-I4env.md`):
+  with `place`, each one-segment residue entry is aligned back to every
+  earlier stage, and its neighbours there give slot options of their own;
+  a candidate is kept if it removes residue at its best position. Placed
+  full@3 311 to 313 (dev), 309 to 312 (eval); one dev loss, from the
+  filter, not the environments. Merged and multi-segment laws keep the
+  derived forms' environments.
 - All positions are scored in one pass per set, reusing the candidate's
   output and the residue where a law left a form unchanged (exact; about
   five times faster than position by position). Not a prefix cache of
