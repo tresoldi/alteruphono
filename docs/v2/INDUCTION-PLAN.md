@@ -350,16 +350,26 @@ as a shifted alignment. Both are reported, as side-by-side rivals.
   into each family with probability 0.5 per draw. At `--mix 0` the families
   and knock-outs are those of I0b, exactly.
 - **Results** ([bench/induction-I1.md](bench/induction-I1.md), dev and
-  eval). Insertion knock-outs fully recovered at 3: 0% → 65% on dev, 3% →
-  67% on eval. Prothesis 68%/94%, epenthesis 82%/92%, anaptyxis 75%/75%
-  (small n). Substitution and deletion recovery is unchanged. False
-  proposals over all kinds rise from 55/375 to 98/482 (dev) and 69/371 to
-  100/473 (eval); among the insertion knock-outs, 19/69 and 18/78. Cost
-  barely moves (0.17 s and about 200 candidates per induction).
-- **Not reached.** Fission is seldom recovered (17%/4%): `a > j a` read as
-  an insertion of j is an insertion only when the alignment puts the gap on
-  j, and an exact environment for it is rare. Metathesis, fusion and the
-  catalogue's rules stay at 0: they are multi-segment, I3's work.
+  eval). Insertion knock-outs fully recovered at 3: 0% → 74% on dev, 3% →
+  83% on eval. Prothesis 68%/94%, epenthesis 82%/92%, anaptyxis 75%/75%
+  (small n), fission 61%/65%. Substitution and deletion recovery is
+  unchanged. False proposals over all kinds rise from 55/375 to 98/482
+  (dev) and 69/371 to 99/473 (eval); among the insertion knock-outs, 19/69
+  and 17/78. Cost barely moves (0.16 s and about 200 candidates per
+  induction).
+- **Correction (2026-12-22, after the merge).** The first I1 report gave
+  65%/67% for insertions and 17%/4% for fission. Those runs used a stale
+  Python extension, built before the rule was relaxed from both slots
+  conditioned to one: the C library had been rebuilt, the extension not.
+  The figures above are from a re-run on the committed code (a worktree of
+  2c5e312 with its own extension). The difference is the case the
+  relaxation was made for: fission, `a > j a`, conditioned on one side. The
+  known-shape test that had passed on the stale build was also wrong, and
+  is corrected (`test_insertion_environment_underdetermined`). A test-time
+  check now fails when the extension is older than its C sources
+  (`tests/conftest.py`).
+- **Not reached.** Metathesis, fusion and the catalogue's rules stay at 0
+  or near it: they are multi-segment, I3's work.
 - **Known shapes** (`tests/test_induction_insertions.py`). Prothesis,
   anaptyxis and Arabana prestopping are recovered with held-out gains and no
   breaks. Intrusive r is not: its condition, the next word's vowel, lies two
@@ -406,6 +416,39 @@ slot. Merging is per group of correspondences, not per pair.
 
 **Known shapes:** the casebook's `grimms-law` and `verner` (with N3
 stress), and synthetic voicing.
+
+### I2 done (2026-12-22)
+
+Built as planned, with three departures:
+
+- Bundles drop a feature that changes nothing in the universe extension
+  (nasals are all voiced: `C[+nasal]`), and `V[-stress]` is offered only
+  where the forms carry stress. The grapheme universe has no stressed
+  vowels, so "unstressed" can only be said, not found as a shared feature.
+- Merged laws group in three ways, not one: the same feature change, as
+  planned; deletions of consonants or of vowels; and substitutions with
+  one target. The last two are the shapes of the benchmark's merged laws,
+  which are mostly class deletions and neutralisations.
+- A group whose members change place and manner (Grimm's p, t, k to f, θ,
+  x) has no modifier that maps all three in this feature model. Tiago
+  chose a set-law fallback: members sharing a core change (here, stop
+  lost and fricative gained) are grouped; the core change's modifier is
+  tried, and failing it a set law over the members, `{k|p|t} > {x|f|θ}`.
+  A group with one change throughout gets no set law beside its modifier.
+  The fallback changes no benchmark count (no family's merged law shifts
+  place); its tests are Grimm and Verner's four fricatives.
+
+Results (`docs/v2/bench/induction-I2.md`; development numbers):
+
+- merged knock-outs: 0% to 55% (dev) and 56% (eval) fully recovered at 3;
+- the negative result asked for: of 38 merged candidates, 5 have their
+  held-out gain from one member only and 15 from none; members are
+  reported each;
+- bundles alone: no gain on these families and a cost: insertion exact@3
+  29 to 10 (dev), since every bundle relaxation fits an insertion's one
+  conditioned slot equally;
+- Latin > Spanish, the 47 derived pairs: 6 of 19 laws, from 4 (velar
+  palatalisation and the sibilant affrication); all 108 pairs: 2, as before.
 
 ## 5. I3: multi-segment targets
 

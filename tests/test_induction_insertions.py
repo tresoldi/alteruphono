@@ -89,15 +89,17 @@ def test_default_kinds_list_the_insertion(name, shape, truth, segment):
     assert [p for p, _ in ind.uninduced] == [("-", segment)]
 
 
-def test_insertion_environment_generalises():
-    """A word-final e after t: the class of the observed neighbour ties with
-    the neighbour itself, and the more general one is preferred by convention."""
+def test_insertion_environment_underdetermined():
+    """A word-final e after t, in a table where every t is final: the data
+    cannot tell "after t" from "after a sibilant, word-finally", so the most
+    general environment ranks first and the tie is reported, not hidden."""
     protos = {f"s{i}": w for i, w in enumerate(
         ["p a t", "k o t", "m i t", "s u t", "n a t", "l e t", "p a s", "k o n"])}
     reflexes = {s: (f + " e" if f.endswith("t") else f) for s, f in protos.items()}
     ind = induce_laws(Cascade("given"), protos, reflexes, held_out=0, kinds=ALL)
     top = ind.best("insertion")[0]
-    assert top.law.rule == ":null: > e / S _ #" and top.tied > 1
+    assert top.law.rule == ":null: > e / t _" and top.tied > 1
+    assert ":null: > e / S _ #" in [c.law.rule for c in ind.candidates]
     assert {c.kind for c in ind.best()} == {"insertion"}
 
 

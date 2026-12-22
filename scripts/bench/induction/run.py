@@ -162,6 +162,13 @@ def knockouts(family, options, mix=0.0):
             "tied@1": cands[0].tied if cands else None,
             "false": sum(1 for c in best if c.held_out is not None and c.held_out.net <= 0),
             "candidates": len(best), "seconds": seconds, "examined": ind.examined,
+            # I2: merged candidates, and those whose held-out gain comes from one
+            # member only, or from none (INDUCTION-PLAN.md §4, the negative result)
+            "merged": sum(1 for c in best if c.members),
+            "merged_one": sum(1 for c in best if c.members
+                              and sum(m.held_out_gained > 0 for m in c.members) == 1),
+            "merged_none": sum(1 for c in best if c.members
+                               and not any(m.held_out_gained for m in c.members)),
         }
         rows.append(row)
     return rows, len(laws)

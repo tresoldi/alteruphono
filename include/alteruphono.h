@@ -355,6 +355,8 @@ typedef struct ap_induce_options {
     uint64_t seed;            /* with held_out NULL (default 0) */
     unsigned kinds;           /* AP_INDUCE_* bits proposed (default substitution | deletion,
                                  C3's); a callers' struct ending before it gets the default */
+    unsigned environments;    /* AP_INDUCE_ENV_* bits: the slot options beside "", "#" and the
+                                 observed neighbours (default classes, C3's) */
 } ap_induce_options;
 
 /* the kinds of law ap_induce proposes (docs/v2/INDUCTION-PLAN.md, I1); a
@@ -362,6 +364,13 @@ typedef struct ap_induce_options {
 #define AP_INDUCE_SUBSTITUTION 1u /* x > y */
 #define AP_INDUCE_DELETION 2u     /* x > :null: */
 #define AP_INDUCE_INSERTION 4u    /* :null: > y / L _ R, at least one slot conditioned */
+#define AP_INDUCE_MERGED 8u       /* one feature change shared by several substitutions, as one
+                                     law, X[...] > @1[...] (I2); proposed beside its parts */
+
+/* the environment options of a slot (INDUCTION-PLAN.md, I2) */
+#define AP_INDUCE_ENV_CLASSES 1u  /* the class pack's classes holding an observed neighbour */
+#define AP_INDUCE_ENV_BUNDLES 2u  /* the features all observed neighbours share, C[...], V[...]
+                                     or [...], and each relaxation of it by one feature */
 
 AP_API void ap_induce_options_init(ap_induce_options *options);
 
@@ -411,8 +420,18 @@ AP_API ap_status ap_induction_candidate(
 AP_API ap_status ap_induction_candidate_sets(
     const ap_induction *induction, size_t index, ap_induce_list list,
     const char *const **ids, size_t *count);
+/* A candidate's kind, one AP_INDUCE_* bit; 0 for an index out of range. */
+AP_API unsigned ap_induction_candidate_kind(const ap_induction *induction, size_t index);
+/* A merged candidate's members, the correspondences it groups (0 for other kinds):
+ * each with the sets it gains, among the training and held-out sets showing that
+ * member. A merged law whose held-out gain comes from one member only is no
+ * better evidence than that member's own law. */
+AP_API size_t ap_induction_candidate_member_count(const ap_induction *induction, size_t index);
+AP_API ap_status ap_induction_candidate_member(
+    const ap_induction *induction, size_t index, size_t member, const char **derived,
+    const char **attested, size_t *train_gained, size_t *held_out_gained);
 /* Correspondences with enough support that no candidate grammar covers
- * (insertions), in the order of support. */
+ * (a kind not asked for), in the order of support. */
 AP_API size_t ap_induction_uninduced_count(const ap_induction *induction);
 AP_API ap_status ap_induction_uninduced(
     const ap_induction *induction, size_t index, const char **derived, const char **attested,

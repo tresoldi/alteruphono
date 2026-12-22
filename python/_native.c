@@ -1237,7 +1237,7 @@ static PyObject *induce_score(const ap_induction *ind, size_t i, const ap_induce
 }
 
 /* induce(ctx, cascade, [(set id, proto ids, attested ids)], held-out ids,
- *        [(class, [members])], universe size, min_support, top[, kinds bitmask])
+ *        [(class, [members])], universe size, min_support, top[, kinds bitmask[, environments bitmask]])
  * -> (train ids, held-out ids, train regular, held-out regular, examined,
  *     [(rule, derived, attested, left, right, generality, tied, support,
  *       train score, held-out score | None, [(left, right)])],
@@ -1247,6 +1247,7 @@ static PyObject *induce(PyObject *self, PyObject *args)
     PyObject *cap, *ccap, *rows, *held, *classes, *res = NULL, *cands = NULL, *unind = NULL;
     Py_ssize_t universe, min_support, top, i, nrows, ncls;
     unsigned int kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
+    unsigned int environments = AP_INDUCE_ENV_CLASSES;
     native_ctx *n;
     ap_cascade *c;
     ap_reflex_table *t = NULL;
@@ -1258,8 +1259,8 @@ static PyObject *induce(PyObject *self, PyObject *args)
     ap_status st = AP_OK;
 
     (void)self;
-    if (!PyArg_ParseTuple(args, "OOOOOnnn|I", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top,
-                          &kinds)
+    if (!PyArg_ParseTuple(args, "OOOOOnnn|II", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top,
+                          &kinds, &environments)
         || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
         return NULL;
     }
@@ -1345,6 +1346,7 @@ static PyObject *induce(PyObject *self, PyObject *args)
     o.min_support = (size_t)min_support;
     o.top = (size_t)top;
     o.kinds = kinds;
+    o.environments = environments;
     st = ap_induce(n->ctx, c, t, hv, nh, pack, &o, &ind);
     if (st != AP_OK) {
         raise_status(st, NULL, PyExc_ValueError);
@@ -1355,8 +1357,20 @@ static PyObject *induce(PyObject *self, PyObject *args)
         ap_induce_candidate cd;
         const char *const *sv;
         size_t sn, j;
-        PyObject *occ, *item, *heldsc;
+        PyObject *occ, *item, *heldsc, *mems;
         ap_induction_candidate(ind, k, &cd);
+        mems = PyList_New((Py_ssize_t)ap_induction_candidate_member_count(ind, k));
+        for (j = 0; mems != NULL && j < ap_induction_candidate_member_count(ind, k); j++) {
+            const char *md, *ma;
+            size_t mt, mh;
+            PyObject *e;
+            ap_induction_candidate_member(ind, k, j, &md, &ma, &mt, &mh);
+            if ((e = Py_BuildValue("(ssnn)", md, ma, (Py_ssize_t)mt, (Py_ssize_t)mh)) == NULL) {
+                Py_CLEAR(mems);
+                break;
+            }
+            PyList_SetItem(mems, (Py_ssize_t)j, e);
+        }
         ap_induction_candidate_sets(ind, k, AP_INDUCE_SUPPORT, &sv, &sn);
         occ = PyList_New((Py_ssize_t)ap_induction_occurrence_count(ind, cd.pattern));
         for (j = 0; occ != NULL && j < ap_induction_occurrence_count(ind, cd.pattern); j++) {
@@ -1375,15 +1389,16 @@ static PyObject *induce(PyObject *self, PyObject *args)
             Py_INCREF(Py_None);
             heldsc = Py_None;
         }
-        item = occ == NULL || heldsc == NULL ? NULL
-            : Py_BuildValue("(sssssnnNNNN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
+        item = occ == NULL || heldsc == NULL || mems == NULL ? NULL
+            : Py_BuildValue("(sssssnnNNNNkN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
                             (Py_ssize_t)cd.generality, (Py_ssize_t)cd.tied, str_tuple(sv, sn),
                             induce_score(ind, k, &cd.train, AP_INDUCE_TRAIN_GAINED, AP_INDUCE_TRAIN_BROKEN),
-                            heldsc, occ);
+                            heldsc, occ, (unsigned long)ap_induction_candidate_kind(ind, k), mems);
         if (item == NULL) {
-            if (occ == NULL || heldsc == NULL) {
+            if (occ == NULL || heldsc == NULL || mems == NULL) {
                 Py_XDECREF(occ);
                 Py_XDECREF(heldsc);
+                Py_XDECREF(mems);
             }
             Py_CLEAR(cands);
             break;

@@ -998,8 +998,51 @@ print(ind.best("insertion")[0].law.rule)  # prothesis, e.g. :null: > e / # _ F
 Each slot is still one segment wide. A condition beyond the neighbour, such
 as English intrusive r (`:null: > ɹ / {ɔː|ɑː} _ # V`, conditioned on the
 next word's vowel), is out of reach (tests/test_induction_insertions.py).
-The other extensions (feature bundles, multi-segment targets, chronology
-placement) are planned in docs/v2/INDUCTION-PLAN.md.
+
+`environments` chooses a slot's options beside no condition, `#` and the
+observed neighbours. `"classes"`, the default, adds the sound classes
+holding an observed neighbour. `"bundles"` adds the features all observed
+neighbours share, as `C[...]`, `V[...]` or `[...]`, and each relaxation of
+that bundle by one feature. A feature that changes nothing in the universe
+is dropped: nasals are all voiced, so the bundle is `C[+nasal]`, not
+`C[+nasal,+voiced]`. Where the forms carry stress, a vowel bundle can also
+say `V[-stress]`, which Verner's law needs. A bundle's generality is the
+number of graphemes of the universe it admits, as a class's is its members,
+so the two compete on one scale.
+
+The `"merged"` kind groups correspondences into one law over the members'
+minimal bundle, proposed beside the members' own laws:
+
+- the same feature change, as p:b, t:d and k:g give
+  `C[+stop,+voiceless] > @1[+voiced] / V _ V`;
+- deletions of consonants, or of vowels, as `C[+nasal] > :null: / # _`;
+- one target, as `C[+nasal] > m / _ #`;
+- a shared core change whose members differ in other features, as
+  Grimm's p:f, t:θ, k:x (all lose stop and gain fricative, but p and t
+  change place too). The modifier of the core change is tried first;
+  where it does not map every member, the group falls back to a set law
+  over the members, `{k|p|t} > {x|f|θ}`.
+
+A group is kept only if its law, applied alone, maps every member.
+`Candidate.members` gives each member's gains, among the training and
+held-out sets showing that member:
+
+```python
+ind = induce_laws(Cascade("given"), protos, reflexes, seed=1,
+                  kinds=("substitution", "deletion", "merged"),
+                  environments=("classes", "bundles"))
+for c in ind.best("merged"):
+    print(c.law.rule, [(m.pattern, m.held_out_gained) for m in c.members])
+```
+
+A merged law whose gains come from one member is no better evidence than
+that member's own law, and the breakdown shows it. A set law and a
+modifier can both be proposed for overlapping groups (Verner's four
+fricatives as a set, the three that change only voicing as a modifier);
+they are scored side by side.
+
+The other extensions (multi-segment targets, chronology placement) are
+planned in docs/v2/INDUCTION-PLAN.md.
 
 ---
 
