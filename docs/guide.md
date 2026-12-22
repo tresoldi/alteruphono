@@ -141,6 +141,7 @@ AlteruPhono accepts rules in several equivalent formats:
 | Element | Meaning | Example |
 |---------|---------|---------|
 | `#` | Word/morpheme boundary | `# _ V` (word-initial before vowel) |
+| `##` | A pause: the edge of the form only, not a boundary inside it (2.0) | `r > :null: / _ ##` |
 | `_` | Focus position in context | `V _ V` (between vowels) |
 | `:null:` | Deletion (zero) | `C > :null:` (delete consonant) |
 | `@1`, `@2` | Back-reference (1-indexed) | `@1` refers to first matched element |
@@ -238,6 +239,36 @@ Neither form takes a quantified rule (`C+`, `V?`). `ap_rule_parse` (and
 or morpheme boundary), so sandhi can be stated: `k > g / m # _` gives
 `a m # g a` from `a m # k a`. The outer boundaries are dropped and put back,
 as before.
+
+**A pause is not a word boundary.** `#` matches any boundary, inside the
+form or at its edge, as in 1.x. `##` matches only the edges of the form, which
+is the pause before and after an utterance. A phrase is then one form with
+word boundaries inside it, and a law can tell the two apart. Non-rhotic
+English lost r before a consonant and before a pause, but kept it before a
+vowel-initial word:
+
+```text
+r > :null: / _ ##           k ɑː r # ɪ z  →  k ɑː r # ɪ z   (linking r kept)
+                            k ɑː r        →  k ɑː
+r > :null: / _ #            k ɑː r # ɪ z  →  k ɑː # ɪ z     (# is any boundary)
+```
+
+A form's interior boundaries survive backward too: the antecedents of
+`a # x a` under `{p|t|k} > {f|θ|x} / V # _` are `a # k a` and `a # x a`.
+
+**The longest onset is a property of the language.** `_.onset`, `_.nucleus`
+and `_.coda` use a syllabifier that maximises onsets by sonority, up to three
+consonants, as 1.x did. A language without complex onsets needs a limit of
+one, or `u p j a` (Quechua) is syllabified u.pja and `b a k n a` (Hausa)
+ba.kna. The limit is set on the cascade:
+
+```python
+Cascade("Cusco", max_onset=1).add("p > x / _.coda").derive("u p j a")   # u x j a
+```
+
+In C it is `ap_cascade_set_max_onset` (every law, including those added
+later) or `ap_rule_set_max_onset` (one rule). A word-initial cluster is
+still an onset whatever the limit.
 
 **Graphemes the feature system does not know.** 1.x gave them no features,
 so no class matched them. Now, in order: `ɚ` and `ɝ` are read as `ə˞` and

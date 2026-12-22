@@ -177,7 +177,8 @@ typedef struct api_modifier {
 typedef struct api_tok {
     api_tok_kind kind;
     ap_seg seg;                 /* SEGMENT */
-    long index;                 /* BACKREF: 0-based, may be negative (1.x "@0") */
+    long index;                 /* BACKREF: 0-based, may be negative (1.x "@0");
+                                 * BOUNDARY: 1 for "##", a pause (the form's edges only) */
     api_modifier *modifier;     /* BACKREF, or NULL */
     char quantifier;            /* QUANT: '+' or '?' */
     api_role role;              /* SYLLABLE */
@@ -195,6 +196,7 @@ struct ap_rule {
     size_t right_len;
     int has_quantifiers;        /* at top level of ante, as 1.x checks */
     int has_syllable;
+    size_t max_onset;           /* longest onset the syllabifier builds; 0 = 1.x's 3 */
 };
 
 void api_tok_free_children(api_tok *tok);
@@ -218,11 +220,11 @@ typedef struct api_binding {
 /* 1.x _match_one: returns 1 on a match and fills `out`. */
 int api_match_one(
     const ap_context *ctx, ap_seg elem, const api_tok *tok,
-    const api_role *roles, size_t roles_len, size_t position, api_binding *out);
+    const api_role *roles, size_t roles_len, size_t position, size_t seq_len, api_binding *out);
 
 /* 1.x build_syllable_map over a sequence: roles[i] for every position. */
 ap_status api_syllable_roles(
-    ap_context *ctx, const ap_seg *seq, size_t n, api_role *roles);
+    ap_context *ctx, const ap_seg *seq, size_t n, size_t max_onset, api_role *roles);
 
 /* Candidate sequences (backward, and a cascade's antecedents): each owned. */
 struct ap_candidates {

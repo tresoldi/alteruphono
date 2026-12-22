@@ -266,8 +266,11 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
         out->kind = API_TOK_CHOICE;
         return parse_alternatives(ctx, atom, n, out);
     }
-    if (strcmp(atom, "#") == 0) {
+    if (strcmp(atom, "#") == 0 || strcmp(atom, "##") == 0) {
+        /* v2: "#" is any boundary, word-internal or the form's edge; "##"
+         * a pause, which only the form's edges are */
         out->kind = API_TOK_BOUNDARY;
+        out->index = atom[1] == '#';
         return AP_OK;
     }
     if (strcmp(atom, "_") == 0) {
@@ -372,6 +375,15 @@ static ap_status parse_atoms(ap_context *ctx, const char *text, size_t a, size_t
     }
     *out = toks;
     *count = n;
+    return AP_OK;
+}
+
+ap_status ap_rule_set_max_onset(ap_rule *rule, size_t n)
+{
+    if (rule == NULL || n == 0) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    rule->max_onset = n;
     return AP_OK;
 }
 
@@ -784,7 +796,7 @@ static void jtok(jbuf *b, const ap_context *ctx, const api_tok *t)
         return;
     }
     case API_TOK_BOUNDARY:
-        jlit(b, "{\"kind\":\"boundary\"}");
+        jlit(b, t->index ? "{\"kind\":\"boundary\",\"pause\":true}" : "{\"kind\":\"boundary\"}");
         return;
     case API_TOK_BACKREF:
         snprintf(num, sizeof(num), "%ld", t->index);

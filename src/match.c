@@ -26,7 +26,7 @@ static int match_segment(const ap_context *ctx, ap_seg elem, ap_seg pattern)
 
 int api_match_one(
     const ap_context *ctx, ap_seg elem, const api_tok *tok,
-    const api_role *roles, size_t roles_len, size_t position, api_binding *out)
+    const api_role *roles, size_t roles_len, size_t position, size_t seq_len, api_binding *out)
 {
     size_t i;
     api_binding scratch;
@@ -43,19 +43,23 @@ int api_match_one(
     }
     switch (tok->kind) {
     case API_TOK_BOUNDARY:
-        return elem == AP_SEG_BOUNDARY;
+        /* a pause ("##") is a boundary at the sequence's edge; with the
+         * length unknown (seq_len 0, backward) any boundary, as backward
+         * results are verified forward by their callers */
+        return elem == AP_SEG_BOUNDARY
+            && (tok->index == 0 || seq_len == 0 || position == 0 || position + 1 == seq_len);
     case API_TOK_SEGMENT:
         return match_segment(ctx, elem, tok->seg);
     case API_TOK_CHOICE:
         for (i = 0; i < tok->child_count; i++) {
-            if (api_match_one(ctx, elem, &tok->children[i], roles, roles_len, position, &scratch)) {
+            if (api_match_one(ctx, elem, &tok->children[i], roles, roles_len, position, seq_len, &scratch)) {
                 return 1;
             }
         }
         return 0;
     case API_TOK_SET:
         for (i = 0; i < tok->child_count; i++) {
-            if (api_match_one(ctx, elem, &tok->children[i], roles, roles_len, position, &scratch)) {
+            if (api_match_one(ctx, elem, &tok->children[i], roles, roles_len, position, seq_len, &scratch)) {
                 out->is_set = 1;
                 out->set_index = i;
                 return 1;
@@ -66,7 +70,7 @@ int api_match_one(
         return roles != NULL && position < roles_len && roles[position] != API_ROLE_NONE
             && roles[position] == tok->role;
     case API_TOK_NEGATION:
-        return !api_match_one(ctx, elem, &tok->children[0], roles, roles_len, position, &scratch);
+        return !api_match_one(ctx, elem, &tok->children[0], roles, roles_len, position, seq_len, &scratch);
     case API_TOK_BACKREF:
     case API_TOK_EMPTY:
     case API_TOK_FOCUS:
@@ -110,7 +114,7 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
         size_t k = 0;
         size_t idx = seq_idx;
         size_t take;
-        while (idx < s->n && api_match_one(s->ctx, s->seq[idx], &tok->children[0], NULL, 0, idx, &b)) {
+        while (idx < s->n && api_match_one(s->ctx, s->seq[idx], &tok->children[0], NULL, 0, idx, 0, &b)) {
             s->stack[base + k] = b;
             k++;
             idx++;
@@ -121,7 +125,7 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
             /* the greedy prefix is re-established: deeper calls may have
              * overwritten stack entries beyond base + take */
             for (j = 0; j < take; j++) {
-                api_match_one(s->ctx, s->seq[seq_idx + j], &tok->children[0], NULL, 0, seq_idx + j, &s->stack[base + j]);
+                api_match_one(s->ctx, s->seq[seq_idx + j], &tok->children[0], NULL, 0, seq_idx + j, 0, &s->stack[base + j]);
             }
             s->depth = base + take;
             r = backtrack(s, seq_idx + take, pat_idx + 1);
@@ -139,7 +143,7 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
             return r;
         }
         s->depth = base;
-        if (seq_idx < s->n && api_match_one(s->ctx, s->seq[seq_idx], &tok->children[0], NULL, 0, seq_idx, &b)) {
+        if (seq_idx < s->n && api_match_one(s->ctx, s->seq[seq_idx], &tok->children[0], NULL, 0, seq_idx, 0, &b)) {
             s->stack[s->depth++] = b;
             r = backtrack(s, seq_idx + 1, pat_idx + 1);
             if (r != 0) {
@@ -152,7 +156,7 @@ static int backtrack(bt_state *s, size_t seq_idx, size_t pat_idx)
     if (seq_idx >= s->n) {
         return 0;
     }
-    if (!api_match_one(s->ctx, s->seq[seq_idx], tok, NULL, 0, seq_idx, &b)) {
+    if (!api_match_one(s->ctx, s->seq[seq_idx], tok, NULL, 0, seq_idx, 0, &b)) {
         return 0;
     }
     {
@@ -192,7 +196,7 @@ ap_status api_match_pattern(
         int all = n == plen;
         if (all) {
             for (i = 0; i < n; i++) {
-                if (!api_match_one(ctx, seq[i], &pattern[i], NULL, 0, i, &out[i])) {
+                if (!api_match_one(ctx, seq[i], &pattern[i], NULL, 0, i, 0, &out[i])) {
                     all = 0;
                     break;
                 }
@@ -307,14 +311,14 @@ static int sonority(const sono_labels *s, const ap_labels *f)
     return 0;
 }
 
-static int legal_onset(const sono_labels *s, const int *son, size_t a, size_t b)
+static int legal_onset(const sono_labels *s, const int *son, size_t a, size_t b, size_t max_onset)
 {
     size_t i;
 
     if (b - a <= 1) {
         return 1;
     }
-    if (b - a > 3) {
+    if (b - a > max_onset) {
         return 0;
     }
     for (i = a; i + 1 < b; i++) {
@@ -326,7 +330,7 @@ static int legal_onset(const sono_labels *s, const int *son, size_t a, size_t b)
     return 1;
 }
 
-ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, api_role *roles)
+ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, size_t max_onset, api_role *roles)
 {
     sono_labels sl;
     size_t *pos = NULL;      /* sequence index of each sound */
@@ -422,7 +426,7 @@ ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, api_r
                     size_t sa;
                     size_t coda;
                     for (sa = 0; sa <= b - a; sa++) {
-                        if (legal_onset(&sl, son, a + sa, b)) {
+                        if (legal_onset(&sl, son, a + sa, b, max_onset == 0 ? 3 : max_onset)) {
                             split = sa;
                             break;
                         }
