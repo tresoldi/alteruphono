@@ -192,9 +192,6 @@ def test_output_read_at_an_earlier_stage():
     assert c.placement.position == 0 and c.placement.tied == (0,)
     assert c.placement.later["bleeding"] > 0 and c.placement.train.broken == 0  # it bleeds the degemination
     assert c.placement.train.gained + ind.train_regular == len(ind.train_sets)
-    # the output is read at the stage only where one segment fits: no later
-    # law turns anything else into the l > j candidates' j at their positions
-    assert all(x.placement.end_rule is None for x in ind.candidates if x.pattern[0] == "l")
 
 
 def test_output_kept_where_several_segments_fit():

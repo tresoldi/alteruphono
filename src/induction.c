@@ -2447,9 +2447,10 @@ static ap_status stage_patterns(ap_induction *ind, const raw_occ *snb, size_t ns
 
 /* ---- the output read at an earlier stage (I4) ------------------------------ */
 
-/* the candidate's placed scores: best position, best score, tying positions */
+/* the candidate's placed scores: best position (the latest), best score,
+ * tying positions and the earliest of them */
 static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const char *rule, const row *rows, size_t nr,
-                               size_t *pos, cscore *best, size_t *ties)
+                               size_t *pos, cscore *best, size_t *ties, size_t *first)
 {
     size_t n = ap_cascade_count(given), k;
     ap_cascade *cc = NULL, *empty = NULL;
@@ -2470,8 +2471,12 @@ static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const c
             *pos = k;
         }
     }
-    for (k = 0; st == AP_OK && k <= n; k++) {
-        *ties += cscore_equal(&scs[k], best) ? 1 : 0;
+    *first = *pos;
+    for (k = n + 1; st == AP_OK && k-- > 0;) {
+        if (cscore_equal(&scs[k], best)) {
+            (*ties)++;
+            *first = k;
+        }
     }
     ap_cascade_free(cc);
     ap_cascade_free(empty);
@@ -2543,17 +2548,18 @@ static char *rule_with(const char *pre, char **mem, size_t nm, int set, const ch
  * member in turn is replaced by every segment of the training forms (stages
  * and attested). A variant counts if, on one training set the candidate
  * improves, it does as well at the candidate's best position (only if the
- * later laws turn its output into the attested segment), and, placed at
- * every position, it scores as well as the candidate at no more tying
- * positions, or better. The variant is taken only if it is the one best
- * such segment: the data and the cascade then fix the earlier output; with
- * several (a chain of later laws, or a coincidence), the output stays as
- * read after the last law. */
+ * later laws turn its output into the attested segment, tried at the
+ * earliest position the candidate ties at), and, placed at every position,
+ * it scores at least as well as the candidate. It is taken only if it is
+ * the one best-scoring such segment: the data and the cascade then fix the
+ * earlier output. With several (a chain of later laws, or a coincidence)
+ * the output stays as read after the last law; how many positions a
+ * variant ties at does not decide, since that follows from the output. */
 static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_induction *ind, cand *c,
                                 const row *rows, size_t nr, const strvec *inventory)
 {
     const char *rule = c->pub.rule, *gt = strstr(rule, " > "), *out, *env;
-    size_t n = ap_cascade_count(given), olen, nm = 0, m, v, g, bpos, bties;
+    size_t n = ap_cascade_count(given), olen, nm = 0, m, v, g, bpos, bties, bfirst = 0;
     char *mem[16], *pre = NULL, *post = NULL, *cur = NULL;
     int set, changed = 0;
     cscore bbest, gbase;
@@ -2600,7 +2606,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     strcpy(post, out + olen);
     memcpy(pre, rule, (size_t)(out - rule));
     pre[out - rule] = '\0';
-    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties);
+    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties, &bfirst);
     if (st != AP_OK || bbest.removed == 0) {
         goto out;
     }
@@ -2612,18 +2618,18 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     }
     for (m = 0; st == AP_OK && m < nm; m++) {
         char *win = NULL;
-        size_t nwin = 0, wpos = 0, wties = 0;
+        size_t nwin = 0, wpos = 0, wties = 0, wfirst = 0;
         cscore wbest;
         /* a training set the current rule improves at its best position */
         for (g = 0; st == AP_OK && g < nr; g++) {
-            st = row_score(ctx, given, cur, empty, &rows[g], bpos, buf, &gbase);
+            st = row_score(ctx, given, cur, empty, &rows[g], bfirst, buf, &gbase);
             if (st == AP_OK && gbase.removed > gbase.created) {
                 break;
             }
         }
         for (v = 0; st == AP_OK && g < nr && v < inventory->n; v++) {
             const char *y = inventory->items[v];
-            size_t vpos, vties, x;
+            size_t vpos, vties, vfirst, x;
             cscore vrow, vbest;
             char *vr;
             int clash = 0;
@@ -2638,15 +2644,13 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
                 st = AP_ERR_OOM;
                 break;
             }
-            st = row_score(ctx, given, vr, empty, &rows[g], bpos, buf, &vrow);
+            st = row_score(ctx, given, vr, empty, &rows[g], bfirst, buf, &vrow);
             if (st == AP_OK && cscore_cmp(&vrow, &gbase) <= 0) {
-                st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties);
-                if (st == AP_OK && vbest.removed > 0 && cscore_cmp(&vbest, &bbest) <= 0
-                    && (cscore_cmp(&vbest, &bbest) < 0 || vties <= bties)) {
+                st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties, &vfirst);
+                if (st == AP_OK && vbest.removed > 0 && cscore_cmp(&vbest, &bbest) <= 0) {
+                    /* judged on the score alone: fitting fewer positions is a
+                     * consequence of the output, not evidence for it */
                     int cmpw = nwin == 0 ? -1 : cscore_cmp(&vbest, &wbest);
-                    if (cmpw == 0) {
-                        cmpw = vties < wties ? -1 : (vties > wties ? 1 : 0);
-                    }
                     if (cmpw < 0) { /* a new best */
                         free(win);
                         win = (char *)malloc(strlen(y) + 1);
@@ -2659,6 +2663,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
                         wbest = vbest;
                         wties = vties;
                         wpos = vpos;
+                        wfirst = vfirst;
                     } else if (cmpw == 0) {
                         nwin++;
                     }
@@ -2678,6 +2683,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
             bbest = wbest;
             bties = wties;
             bpos = wpos;
+            bfirst = wfirst;
             changed = 1;
         }
         free(win);
