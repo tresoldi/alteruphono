@@ -47,7 +47,7 @@ from collections import Counter
 from pathlib import Path
 
 from alteruphono.derivation import Cascade, Law
-from alteruphono.induction import induce_laws
+from alteruphono.induction import DEFAULT_KINDS, induce_laws
 
 LATIN, SPANISH = "112", "68"
 OUT = Path("bench/induction/out")
@@ -208,7 +208,7 @@ def _given(lid: str) -> Cascade:
     return c
 
 
-def knockouts(ps: list[dict], m: dict, clean: bool = False) -> list[dict]:
+def knockouts(ps: list[dict], m: dict, clean: bool = False, kinds=DEFAULT_KINDS) -> list[dict]:
     """``clean``: only the pairs the full cascade derives, so no other residue competes."""
     if clean:
         ps = [p for p in ps if p["id"] in m["good"]]
@@ -220,7 +220,7 @@ def knockouts(ps: list[dict], m: dict, clean: bool = False) -> list[dict]:
             continue
         given = _given(law["id"])
         t0 = time.perf_counter()
-        ind = induce_laws(given, protos, reflexes, held_out=0.3, seed=SEED)
+        ind = induce_laws(given, protos, reflexes, held_out=0.3, seed=SEED, kinds=kinds)
         seconds = time.perf_counter() - t0
         restored = []
         for cand in ind.candidates[:3]:
@@ -261,7 +261,7 @@ def _cause(p: dict, derived: str) -> str:
     return "one segment off" if d == 1 else "two segments off" if d == 2 else "three or more off"
 
 
-def report(ps, m, rows) -> str:
+def report(ps, m, rows, kinds=DEFAULT_KINDS) -> str:
     n, k = len(ps), len(m["good"])
     lines = [
         "# I0c: Latin to Spanish (Penny 2002) on IE-CoR",
@@ -299,6 +299,7 @@ def report(ps, m, rows) -> str:
     t = sum(1 for x in m["laws"] if x["testable"])
     lines += ["", f"{t} of {len(LAWS)} laws are testable on these pairs.", "",
               "## C3 knock-outs on the real pairs", "",
+              f"Kinds proposed: {', '.join(kinds)}.", "",
               "Each testable law removed; `induce_laws` (defaults: held out 0.3,",
               "min_support 2, top 3) runs on the residue. *back@k*: share of the",
               "broken pairs the best of the top k candidates restores; *full@k*: one",
@@ -331,22 +332,26 @@ def main() -> None:
     ap.add_argument("--iecor", type=Path, default=Path("/home/user/data/iecor/cldf"))
     ap.add_argument("--report", type=Path)
     ap.add_argument("--no-knockouts", action="store_true")
+    ap.add_argument("--kinds", default=",".join(DEFAULT_KINDS),
+                    help="kinds of law induce_laws proposes (I1 adds insertion)")
     args = ap.parse_args()
+    kinds = tuple(args.kinds.split(","))
     ps = pairs(args.iecor)
     m = measure(ps)
     rows = [] if args.no_knockouts else [
-        (f"All {len(ps)} pairs", knockouts(ps, m)),
-        (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True))]
+        (f"All {len(ps)} pairs", knockouts(ps, m, kinds=kinds)),
+        (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True, kinds=kinds))]
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / "latin-spanish.jsonl", "w", encoding="utf-8") as f:
         for p in ps:
             f.write(json.dumps({**p, "derived": m["derived"][p["id"]],
                                 "regular": p["id"] in m["good"]}, ensure_ascii=False) + "\n")
-    with open(OUT / "latin-spanish-knockouts.jsonl", "w", encoding="utf-8") as f:
+    suffix = "" if kinds == DEFAULT_KINDS else "-" + "-".join(sorted(kinds))
+    with open(OUT / f"latin-spanish-knockouts{suffix}.jsonl", "w", encoding="utf-8") as f:
         for title, rs in rows:
             for r in rs:
                 f.write(json.dumps({"table": title, **r}, ensure_ascii=False) + "\n")
-    text = report(ps, m, rows)
+    text = report(ps, m, rows, kinds)
     print(text)
     if args.report:
         args.report.write_text(text, encoding="utf-8")

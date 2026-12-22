@@ -3,6 +3,8 @@
  * laws are illustrative; tests/test_induction_parity.py checks the C search
  * against the Python reference on random tables. */
 
+#include <stddef.h>
+
 #include "helpers.h"
 
 static size_t form(ap_context *ctx, const char *text, ap_seg *buf, size_t cap)
@@ -152,6 +154,47 @@ int main(void)
     CHECK(strcmp(ids[0], "e") == 0 && strcmp(ids[1], "f") == 0);
     ap_induction_free(ind);
     ind = NULL;
+
+    /* I1: with insertions asked for, the word-final t is induced, never
+     * with both slots unconditioned, and nothing is left uninduced */
+    o.kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_uninduced_count(ind) == 0);
+    {
+        int found = 0;
+        for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+            CHECK(ap_induction_candidate(ind, i, &c) == AP_OK);
+            if (strcmp(c.derived, "-") == 0) {
+                CHECK(c.left[0] != '\0' || c.right[0] != '\0');
+                CHECK(strncmp(c.rule, ":null: > t / ", 13) == 0);
+                found |= strcmp(c.rule, ":null: > t / e|o _ #") == 0 && c.train.gained == 2 && c.train.broken == 0;
+            }
+        }
+        CHECK(found);
+    }
+    ap_induction_free(ind);
+    ind = NULL;
+    /* insertions alone: the deletion is now the one listed */
+    o.kinds = AP_INDUCE_INSERTION;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_uninduced_count(ind) == 1);
+    CHECK(ap_induction_uninduced(ind, 0, &d, &a, &ids, &n) == AP_OK && strcmp(a, "-") == 0);
+    ap_induction_free(ind);
+    ind = NULL;
+    o.kinds = 0;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    o.kinds = 8;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    /* a caller's struct from before kinds existed gets the default */
+    o.kinds = 0;
+    o.struct_size = offsetof(ap_induce_options, kinds);
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_uninduced_count(ind) == 1);
+    ap_induction_free(ind);
+    ind = NULL;
+    ap_induce_options_init(&o);
+    o.held_out_fraction = 0.0;
+    CHECK(o.kinds == (AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION));
 
     /* min_support: a correspondence in one set needs min_support 1 */
     o.min_support = 3;

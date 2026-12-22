@@ -29,9 +29,17 @@ keeps fitting and testing apart:
    held-out sets. Those numbers are the evidence for a law; they never feed
    back into the ranking.
 
-Insertions (a segment attested where nothing was derived) are listed in
-``uninduced`` rather than proposed: they need an epenthesis notation that
-the induced rules do not cover.
+``kinds`` says which kinds of law are proposed: ``"substitution"``
+(``x > y``), ``"deletion"`` (``x > :null:``) and ``"insertion"`` (a segment
+attested where nothing was derived, ``:null: > y / L _ R``). The default is
+substitutions and deletions, as before insertions were added
+(docs/v2/INDUCTION-PLAN.md, I1). An insertion's environment is its two
+neighbours, and at least one slot is conditioned: with both unconditioned
+it would insert between any two segments. A correspondence of a kind not asked for
+is listed in ``uninduced``. Candidates of different kinds are ranked by the
+same training score but are rivals side by side: an insertion and a
+substitution can explain the same residue, and nothing here prefers one
+kind to the other (``Induction.best(kind)``).
 
 A ``model`` (a ``alteruphono.model.pack.ChangeModel`` or anything with its
 ``logprob`` method) adds the change model's view of direction, reported
@@ -59,6 +67,8 @@ from alteruphono.derivation import Cascade, Law, _ids, _split
 from alteruphono.resources import load_graphemes, sound_class_graphemes
 
 ANY = ""  # an unconditioned slot
+KINDS = {"substitution": 1, "deletion": 2, "insertion": 4}  # the C engine's AP_INDUCE_* bits
+DEFAULT_KINDS = ("substitution", "deletion")
 
 
 @dataclass(frozen=True)
@@ -83,7 +93,7 @@ class Score:
 @dataclass(frozen=True)
 class Candidate:
     law: Law
-    pattern: tuple[str, str]  # (derived, attested); "-" for a deletion
+    pattern: tuple[str, str]  # (derived, attested); "-" for a deletion or an insertion
     left: str  # environment slot as written in the rule; "" = unconditioned
     right: str
     generality: int  # inventory graphemes the environment admits (higher = more general)
@@ -92,6 +102,13 @@ class Candidate:
     held_out: Score | None
     direction: tuple[float, float] | None = None  # (log P(x>y), log P(y>x)), change model
     tied: int = 1  # environments for this correspondence with the same training score as the best
+
+    @property
+    def kind(self) -> str:
+        """substitution, deletion or insertion."""
+        if self.pattern[0] == "-":
+            return "insertion"
+        return "deletion" if self.pattern[1] == "-" else "substitution"
 
 
 @dataclass
@@ -105,10 +122,12 @@ class Induction:
     uninduced: list[tuple[tuple[str, str], tuple[str, ...]]] = field(default_factory=list)
     examined: int = 0  # candidate laws scored on training
 
-    def best(self) -> list[Candidate]:
-        """The training-best candidate for each correspondence."""
+    def best(self, kind: str | None = None) -> list[Candidate]:
+        """The training-best candidate for each correspondence (of one kind, if given)."""
         seen, out = set(), []
         for c in self.candidates:
+            if kind is not None and c.kind != kind:
+                continue
             if c.pattern not in seen:
                 seen.add(c.pattern)
                 out.append(c)
@@ -159,6 +178,7 @@ def induce_laws(
     min_support: int = 2,
     top: int = 3,
     model=None,
+    kinds: Iterable[str] = DEFAULT_KINDS,
 ) -> Induction:
     """Propose laws for what ``cascade`` leaves unexplained in one daughter.
 
@@ -166,8 +186,14 @@ def induce_laws(
     daughter's attested reflex (sets without one are skipped).
     ``held_out`` is the fraction of sets held out (seeded by ``seed``) or the
     held-out set ids themselves; 0 holds out nothing and leaves every
-    ``held_out`` score None.
+    ``held_out`` score None. ``kinds`` are the kinds of law proposed
+    (``KINDS``; default substitutions and deletions).
     """
+    kinds = tuple(kinds)
+    unknown_kinds = set(kinds) - set(KINDS)
+    if unknown_kinds or not kinds:
+        raise ValueError(f"kinds must be a non-empty subset of {sorted(KINDS)}: {sorted(unknown_kinds)}")
+    mask = sum(KINDS[k] for k in set(kinds))
     sids = sorted(s for s in protos if reflexes.get(s) is not None
                   and not (isinstance(reflexes[s], str) and not reflexes[s].strip()))
     if not sids:
@@ -193,7 +219,7 @@ def induce_laws(
     rows = [(s, _ids(_split(protos[s])), _ids(_split(reflexes[s]))) for s in sids]
     pack = _class_pack()
     trains, tests, train_regular, test_regular, examined, cands, uninduced = _core._native.induce(
-        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top)
+        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask)
     result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
     directions: dict[tuple[str, str], tuple[float, float] | None] = {}
     for rule, x, y, left, right, gen, tied, support, train, held, envs in cands:
@@ -216,4 +242,4 @@ def _universe() -> frozenset[str]:
     return frozenset(load_graphemes())
 
 
-__all__ = ["Candidate", "Induction", "Score", "induce_laws"]
+__all__ = ["DEFAULT_KINDS", "KINDS", "Candidate", "Induction", "Score", "induce_laws"]

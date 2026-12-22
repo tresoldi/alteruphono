@@ -1237,7 +1237,7 @@ static PyObject *induce_score(const ap_induction *ind, size_t i, const ap_induce
 }
 
 /* induce(ctx, cascade, [(set id, proto ids, attested ids)], held-out ids,
- *        [(class, [members])], universe size, min_support, top)
+ *        [(class, [members])], universe size, min_support, top[, kinds bitmask])
  * -> (train ids, held-out ids, train regular, held-out regular, examined,
  *     [(rule, derived, attested, left, right, generality, tied, support,
  *       train score, held-out score | None, [(left, right)])],
@@ -1246,6 +1246,7 @@ static PyObject *induce(PyObject *self, PyObject *args)
 {
     PyObject *cap, *ccap, *rows, *held, *classes, *res = NULL, *cands = NULL, *unind = NULL;
     Py_ssize_t universe, min_support, top, i, nrows, ncls;
+    unsigned int kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
     native_ctx *n;
     ap_cascade *c;
     ap_reflex_table *t = NULL;
@@ -1257,7 +1258,8 @@ static PyObject *induce(PyObject *self, PyObject *args)
     ap_status st = AP_OK;
 
     (void)self;
-    if (!PyArg_ParseTuple(args, "OOOOOnnn", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top)
+    if (!PyArg_ParseTuple(args, "OOOOOnnn|I", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top,
+                          &kinds)
         || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
         return NULL;
     }
@@ -1342,6 +1344,7 @@ static PyObject *induce(PyObject *self, PyObject *args)
     ap_induce_options_init(&o);
     o.min_support = (size_t)min_support;
     o.top = (size_t)top;
+    o.kinds = kinds;
     st = ap_induce(n->ctx, c, t, hv, nh, pack, &o, &ind);
     if (st != AP_OK) {
         raise_status(st, NULL, PyExc_ValueError);

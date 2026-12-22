@@ -1,7 +1,8 @@
 /* Law induction (I0a): the first line is a rule of the given cascade (may be
  * empty or invalid); every later line is "proto | attested", one cognate set
  * each (at most 12). The first byte's low bits choose the held-out fraction,
- * min_support and top; bit 3 asks for an explicit split of the first set.
+ * min_support and top; bit 3 asks for an explicit split of the first set;
+ * bit 6 adds insertions to the kinds proposed (I1).
  * Two tiny classes make the class options reachable. */
 
 #include "fuzz_common.h"
@@ -68,6 +69,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     o.min_support = 1 + ((flags >> 2) & 1);
     o.top = 1 + ((flags >> 4) & 3);
     o.seed = flags;
+    if (flags & 64) {
+        o.kinds |= AP_INDUCE_INSERTION;
+    }
     first = "s00";
     if (ap_induce(ctx, c, t, (flags & 8) ? &first : NULL, (flags & 8) ? 1 : 0, pack, &o, &ind) == AP_OK) {
         size_t i, n = ap_induction_candidate_count(ind);

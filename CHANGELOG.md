@@ -4,6 +4,20 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Insertions in law induction (docs/v2/INDUCTION-PLAN.md, I1)
+- `induce_laws(..., kinds=...)` and `ap_induce_options.kinds` (`AP_INDUCE_SUBSTITUTION`,
+  `AP_INDUCE_DELETION`, `AP_INDUCE_INSERTION`) choose the kinds of law proposed. The
+  default, substitutions and deletions, reproduces C3 (2000 random tables identical to
+  the reference). With insertions, a segment attested where nothing was derived gives
+  `:null: > y / L _ R`, with at least one slot conditioned. `Candidate.kind` and
+  `Induction.best(kind)` keep the kinds side by side. A caller's `ap_induce_options`
+  from before `kinds` existed keeps the default.
+- Benchmark: `scripts/bench/induction/templates.py` (six templates instantiated on each
+  family's words, plus the catalogue's 70 multi-segment rules), mixed into the families
+  with `run.py --mix`; `compare.py` compares two runs. `latin_spanish.py --kinds`.
+- Finding: one-segment slots cannot state intrusive r (conditioned on the next word's
+  vowel, `_ # V`); `tests/test_induction_insertions.py` keeps it as a strict xfail.
+
 ### Zero-or-more quantifier (N4)
 - `C*` matches zero or more segments, greedily (forward and backward, C and Python).
   Before, `C*` parsed as a grapheme named "C*" and matched nothing. No rule in the

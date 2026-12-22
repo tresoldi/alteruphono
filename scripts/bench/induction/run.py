@@ -44,6 +44,8 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
+import templates
+
 from alteruphono.derivation import Cascade, Law, check
 from alteruphono.induction import induce_laws
 
@@ -58,11 +60,23 @@ def _norm(rule: str) -> str:
     return " ".join(rule.split())
 
 
-def _truth(family, rnd):
+def _specs(family, mix, stages):
+    """The family's candidate laws, with an extra (templates.py) drawn before
+    each at rate ``mix`` from the forms as they stand; ``mix`` 0 is I0b's."""
+    rng = random.Random(f"mix:{family['seed']}")
+    for spec in family["laws"]:
+        if mix and rng.random() < mix:
+            extra = templates.extra(rng, sorted(set(stages.values())))
+            if extra is not None:
+                yield extra
+        yield spec
+
+
+def _truth(family, rnd, mix=0.0):
     words = rnd.sample(family["words"], min(N_SETS, len(family["words"])))
     forms = {f"s{i:03d}": w for i, w in enumerate(words)}
     laws, stages = [], dict(forms)
-    for k, spec in enumerate(family["laws"]):
+    for k, spec in enumerate(_specs(family, mix, stages)):
         if len(laws) == N_LAWS:
             break
         try:
@@ -76,7 +90,8 @@ def _truth(family, rnd):
         if sum(after[s] != stages[s] for s in stages) < MIN_WORK:
             continue
         laws.append((law, spec["source"]))
-        stages = after
+        stages.clear()
+        stages.update(after)
     return forms, laws, stages
 
 
@@ -114,9 +129,9 @@ def _restores(given: Cascade, law: Law, protos: dict, reflexes: dict) -> int:
     return sum(" ".join(c.derive(protos[s]).output) == reflexes[s] for s in protos)
 
 
-def knockouts(family, options):
+def knockouts(family, options, mix=0.0):
     rnd = random.Random(family["seed"])
-    protos, laws, reflexes = _truth(family, rnd)
+    protos, laws, reflexes = _truth(family, rnd, mix)
     rows = []
     for k, (law, source) in enumerate(laws):
         given = Cascade("given", [l for j, (l, _) in enumerate(laws) if j != k])
@@ -218,6 +233,8 @@ def main():
     ap.add_argument("--label", default="C3")
     ap.add_argument("--families", type=int, default=60)
     ap.add_argument("--report")
+    ap.add_argument("--mix", type=float, default=0.0,
+                    help="rate of templated/catalogue laws mixed in (I1); 0 is I0b's families")
     ap.add_argument("--option", action="append", default=[], help="induce_laws option, key=value")
     args = ap.parse_args()
     options = {}
@@ -228,7 +245,7 @@ def main():
     fams = fams[: args.families]
     rows, short = [], 0
     for fam in fams:
-        rs, n = knockouts(fam, options)
+        rs, n = knockouts(fam, options, args.mix)
         rows.extend(rs)
         short += n < N_LAWS
     with (OUT / f"knockouts-{args.label}-{args.split}.jsonl").open("w", encoding="utf-8") as fh:

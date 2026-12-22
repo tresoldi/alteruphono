@@ -353,7 +353,15 @@ typedef struct ap_induce_options {
     size_t top;               /* candidates kept per correspondence (default 3) */
     double held_out_fraction; /* with held_out NULL: in [0, 1) (default 0.3) */
     uint64_t seed;            /* with held_out NULL (default 0) */
+    unsigned kinds;           /* AP_INDUCE_* bits proposed (default substitution | deletion,
+                                 C3's); a callers' struct ending before it gets the default */
 } ap_induce_options;
+
+/* the kinds of law ap_induce proposes (docs/v2/INDUCTION-PLAN.md, I1); a
+ * correspondence of a kind not asked for is listed as uninduced */
+#define AP_INDUCE_SUBSTITUTION 1u /* x > y */
+#define AP_INDUCE_DELETION 2u     /* x > :null: */
+#define AP_INDUCE_INSERTION 4u    /* :null: > y / L _ R, at least one slot conditioned */
 
 AP_API void ap_induce_options_init(ap_induce_options *options);
 

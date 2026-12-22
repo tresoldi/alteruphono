@@ -1,6 +1,6 @@
 # Plan: the induction extensions (I0–I4)
 
-Status: **I0 done** (2026-12-22). C3 runs in C, with results identical to the Python it replaced (§2.1). The knock-out benchmark runs, and C3's baseline is recorded (§2.3). The Latin > Spanish cascade gives 47 of 108 IE-CoR pairs, and C3's knock-outs on them are recorded (§2.4). I1 is next.
+Status: **I0 and I1 done** (2026-12-22). C3 runs in C, with results identical to the Python it replaced (§2.1). The knock-out benchmark runs, and C3's baseline is recorded (§2.3). The Latin > Spanish cascade gives 47 of 108 IE-CoR pairs, and C3's knock-outs on them are recorded (§2.4). Insertions are induced on request (§3). I2 is next.
 
 Planned 2026-12-22. It follows C3
 (`alteruphono.induction.induce_laws`, ROADMAP C3) and the decisions Tiago
@@ -329,6 +329,48 @@ as a shifted alignment. Both are reported, as side-by-side rivals.
 - anaptyxis in clusters;
 - the casebook's `arabana-prestopping`;
 - the linking and intrusive r of `intrusive-r`.
+
+### I1 done (2026-12-22)
+
+- **API.** `kinds` (`ap_induce_options.kinds`, a bitmask of
+  `AP_INDUCE_SUBSTITUTION`, `AP_INDUCE_DELETION`, `AP_INDUCE_INSERTION`;
+  `induce_laws(kinds=...)`). The default is substitutions and deletions,
+  and it reproduces C3: the suite's parity stream and a 2000-table stream
+  are identical. A pattern of a kind not asked for goes to `uninduced`. A
+  caller's options struct from before `kinds` existed keeps the default
+  (`struct_size` at least `offsetof(kinds)`). `Candidate.kind` and
+  `Induction.best(kind)` keep the kinds side by side.
+- **Changed from the plan.** At least one slot conditioned, not both. With
+  both required, prothesis before a word-initial vowel (`# _ V`) and fission
+  (`a > j a`, conditioned on the right only) were out of reach.
+- **Families.** `templates.py` instantiates six templates on each family's
+  words, on a sequence found in at least 3 words: prothesis, anaptyxis,
+  epenthesis, metathesis, fusion and fission. The catalogue's 70
+  multi-segment rules are also drawn. `run.py --mix 0.5` mixes one extra law
+  into each family with probability 0.5 per draw. At `--mix 0` the families
+  and knock-outs are those of I0b, exactly.
+- **Results** ([bench/induction-I1.md](bench/induction-I1.md), dev and
+  eval). Insertion knock-outs fully recovered at 3: 0% → 65% on dev, 3% →
+  67% on eval. Prothesis 68%/94%, epenthesis 82%/92%, anaptyxis 75%/75%
+  (small n). Substitution and deletion recovery is unchanged. False
+  proposals over all kinds rise from 55/375 to 98/482 (dev) and 69/371 to
+  100/473 (eval); among the insertion knock-outs, 19/69 and 18/78. Cost
+  barely moves (0.17 s and about 200 candidates per induction).
+- **Not reached.** Fission is seldom recovered (17%/4%): `a > j a` read as
+  an insertion of j is an insertion only when the alignment puts the gap on
+  j, and an exact environment for it is rare. Metathesis, fusion and the
+  catalogue's rules stay at 0: they are multi-segment, I3's work.
+- **Known shapes** (`tests/test_induction_insertions.py`). Prothesis,
+  anaptyxis and Arabana prestopping are recovered with held-out gains and no
+  breaks. Intrusive r is not: its condition, the next word's vowel, lies two
+  segments away (`_ # V`), and C3's slots are one segment wide. The best
+  candidate, `{ɑː|ɔː} _ #`, also inserts before consonants. A strict xfail
+  records it, for I2 or a wider slot.
+- **Real check.** Latin > Spanish (`latin_spanish.py --kinds ...`) is
+  unchanged with insertions on: every recovery figure is the same, and only
+  the number of candidates examined grows (by about a third on all pairs).
+  None of the 19 testable laws is an insertion (prothesis is not testable on
+  the 108 pairs), so this checks only that insertions add no false top.
 
 ## 4. I2: feature bundles and merged laws
 

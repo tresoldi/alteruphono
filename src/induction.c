@@ -9,6 +9,7 @@
  * Python's str ordering is code-point order, which strcmp on UTF-8 gives.
  */
 
+#include <stddef.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -317,6 +318,16 @@ void ap_induce_options_init(ap_induce_options *o)
     o->top = 3;
     o->held_out_fraction = 0.3;
     o->seed = 0;
+    o->kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
+}
+
+/* the kind of a correspondence */
+static unsigned pattern_kind(const char *derived, const char *attested)
+{
+    if (strcmp(derived, "-") == 0) {
+        return AP_INDUCE_INSERTION;
+    }
+    return strcmp(attested, "-") == 0 ? AP_INDUCE_DELETION : AP_INDUCE_SUBSTITUTION;
 }
 
 /* ---- the induction ------------------------------------------------------- */
@@ -711,13 +722,14 @@ static ap_status spec_options(pool *p, const char *const *observed, size_t nobs,
 static char *rule_text(const char *x, const char *y, const char *left, const char *right)
 {
     const char *post = strcmp(y, "-") == 0 ? ":null:" : y;
-    size_t len = strlen(x) + strlen(post) + strlen(left) + strlen(right) + 16;
+    const char *ante = strcmp(x, "-") == 0 ? ":null:" : x;
+    size_t len = strlen(ante) + strlen(post) + strlen(left) + strlen(right) + 16;
     char *r = (char *)malloc(len), *w;
     if (r == NULL) {
         return NULL;
     }
     w = r;
-    w += sprintf(w, "%s > %s", x, post);
+    w += sprintf(w, "%s > %s", ante, post);
     if (left[0] == '\0' && right[0] == '\0') {
         return r;
     }
@@ -945,13 +957,16 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     *out = NULL;
     ap_induce_options_init(&o);
     if (opt != NULL) {
-        if (opt->struct_size < sizeof(o)) {
+        /* a struct from before a field was added keeps that field's default */
+        if (opt->struct_size < offsetof(ap_induce_options, kinds)) {
             return AP_ERR_INVALID_ARGUMENT;
         }
-        o = *opt;
+        memcpy(&o, opt, opt->struct_size < sizeof(o) ? opt->struct_size : sizeof(o));
+        o.struct_size = sizeof(o);
     }
     n = t->n;
-    if (n == 0 || o.min_support < 1 || o.top < 1) {
+    if (n == 0 || o.min_support < 1 || o.top < 1 || o.kinds == 0
+        || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION)) != 0) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     if (held_out == NULL && !(o.held_out_fraction >= 0.0 && o.held_out_fraction < 1.0)) {
@@ -1086,13 +1101,15 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         ipattern *pt = &ind->patterns[k];
         option *lefts = NULL, *rights = NULL;
         size_t nl = 0, nr = 0, a, b, nsc = 0, capsc = 0, tied = 0;
+        unsigned kind;
         scored *sc = NULL;
         strvec obs = {0};
         char *id;
         if (pt->support.n < o.min_support) {
             continue;
         }
-        if (strcmp(pt->derived, "-") == 0) {
+        kind = pattern_kind(pt->derived, pt->attested);
+        if (!(o.kinds & kind)) {
             uninduced *u = (uninduced *)realloc(ind->unind, (ind->nunind + 1) * sizeof(uninduced));
             if (u == NULL) {
                 st = AP_ERR_OOM;
@@ -1133,9 +1150,16 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         for (a = 0; st == AP_OK && a < nl; a++) {
             for (b = 0; st == AP_OK && b < nr; b++) {
                 ap_cascade *cc = NULL;
-                char *rule = rule_text(pt->derived, pt->attested, lefts[a].text, rights[b].text);
+                char *rule;
                 ap_status cs;
                 score s;
+                /* an insertion with both slots unconditioned would insert
+                 * between any two segments; one conditioned slot suffices
+                 * (a > w a inserts before every a, whatever precedes it) */
+                if (kind == AP_INDUCE_INSERTION && lefts[a].text[0] == '\0' && rights[b].text[0] == '\0') {
+                    continue;
+                }
+                rule = rule_text(pt->derived, pt->attested, lefts[a].text, rights[b].text);
                 if (rule == NULL) {
                     st = AP_ERR_OOM;
                     break;
