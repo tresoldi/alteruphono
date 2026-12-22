@@ -17,6 +17,10 @@ All notable changes to AlteruPhono will be documented in this file.
   with `run.py --mix`; `compare.py` compares two runs. `latin_spanish.py --kinds`.
 - Finding: one-segment slots cannot state intrusive r (conditioned on the next word's
   vowel, `_ # V`); `tests/test_induction_insertions.py` keeps it as a strict xfail.
+- Correction: the first I1 benchmark ran on a stale Python extension (built before
+  insertions needed only one conditioned slot). Re-run on the committed code, insertion
+  recovery is 74–83% (not 65–67%), and fission 61–65% (not 17%/4%). The test suite now
+  fails when the extension is older than its C sources.
 
 ### Zero-or-more quantifier (N4)
 - `C*` matches zero or more segments, greedily (forward and backward, C and Python).

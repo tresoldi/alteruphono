@@ -350,16 +350,26 @@ as a shifted alignment. Both are reported, as side-by-side rivals.
   into each family with probability 0.5 per draw. At `--mix 0` the families
   and knock-outs are those of I0b, exactly.
 - **Results** ([bench/induction-I1.md](bench/induction-I1.md), dev and
-  eval). Insertion knock-outs fully recovered at 3: 0% → 65% on dev, 3% →
-  67% on eval. Prothesis 68%/94%, epenthesis 82%/92%, anaptyxis 75%/75%
-  (small n). Substitution and deletion recovery is unchanged. False
-  proposals over all kinds rise from 55/375 to 98/482 (dev) and 69/371 to
-  100/473 (eval); among the insertion knock-outs, 19/69 and 18/78. Cost
-  barely moves (0.17 s and about 200 candidates per induction).
-- **Not reached.** Fission is seldom recovered (17%/4%): `a > j a` read as
-  an insertion of j is an insertion only when the alignment puts the gap on
-  j, and an exact environment for it is rare. Metathesis, fusion and the
-  catalogue's rules stay at 0: they are multi-segment, I3's work.
+  eval). Insertion knock-outs fully recovered at 3: 0% → 74% on dev, 3% →
+  83% on eval. Prothesis 68%/94%, epenthesis 82%/92%, anaptyxis 75%/75%
+  (small n), fission 61%/65%. Substitution and deletion recovery is
+  unchanged. False proposals over all kinds rise from 55/375 to 98/482
+  (dev) and 69/371 to 99/473 (eval); among the insertion knock-outs, 19/69
+  and 17/78. Cost barely moves (0.16 s and about 200 candidates per
+  induction).
+- **Correction (2026-12-22, after the merge).** The first I1 report gave
+  65%/67% for insertions and 17%/4% for fission. Those runs used a stale
+  Python extension, built before the rule was relaxed from both slots
+  conditioned to one: the C library had been rebuilt, the extension not.
+  The figures above are from a re-run on the committed code (a worktree of
+  2c5e312 with its own extension). The difference is the case the
+  relaxation was made for: fission, `a > j a`, conditioned on one side. The
+  known-shape test that had passed on the stale build was also wrong, and
+  is corrected (`test_insertion_environment_underdetermined`). A test-time
+  check now fails when the extension is older than its C sources
+  (`tests/conftest.py`).
+- **Not reached.** Metathesis, fusion and the catalogue's rules stay at 0
+  or near it: they are multi-segment, I3's work.
 - **Known shapes** (`tests/test_induction_insertions.py`). Prothesis,
   anaptyxis and Arabana prestopping are recovered with held-out gains and no
   breaks. Intrusive r is not: its condition, the next word's vowel, lies two
