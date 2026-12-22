@@ -177,7 +177,12 @@ static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n,
         } else {
             name = api_resolve_alias(ctx, item);
         }
-        if (!api_strmap_get(&ctx->label_index, name, &id) || (uint32_t)id >= ctx->vocabulary_count) {
+        if (api_prosody_name(name)) {
+            st = api_prosody_label(ctx, name, &id); /* N3: stress and tone */
+            if (st != AP_OK) {
+                break;
+            }
+        } else if (!api_strmap_get(&ctx->label_index, name, &id) || (uint32_t)id >= ctx->vocabulary_count) {
             st = AP_ERR_PARSE; /* unknown feature */
             break;
         }

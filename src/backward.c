@@ -74,8 +74,6 @@ static ap_status carry(ap_context *ctx, const api_tok *ante, const api_tok *post
     ap_status st = api_tok_copy(ante, out);
     const ap_segment *s;
     ap_labels labels;
-    const char *g = NULL;
-    char *norm = NULL;
 
     if (st != AP_OK || post->modifier == NULL || ante->kind != API_TOK_SEGMENT) {
         return st;
@@ -84,24 +82,15 @@ static ap_status carry(ap_context *ctx, const api_tok *ante, const api_tok *post
     if (api_labels_empty(&s->labels)) {
         return AP_OK;
     }
-    api_apply_modifier(ctx, post->modifier, &s->labels, &labels);
-    st = api_reverse(ctx, &labels, &g);
-    if (st != AP_OK) {
-        return st;
-    }
-    {
+    st = api_modify_labels(ctx, post->modifier, &s->labels, &labels);
+    if (st == AP_OK) {
         int partial = s->partial;
-        char *base = api_strdup(g != NULL ? g : s->grapheme);
-        if (base == NULL) {
+        char *old = api_strdup(s->grapheme);
+        if (old == NULL) {
             return AP_ERR_OOM;
         }
-        st = api_normalize_output(base, &norm);
-        free(base);
-        if (st != AP_OK) {
-            return st;
-        }
-        st = api_intern_seg(ctx, norm, &labels, partial, &out->seg);
-        free(norm);
+        st = api_render_labels(ctx, old, &labels, partial, 1, &out->seg);
+        free(old);
     }
     return st;
 }
@@ -112,9 +101,6 @@ static ap_status uncarry(ap_context *ctx, ap_seg elem, const api_modifier *m, ap
     api_modifier *inv = NULL;
     const ap_segment *s;
     ap_labels labels;
-    const char *g = NULL;
-    char *norm = NULL;
-    char *base;
     ap_status st;
 
     *out = elem;
@@ -130,23 +116,16 @@ static ap_status uncarry(ap_context *ctx, ap_seg elem, const api_modifier *m, ap
         return st;
     }
     s = api_seg(ctx, elem); /* inverting may intern labels, not segments */
-    api_apply_modifier(ctx, inv, &s->labels, &labels);
+    st = api_modify_labels(ctx, inv, &s->labels, &labels);
     api_modifier_free(inv);
-    st = api_reverse(ctx, &labels, &g);
-    if (st != AP_OK) {
-        return st;
+    if (st == AP_OK) {
+        char *old = api_strdup(api_seg(ctx, elem)->grapheme);
+        if (old == NULL) {
+            return AP_ERR_OOM;
+        }
+        st = api_render_labels(ctx, old, &labels, 0, 1, out);
+        free(old);
     }
-    base = api_strdup(g != NULL ? g : api_seg(ctx, elem)->grapheme);
-    if (base == NULL) {
-        return AP_ERR_OOM;
-    }
-    st = api_normalize_output(base, &norm);
-    free(base);
-    if (st != AP_OK) {
-        return st;
-    }
-    st = api_intern_seg(ctx, norm, &labels, 0, out);
-    free(norm);
     return st;
 }
 

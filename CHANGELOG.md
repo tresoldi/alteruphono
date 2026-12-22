@@ -4,6 +4,23 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Stress, tone and morphology (docs/ROADMAP.md, N3; guide §2.5)
+- Stress and tone are features of the vowel, read from its marks (`src/prosody.c`):
+  `ˈa`/`ˌa` give `stress`/`secondary_stress`; IPA tone diacritics, Chao letters and
+  superscript digits give the contour `tone_NN`/`tone_NNN`, with `tone`, `H`, `M`, `L`,
+  `rising`, `falling` and 1.x's tone names derived from it. Classes take them
+  (`V[-stress]`, `V[H]`, `V[tone_51]`, `V[-tone]`); back-references set and remove them
+  and keep them across other changes; a tone is written in the form's own style.
+- Tag-conditioned laws: `Law(only=..., unless=...)`, `Cascade.derive/antecedents(...,
+  tags=...)`, `check(..., tags=...)`; in C `ap_cascade_set_law_tags`,
+  `ap_cascade_law_tags`, `ap_cascade_derive_tagged`, `ap_cascade_antecedents_tagged`,
+  `ap_cascade_check_tagged`.
+- `+` is a morpheme boundary in a cascade: a law sees it only if its rule writes it, and
+  the boundary is put back after the law by alignment.
+- The grapheme fallback also sets aside superscript tone digits (`a³¹`).
+- Parity: blindrec's rule stream is unchanged; the random stream's new differences all
+  involve the prosodic labels (docs/v2/PARITY.md, "N3").
+
 ### Interchange records (docs/ROADMAP.md, milestone C5; docs/INTERCHANGE.md)
 - `alteruphono.interchange`: `record_cascade`, `record_audit`, `record_chronology`,
   `record_induction` and `record_comparison` run the computation and return a versioned

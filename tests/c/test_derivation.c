@@ -214,6 +214,69 @@ int main(void)
         ap_cascade_free(q);
     }
 
+    /* N3: tag-conditioned laws, the morpheme boundary, stress and tone */
+    {
+        ap_cascade *q = NULL;
+        const char *sg[] = {"sg"}, *verb[] = {"verb"}, *both[] = {"sg", "verb"};
+        const char *const *only = NULL, *const *unless = NULL;
+        size_t no = 9, nu = 9;
+        CHECK(ap_cascade_new("tags", &q) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "a > e", "fronting", NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_cascade_set_law_tags(q, 0, sg, 1, verb, 1) == AP_OK);
+        CHECK(ap_cascade_law_tags(q, 0, &only, &no, &unless, &nu) == AP_OK);
+        CHECK(no == 1 && nu == 1 && strcmp(only[0], "sg") == 0 && strcmp(unless[0], "verb") == 0);
+        n = form(ctx, "p a", in, 64);
+        CHECK(ap_cascade_derive_tagged(ctx, q, in, n, sg, 1, &d) == AP_OK);
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "p e") == 0);
+        ap_derivation_free(d);
+        CHECK(ap_cascade_derive_tagged(ctx, q, in, n, both, 2, &d) == AP_OK);
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "p a") == 0);
+        ap_derivation_free(d);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK); /* untagged: no "sg" */
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "p a") == 0);
+        ap_derivation_free(d);
+        m = form(ctx, "p e", at, 64);
+        CHECK(ap_cascade_antecedents_tagged(ctx, q, at, m, sg, 1, 100, &cands, &complete) == AP_OK);
+        CHECK(ap_candidates_count(cands) == 2 && complete == 1);
+        ap_candidates_free(cands);
+        CHECK(ap_cascade_antecedents_tagged(ctx, q, at, m, verb, 1, 100, &cands, &complete) == AP_OK);
+        CHECK(ap_candidates_count(cands) == 1);
+        ap_candidates_free(cands);
+        CHECK(ap_cascade_check_tagged(ctx, q, in, n, at, m, sg, 1, 1.0, &ch) == AP_OK);
+        CHECK(ap_check_residue_count(ch) == 0);
+        ap_check_free(ch);
+        CHECK(ap_cascade_set_law_tags(q, 0, NULL, 0, NULL, 0) == AP_OK); /* cleared */
+        CHECK(ap_cascade_law_tags(q, 0, NULL, &no, NULL, &nu) == AP_OK && no == 0 && nu == 0);
+        CHECK(ap_cascade_set_law_tags(q, 1, sg, 1, NULL, 0) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_cascade_set_law_tags(q, 0, NULL, 1, NULL, 0) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_cascade_derive_tagged(ctx, q, in, n, NULL, 1, &d) == AP_ERR_INVALID_ARGUMENT);
+        ap_cascade_free(q);
+
+        CHECK(ap_cascade_new("juncture", &q) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "t > d / V _ V", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "a > e / + _", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "V[-stress] > @1[+stress] / # C _", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_cascade_add(q, ctx, "V[+stress] ʔ > @1[tone_35] :null:", NULL, NULL, NULL, NULL, NULL) == AP_OK);
+        n = form(ctx, "k a t + a ʔ", in, 64);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK);
+        ap_derivation_stage(d, 1, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "k a d + a ʔ") == 0);
+        ap_derivation_stage(d, 2, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "k a d + e ʔ") == 0);
+        ap_derivation_stage(d, 3, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "k ˈa d + e ʔ") == 0);
+        ap_derivation_free(d);
+        n = form(ctx, "p ˈa ʔ", in, 64);
+        CHECK(ap_cascade_derive(ctx, q, in, n, &d) == AP_OK);
+        ap_derivation_stage(d, 4, &f, &fl);
+        CHECK(strcmp(text(ctx, f, fl, buf, sizeof buf), "p ˈa˧˥") == 0);
+        ap_derivation_free(d);
+        ap_cascade_free(q);
+    }
+
     ap_cascade_free(c);
     ap_cascade_free(c2);
     ap_cascade_free(empty);
