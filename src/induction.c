@@ -323,6 +323,9 @@ void ap_induce_options_init(ap_induce_options *o)
     o->seed = 0;
     o->kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
     o->environments = AP_INDUCE_ENV_CLASSES;
+    o->place = 0;
+    o->reorder_top = 0;
+    o->max_reorder = 8;
 }
 
 /* the kind of a correspondence */
@@ -350,8 +353,26 @@ typedef struct member_gain {
     size_t train_gained, held_gained;
 } member_gain;
 
+/* I4: a candidate's placement and re-ordering */
+typedef struct cscore {
+    size_t gained, broken, removed, created;
+} cscore;
+
+typedef struct place_info {
+    ap_induce_placement pub;
+    size_t *tied;            /* the tying positions, ascending */
+    int reordered;           /* re-ordering was asked for this candidate */
+    ap_induce_reordering ro;
+    size_t *order;           /* the best order, n + 1 labels (n = the candidate) */
+    size_t norder;
+} place_info;
+
 typedef struct cand {
     ap_induce_candidate pub;
+    place_info *pl;
+    int has_placed;      /* ranked by pnet, pcreated (I4) */
+    long long pnet;
+    size_t pcreated;
     strvec support; /* shared with the pattern; not owned */
     score train, held;
     unsigned kind;
@@ -409,6 +430,11 @@ void ap_induction_free(ap_induction *ind)
         score_free(&ind->cands[i].train);
         score_free(&ind->cands[i].held);
         free(ind->cands[i].mem);
+        if (ind->cands[i].pl != NULL) {
+            free(ind->cands[i].pl->tied);
+            free(ind->cands[i].pl->order);
+            free(ind->cands[i].pl);
+        }
     }
     free(ind->cands);
     for (i = 0; i < ind->npatterns; i++) {
@@ -433,7 +459,19 @@ typedef struct row {
     ap_seg *out_ids, *att_ids; /* the graphemes parsed back, once */
     size_t out_len, att_len;
     size_t before;
+    ap_seg **stage;   /* I4: the form before each law of the cascade, and after the last */
+    size_t *stage_len;
+    size_t nstage;
+    struct pmemo *memo; /* I4: per stage, the residue after the suffix for forms seen there */
 } row;
+
+/* I4: a few forms entering a stage, and the residue the rest of the cascade leaves */
+#define PMEMO 4
+typedef struct pmemo {
+    ap_seg *form[PMEMO];
+    size_t len[PMEMO], after[PMEMO];
+    size_t n, next;
+} pmemo;
 
 static void rows_free(row *rows, size_t n)
 {
@@ -443,6 +481,23 @@ static void rows_free(row *rows, size_t n)
         sv_free(&rows[i].att);
         free(rows[i].out_ids);
         free(rows[i].att_ids);
+        if (rows[i].stage != NULL) {
+            size_t k;
+            for (k = 0; k < rows[i].nstage; k++) {
+                free(rows[i].stage[k]);
+            }
+        }
+        free(rows[i].stage);
+        free(rows[i].stage_len);
+        if (rows[i].memo != NULL) {
+            size_t k, j;
+            for (k = 0; k < rows[i].nstage; k++) {
+                for (j = 0; j < rows[i].memo[k].n; j++) {
+                    free(rows[i].memo[k].form[j]);
+                }
+            }
+            free(rows[i].memo);
+        }
     }
     free(rows);
 }
@@ -1113,6 +1168,8 @@ typedef struct scored {
     const char *left, *right;
     size_t generality;
     score sc;
+    long long pnet;      /* I4: the best placed score's net residue and created */
+    size_t pcreated;
 } scored;
 
 static int cmp_scored_keys(long long na, size_t ca, size_t ga, const char *ra, long long nb, size_t cb,
@@ -1137,9 +1194,21 @@ static int cmp_scored(const void *a, const void *b)
                            y->generality, y->rule);
 }
 
+/* I4: by the best placed score */
+static int cmp_scored_placed(const void *a, const void *b)
+{
+    const scored *x = (const scored *)a, *y = (const scored *)b;
+    return cmp_scored_keys(x->pnet, x->pcreated, x->generality, x->rule, y->pnet, y->pcreated, y->generality,
+                           y->rule);
+}
+
 static int cmp_cand(const void *a, const void *b)
 {
     const cand *x = (const cand *)a, *y = (const cand *)b;
+    if (x->has_placed) {
+        return cmp_scored_keys(x->pnet, x->pcreated, x->pub.generality, x->pub.rule, y->pnet, y->pcreated,
+                               y->pub.generality, y->pub.rule);
+    }
     return cmp_scored_keys(net(&x->train), x->train.created, x->pub.generality, x->pub.rule, net(&y->train),
                            y->train.created, y->pub.generality, y->pub.rule);
 }
@@ -1315,7 +1384,7 @@ static ap_status add_runs(pool *p, const raw_occ *e, const size_t *pos, size_t n
 
 static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex_table *t, const strvec *ids,
                            pool *p, row **out, raw_occ **occ, size_t *nocc, size_t *capocc, size_t *regular,
-                           int runs)
+                           int runs, int stages)
 {
     size_t i, r;
     ap_status st = AP_OK;
@@ -1368,6 +1437,29 @@ static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex
             rows[i].before = ap_check_residue_count(ch);
             if (rows[i].before == 0) {
                 (*regular)++;
+            }
+        }
+        if (st == AP_OK && stages) { /* I4: the prefix stages, kept once */
+            const ap_derivation *d = ap_check_derivation(ch);
+            size_t ns = ap_derivation_stage_count(d), sk;
+            rows[i].stage = (ap_seg **)calloc(ns ? ns : 1, sizeof(ap_seg *));
+            rows[i].stage_len = (size_t *)calloc(ns ? ns : 1, sizeof(size_t));
+            rows[i].memo = (pmemo *)calloc(ns ? ns : 1, sizeof(pmemo));
+            if (rows[i].stage == NULL || rows[i].stage_len == NULL || rows[i].memo == NULL) {
+                st = AP_ERR_OOM;
+            }
+            rows[i].nstage = rows[i].stage != NULL ? ns : 0;
+            for (sk = 0; st == AP_OK && sk < ns; sk++) {
+                const ap_seg *sf;
+                size_t sl;
+                st = ap_derivation_stage(d, sk, &sf, &sl);
+                if (st == AP_OK) {
+                    rows[i].stage[sk] = seg_copy(sf, sl);
+                    rows[i].stage_len[sk] = sl;
+                    if (rows[i].stage[sk] == NULL) {
+                        st = AP_ERR_OOM;
+                    }
+                }
             }
         }
         size_t first = occ != NULL ? *nocc : 0, *pos = NULL;
@@ -1426,6 +1518,675 @@ static ap_status candidate_cascade(ap_context *ctx, const char *rule, const char
     if (st != AP_OK) {
         ap_cascade_free(*out);
         *out = NULL;
+    }
+    return st;
+}
+
+/* ---- placement and re-ordering (I4) ---------------------------------------- */
+
+/* one step of a law sequence: law `law` of `c` */
+typedef struct step {
+    const ap_cascade *c;
+    size_t law;
+} step;
+
+static ap_status run_steps(ap_context *ctx, const step *s, size_t n, const ap_seg *f, size_t len, ap_seg **out,
+                           size_t *olen)
+{
+    const ap_cascade *cs[64] = { 0 };
+    size_t li[64] = { 0 }, k;
+    const ap_cascade **pc = cs;
+    size_t *pl = li;
+    ap_status st;
+    if (n > 64) {
+        pc = (const ap_cascade **)malloc(n * sizeof(*pc));
+        pl = (size_t *)malloc(n * sizeof(*pl));
+        if (pc == NULL || pl == NULL) {
+            free((void *)pc);
+            free(pl);
+            return AP_ERR_OOM;
+        }
+    }
+    for (k = 0; k < n; k++) {
+        pc[k] = s[k].c;
+        pl[k] = s[k].law;
+    }
+    st = api_run_laws(ctx, pc, pl, n, f, len, out, olen);
+    if (pc != cs) {
+        free((void *)pc);
+        free(pl);
+    }
+    return st;
+}
+
+static int same_form(const ap_seg *a, size_t na, const ap_seg *b, size_t nb)
+{
+    return na == nb && (na == 0 || memcmp(a, b, na * sizeof(ap_seg)) == 0);
+}
+
+/* the residue of a final form against the row's attested form; the same
+ * output as the cascade's keeps the row's residue, the attested form has none */
+static ap_status residue_of(ap_context *ctx, const ap_cascade *empty, const ap_seg *f, size_t len, const row *r,
+                            size_t *count)
+{
+    ap_check *ch = NULL;
+    ap_status st;
+    if (r->nstage && same_form(f, len, r->stage[r->nstage - 1], r->stage_len[r->nstage - 1])) {
+        *count = r->before;
+        return AP_OK;
+    }
+    if (same_form(f, len, r->att_ids, r->att_len)) {
+        *count = 0;
+        return AP_OK;
+    }
+    st = ap_cascade_check(ctx, empty, f, len, r->att_ids, r->att_len, GAP, &ch);
+    if (st == AP_OK) {
+        *count = ap_check_residue_count(ch);
+    }
+    ap_check_free(ch);
+    return st;
+}
+
+static void cscore_add(cscore *s, size_t before, size_t after)
+{
+    s->gained += before && !after;
+    s->broken += !before && after;
+    if (after < before) {
+        s->removed += before - after;
+    } else {
+        s->created += after - before;
+    }
+}
+
+/* -1 when a is better: net residue, then fewer created */
+static int cscore_cmp(const cscore *a, const cscore *b)
+{
+    long long na = (long long)a->removed - (long long)a->created, nb = (long long)b->removed - (long long)b->created;
+    if (na != nb) {
+        return na > nb ? -1 : 1;
+    }
+    if (a->created != b->created) {
+        return a->created < b->created ? -1 : 1;
+    }
+    return 0;
+}
+
+static int cscore_equal(const cscore *a, const cscore *b)
+{
+    return a->gained == b->gained && a->broken == b->broken && a->removed == b->removed && a->created == b->created;
+}
+
+static void cscore_pub(const cscore *s, size_t sets, ap_induce_score *out)
+{
+    out->sets = sets;
+    out->gained = s->gained;
+    out->broken = s->broken;
+    out->residue_removed = s->removed;
+    out->residue_created = s->created;
+}
+
+/* a row that cannot be scored (a form not parsed back) keeps its residue */
+static int row_usable(const row *r, size_t nlaws)
+{
+    return r->stage != NULL && r->nstage == nlaws + 1 && r->att_ids != NULL;
+}
+
+/* the candidate (law 0 of cc) inserted before law k of the cascade */
+static ap_status place_score(ap_context *ctx, const ap_cascade *given, const ap_cascade *cc, const ap_cascade *empty,
+                             const row *rows, size_t nr, size_t k, step *buf, cscore *sc)
+{
+    size_t n = ap_cascade_count(given), i, j;
+    ap_status st = AP_OK;
+    memset(sc, 0, sizeof(*sc));
+    for (j = k; j < n; j++) {
+        buf[j - k].c = given;
+        buf[j - k].law = j;
+    }
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        const row *r = &rows[i];
+        ap_seg *y = NULL, *f = NULL;
+        size_t ylen = 0, flen = 0, after = r->before;
+        step one;
+        if (!row_usable(r, n)) {
+            continue;
+        }
+        one.c = cc;
+        one.law = 0;
+        st = run_steps(ctx, &one, 1, r->stage[k], r->stage_len[k], &y, &ylen);
+        if (st == AP_OK && !same_form(y, ylen, r->stage[k], r->stage_len[k])) {
+            pmemo *pm = &r->memo[k];
+            size_t e;
+            int hit = 0;
+            for (e = 0; e < pm->n; e++) {
+                if (same_form(y, ylen, pm->form[e], pm->len[e])) {
+                    after = pm->after[e];
+                    hit = 1;
+                    break;
+                }
+            }
+            if (!hit) {
+                st = run_steps(ctx, buf, n - k, y, ylen, &f, &flen);
+                if (st == AP_OK) {
+                    st = residue_of(ctx, empty, f, flen, r, &after);
+                }
+                if (st == AP_OK) { /* remember it, replacing the oldest */
+                    size_t slot = pm->n < PMEMO ? pm->n++ : pm->next;
+                    if (slot == pm->next && pm->n == PMEMO) {
+                        pm->next = (pm->next + 1) % PMEMO;
+                    }
+                    free(pm->form[slot]);
+                    pm->form[slot] = y;
+                    pm->len[slot] = ylen;
+                    pm->after[slot] = after;
+                    y = NULL;
+                }
+            }
+        }
+        free(y);
+        free(f);
+        if (st != AP_OK && st != AP_ERR_OOM) {
+            st = AP_OK; /* not derivable: the set keeps its residue */
+            after = r->before;
+        }
+        cscore_add(sc, r->before, after);
+    }
+    return st;
+}
+
+/* the candidate (law 0 of cc) at every position 0..n at once, scs[n + 1]:
+ * where a law left a set's form as it was, the candidate's output there is
+ * the one before it, and if that law leaves the output as it is too, so is
+ * the residue */
+static ap_status place_all(ap_context *ctx, const ap_cascade *given, const ap_cascade *cc, const ap_cascade *empty,
+                           const row *rows, size_t nr, cscore *scs)
+{
+    size_t n = ap_cascade_count(given), i, k;
+    step *buf = (step *)malloc((n + 1) * sizeof(step));
+    ap_status st = buf == NULL ? AP_ERR_OOM : AP_OK;
+    memset(scs, 0, (n + 1) * sizeof(cscore));
+    for (k = 0; k < n && buf != NULL; k++) {
+        buf[k].c = given;
+        buf[k].law = k;
+    }
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        const row *r = &rows[i];
+        ap_seg *prev = NULL;
+        size_t plen = 0, pafter = 0;
+        int pchanged = 0, have = 0;
+        if (!row_usable(r, n)) {
+            continue;
+        }
+        for (k = 0; st == AP_OK && k <= n; k++) {
+            ap_seg *y = NULL, *f = NULL;
+            size_t ylen = 0, flen = 0, after = r->before;
+            int changed;
+            step one = { cc, 0 };
+            if (have && same_form(r->stage[k], r->stage_len[k], r->stage[k - 1], r->stage_len[k - 1])) {
+                /* the same input: the same output */
+                if (!pchanged) {
+                    cscore_add(&scs[k], r->before, r->before);
+                    continue;
+                }
+                {
+                    ap_seg *z = NULL;
+                    size_t zlen = 0;
+                    step lk = { given, k - 1 };
+                    st = run_steps(ctx, &lk, 1, prev, plen, &z, &zlen);
+                    if (st == AP_OK && same_form(z, zlen, prev, plen)) {
+                        free(z);
+                        cscore_add(&scs[k], r->before, pafter);
+                        continue;
+                    }
+                    free(z);
+                    if (st != AP_OK && st != AP_ERR_OOM) {
+                        st = AP_OK; /* compute it below */
+                    }
+                }
+                y = seg_copy(prev, plen);
+                ylen = plen;
+                if (y == NULL) {
+                    st = AP_ERR_OOM;
+                    break;
+                }
+            } else {
+                st = run_steps(ctx, &one, 1, r->stage[k], r->stage_len[k], &y, &ylen);
+                if (st != AP_OK) {
+                    free(y);
+                    if (st == AP_ERR_OOM) {
+                        break;
+                    }
+                    st = AP_OK; /* not derivable here: the set keeps its residue */
+                    free(prev);
+                    prev = NULL;
+                    have = 0;
+                    cscore_add(&scs[k], r->before, r->before);
+                    continue;
+                }
+            }
+            changed = !same_form(y, ylen, r->stage[k], r->stage_len[k]);
+            if (changed) {
+                st = run_steps(ctx, buf + k, n - k, y, ylen, &f, &flen);
+                if (st == AP_OK) {
+                    st = residue_of(ctx, empty, f, flen, r, &after);
+                }
+                free(f);
+                if (st != AP_OK && st != AP_ERR_OOM) {
+                    st = AP_OK;
+                    after = r->before;
+                }
+            }
+            cscore_add(&scs[k], r->before, after);
+            free(prev);
+            prev = y;
+            plen = ylen;
+            pafter = after;
+            pchanged = changed;
+            have = 1;
+        }
+        free(prev);
+    }
+    free(buf);
+    return st;
+}
+
+/* chronology's classification of a (earlier) and b (later) on form x */
+static ap_status classify(ap_context *ctx, step a, step b, const ap_seg *x, size_t xl, int kinds[4])
+{
+    ap_seg *ax = NULL, *bx = NULL, *bax = NULL, *abx = NULL;
+    size_t axl = 0, bxl = 0, baxl = 0, abxl = 0;
+    ap_status st = run_steps(ctx, &a, 1, x, xl, &ax, &axl);
+    int achg, bchg;
+    memset(kinds, 0, 4 * sizeof(int));
+    if (st == AP_OK) {
+        st = run_steps(ctx, &b, 1, x, xl, &bx, &bxl);
+    }
+    if (st == AP_OK) {
+        st = run_steps(ctx, &b, 1, ax, axl, &bax, &baxl);
+    }
+    if (st == AP_OK) {
+        st = run_steps(ctx, &a, 1, bx, bxl, &abx, &abxl);
+    }
+    if (st == AP_OK) {
+        achg = !same_form(ax, axl, x, xl);
+        bchg = !same_form(bx, bxl, x, xl);
+        kinds[0] = !bchg && !same_form(bax, baxl, ax, axl); /* feeding */
+        kinds[1] = bchg && same_form(bax, baxl, ax, axl);   /* bleeding */
+        kinds[2] = !achg && !same_form(abx, abxl, bx, bxl); /* counterfeeding */
+        kinds[3] = achg && same_form(abx, abxl, bx, bxl);   /* counterbleeding */
+    }
+    free(ax);
+    free(bx);
+    free(bax);
+    free(abx);
+    if (st != AP_OK && st != AP_ERR_OOM) {
+        st = AP_OK; /* a form not derivable has no interaction */
+    }
+    return st;
+}
+
+/* relations over the training rows, counted per kind; *any set when one holds */
+static ap_status relations(ap_context *ctx, step a, step b, const row *rows, size_t nr, size_t nlaws, size_t slot,
+                           size_t counts[4], int *any)
+{
+    size_t i, k;
+    ap_status st = AP_OK;
+    if (counts != NULL) {
+        memset(counts, 0, 4 * sizeof(size_t));
+    }
+    *any = 0;
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        int kinds[4];
+        if (!row_usable(&rows[i], nlaws)) {
+            continue;
+        }
+        st = classify(ctx, a, b, rows[i].stage[slot], rows[i].stage_len[slot], kinds);
+        for (k = 0; st == AP_OK && k < 4; k++) {
+            if (kinds[k]) {
+                *any = 1;
+                if (counts != NULL) {
+                    counts[k]++;
+                }
+            }
+        }
+        if (*any && counts == NULL) {
+            break; /* only whether */
+        }
+    }
+    return st;
+}
+
+/* an order's score: placed sequence seq (n + 1 steps), from slot q0 */
+static ap_status order_score(ap_context *ctx, const step *seq, size_t nseq, size_t q0, const ap_cascade *empty,
+                             const row *rows, size_t nr, size_t nlaws, ap_seg **ident, size_t *ident_len,
+                             const size_t *ident_after, cscore *sc)
+{
+    size_t i;
+    ap_status st = AP_OK;
+    memset(sc, 0, sizeof(*sc));
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        const row *r = &rows[i];
+        ap_seg *f = NULL;
+        size_t flen = 0, after = r->before;
+        if (!row_usable(r, nlaws)) {
+            continue;
+        }
+        st = run_steps(ctx, seq + q0, nseq - q0, r->stage[q0], r->stage_len[q0], &f, &flen);
+        if (st == AP_OK) {
+            if (ident != NULL && ident[i] != NULL && same_form(f, flen, ident[i], ident_len[i])) {
+                after = ident_after[i];
+            } else {
+                st = residue_of(ctx, empty, f, flen, r, &after);
+            }
+        }
+        free(f);
+        if (st != AP_OK && st != AP_ERR_OOM) {
+            st = AP_OK;
+            after = r->before;
+        }
+        cscore_add(sc, r->before, after);
+    }
+    return st;
+}
+
+static int next_perm(size_t *a, size_t n)
+{
+    size_t i, j, t;
+    if (n < 2) {
+        return 0;
+    }
+    i = n - 1;
+    while (i > 0 && a[i - 1] >= a[i]) {
+        i--;
+    }
+    if (i == 0) {
+        return 0;
+    }
+    j = n - 1;
+    while (a[j] <= a[i - 1]) {
+        j--;
+    }
+    t = a[i - 1];
+    a[i - 1] = a[j];
+    a[j] = t;
+    for (j = n - 1; i < j; i++, j--) {
+        t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+    }
+    return 1;
+}
+
+/* the best position of a rule (the latest of the best) and its score */
+static ap_status best_place(ap_context *ctx, const ap_cascade *given, const char *rule, const row *rows, size_t nr,
+                            size_t *pos, cscore *best)
+{
+    size_t n = ap_cascade_count(given), k;
+    ap_cascade *cc = NULL, *empty = NULL;
+    cscore *scs = (cscore *)malloc((n + 1) * sizeof(cscore));
+    ap_status st = scs == NULL ? AP_ERR_OOM : candidate_cascade(ctx, rule, "candidate", &cc);
+    if (st == AP_OK) {
+        st = ap_cascade_new("empty", &empty);
+    }
+    *pos = n;
+    memset(best, 0, sizeof(*best));
+    if (st == AP_OK) {
+        st = place_all(ctx, given, cc, empty, rows, nr, scs);
+    }
+    for (k = 0; st == AP_OK && k <= n; k++) {
+        if (k == 0 || cscore_cmp(&scs[k], best) <= 0) {
+            *best = scs[k];
+            *pos = k;
+        }
+    }
+    ap_cascade_free(cc);
+    ap_cascade_free(empty);
+    free(scs);
+    return st;
+}
+
+/* Place one candidate; re-order when asked. */
+static ap_status place_candidate(ap_context *ctx, const ap_cascade *given, const ap_cascade *empty, cand *c,
+                                 const row *train, size_t ntrain, const row *test, size_t ntest, int reorder,
+                                 size_t max_reorder)
+{
+    size_t n = ap_cascade_count(given), k, best = 0, nt = 0, q, m = 0;
+    ap_cascade *cc = NULL;
+    cscore *scs = NULL, bsc;
+    step *buf = NULL, *seq = NULL;
+    size_t *slots = NULL, *perm = NULL, *label = NULL;
+    ap_seg **ident = NULL;
+    size_t *ident_len = NULL, *ident_after = NULL;
+    place_info *pl;
+    ap_status st;
+    int any;
+
+    pl = (place_info *)calloc(1, sizeof(place_info));
+    if (pl == NULL) {
+        return AP_ERR_OOM;
+    }
+    c->pl = pl;
+    st = candidate_cascade(ctx, c->pub.rule, "candidate", &cc);
+    if (st != AP_OK) {
+        return st == AP_ERR_OOM ? st : AP_OK; /* not placeable: left unplaced */
+    }
+    scs = (cscore *)calloc(n + 1, sizeof(cscore));
+    buf = (step *)malloc((n + 1) * sizeof(step));
+    pl->tied = (size_t *)malloc((n + 1) * sizeof(size_t));
+    if (scs == NULL || buf == NULL || pl->tied == NULL) {
+        st = AP_ERR_OOM;
+        goto out;
+    }
+    st = place_all(ctx, given, cc, empty, train, ntrain, scs);
+    for (k = 0; st == AP_OK && k <= n; k++) {
+        if (k == 0 || cscore_cmp(&scs[k], &scs[best]) <= 0) {
+            best = k; /* the latest of the best */
+        }
+    }
+    if (st != AP_OK) {
+        goto out;
+    }
+    for (k = 0; k <= n; k++) {
+        if (cscore_equal(&scs[k], &scs[best])) {
+            pl->tied[nt++] = k;
+        }
+    }
+    pl->pub.position = best;
+    pl->pub.tied = nt;
+    cscore_pub(&scs[best], ntrain, &pl->pub.train);
+    if (ntest) {
+        st = place_score(ctx, given, cc, empty, test, ntest, best, buf, &bsc);
+        cscore_pub(&bsc, ntest, &pl->pub.held_out);
+        pl->pub.has_held_out = 1;
+    }
+    if (st == AP_OK && best > 0) {
+        step a = { given, best - 1 }, b = { cc, 0 };
+        st = relations(ctx, a, b, train, ntrain, n, best - 1, pl->pub.earlier, &any);
+    }
+    if (st == AP_OK && best < n) {
+        step a = { cc, 0 }, b = { given, best };
+        st = relations(ctx, a, b, train, ntrain, n, best, pl->pub.later, &any);
+    }
+    if (st != AP_OK || !reorder) {
+        goto out;
+    }
+
+    /* re-ordering: the placed sequence, and the laws interacting with the candidate */
+    pl->reordered = 1;
+    seq = (step *)malloc((n + 1) * sizeof(step));
+    slots = (size_t *)malloc((n + 1) * sizeof(size_t));
+    label = (size_t *)malloc((n + 1) * sizeof(size_t));
+    if (seq == NULL || slots == NULL || label == NULL) {
+        st = AP_ERR_OOM;
+        goto out;
+    }
+    for (q = 0; q <= n; q++) {
+        if (q < best) {
+            seq[q].c = given;
+            seq[q].law = q;
+            label[q] = q;
+        } else if (q == best) {
+            seq[q].c = cc;
+            seq[q].law = 0;
+            label[q] = n;
+        } else {
+            seq[q].c = given;
+            seq[q].law = q - 1;
+            label[q] = q - 1;
+        }
+    }
+    /* the laws interacting with the candidate, then those interacting with
+     * them, and so on (Tiago's choice: the transitive closure); each pair is
+     * classified on the form entering the earlier law's slot in the given
+     * cascade, as chronology does */
+    {
+        unsigned char *in = (unsigned char *)calloc(n + 1, 1);
+        size_t head = 0;
+        if (in == NULL) {
+            st = AP_ERR_OOM;
+            goto out;
+        }
+        slots[m++] = best;
+        in[best] = 1;
+        while (st == AP_OK && head < m && m <= max_reorder) {
+            size_t p = slots[head++];
+            for (q = 0; st == AP_OK && q <= n; q++) {
+                size_t e, l2, sidx;
+                int inter = 0;
+                if (in[q]) {
+                    continue;
+                }
+                e = p < q ? p : q;
+                l2 = p < q ? q : p;
+                sidx = e <= best ? e : e - 1;
+                {
+                    step a = { seq[e].c, seq[e].law }, b = { seq[l2].c, seq[l2].law };
+                    st = relations(ctx, a, b, train, ntrain, n, sidx, NULL, &inter);
+                }
+                if (inter) {
+                    in[q] = 1;
+                    slots[m++] = q;
+                    if (p == best) {
+                        pl->ro.direct++;
+                    }
+                }
+            }
+        }
+        free(in);
+    }
+    if (st != AP_OK) {
+        goto out;
+    }
+    pl->ro.interacting = m - 1;
+    if (m > max_reorder) {
+        pl->ro.interacting = m - 1; /* at least this many: the closure stopped growing past the bound */
+        goto out; /* evaluated stays 0 */
+    }
+    {
+        size_t a2, b2;
+        for (a2 = 1; a2 < m; a2++) { /* the slots in cascade order */
+            size_t v = slots[a2];
+            for (b2 = a2; b2 > 0 && slots[b2 - 1] > v; b2--) {
+                slots[b2] = slots[b2 - 1];
+            }
+            slots[b2] = v;
+        }
+    }
+    pl->ro.evaluated = 1;
+    perm = (size_t *)malloc(m * sizeof(size_t));
+    ident = (ap_seg **)calloc(ntrain ? ntrain : 1, sizeof(ap_seg *));
+    ident_len = (size_t *)calloc(ntrain ? ntrain : 1, sizeof(size_t));
+    ident_after = (size_t *)calloc(ntrain ? ntrain : 1, sizeof(size_t));
+    pl->order = (size_t *)malloc((n + 1) * sizeof(size_t));
+    if (perm == NULL || ident == NULL || ident_len == NULL || ident_after == NULL || pl->order == NULL) {
+        st = AP_ERR_OOM;
+        goto out;
+    }
+    pl->norder = n + 1;
+    memcpy(pl->order, label, (n + 1) * sizeof(size_t));
+    /* the placement's own finals, so orders that leave a form as it was cost no alignment */
+    for (k = 0; st == AP_OK && k < ntrain; k++) {
+        if (!row_usable(&train[k], n)) {
+            continue;
+        }
+        st = run_steps(ctx, seq + slots[0], n + 1 - slots[0], train[k].stage[slots[0]], train[k].stage_len[slots[0]],
+                       &ident[k], &ident_len[k]);
+        if (st == AP_OK) {
+            st = residue_of(ctx, empty, ident[k], ident_len[k], &train[k], &ident_after[k]);
+        }
+        if (st != AP_OK && st != AP_ERR_OOM) {
+            free(ident[k]);
+            ident[k] = NULL;
+            st = AP_OK;
+        }
+    }
+    {
+        step *base = (step *)malloc((n + 1) * sizeof(step));
+        cscore bestsc, cur;
+        size_t a;
+        if (base == NULL) {
+            st = AP_ERR_OOM;
+            goto out;
+        }
+        memcpy(base, seq, (n + 1) * sizeof(step));
+        for (a = 0; a < m; a++) {
+            perm[a] = a;
+        }
+        memset(&bestsc, 0, sizeof(bestsc));
+        do {
+            for (a = 0; a < m; a++) {
+                seq[slots[a]] = base[slots[perm[a]]];
+            }
+            st = order_score(ctx, seq, n + 1, slots[0], empty, train, ntrain, n, ident, ident_len, ident_after, &cur);
+            if (st != AP_OK) {
+                break;
+            }
+            pl->ro.orders++;
+            if (pl->ro.orders == 1 || cscore_cmp(&cur, &bestsc) < 0) {
+                bestsc = cur;
+                pl->ro.tied = 1;
+                for (q = 0; q <= n; q++) {
+                    pl->order[q] = label[q];
+                }
+                for (a = 0; a < m; a++) {
+                    pl->order[slots[a]] = label[slots[perm[a]]];
+                }
+            } else if (cscore_equal(&cur, &bestsc)) {
+                pl->ro.tied++;
+            }
+        } while (next_perm(perm, m));
+        if (st == AP_OK) {
+            cscore_pub(&bestsc, ntrain, &pl->ro.train);
+            pl->ro.improves = cscore_cmp(&bestsc, &scs[best]) < 0;
+            if (ntest) { /* the best order's held-out score, once */
+                cscore hs;
+                for (q = 0; q <= n; q++) {
+                    seq[q] = pl->order[q] == n ? base[best] : (step){ given, pl->order[q] };
+                }
+                st = order_score(ctx, seq, n + 1, slots[0], empty, test, ntest, n, NULL, NULL, NULL, &hs);
+                cscore_pub(&hs, ntest, &pl->ro.held_out);
+                pl->ro.has_held_out = 1;
+            }
+        }
+        free(base);
+    }
+out:
+    if (ident != NULL) {
+        for (k = 0; k < ntrain; k++) {
+            free(ident[k]);
+        }
+    }
+    free(ident);
+    free(ident_len);
+    free(ident_after);
+    free(perm);
+    free(slots);
+    free(label);
+    free(seq);
+    free(buf);
+    free(scs);
+    ap_cascade_free(cc);
+    if (st == AP_OK) {
+        pl->pub.train.sets = pl->pub.train.sets ? pl->pub.train.sets : ntrain;
     }
     return st;
 }
@@ -2072,7 +2833,9 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     if (n == 0 || o.min_support < 1 || o.top < 1 || o.kinds == 0
         || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION | AP_INDUCE_MERGED
                         | AP_INDUCE_MULTI)) != 0
-        || o.environments == 0 || (o.environments & ~(AP_INDUCE_ENV_CLASSES | AP_INDUCE_ENV_BUNDLES)) != 0) {
+        || o.environments == 0 || (o.environments & ~(AP_INDUCE_ENV_CLASSES | AP_INDUCE_ENV_BUNDLES)) != 0
+        || (o.place != 0 && o.place != 1) || (o.reorder_top > 0 && !o.place) || o.max_reorder < 1
+        || o.max_reorder > 10) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     if (held_out == NULL && !(o.held_out_fraction >= 0.0 && o.held_out_fraction < 1.0)) {
@@ -2148,12 +2911,12 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     ntrain_rows = ind->train.n;
     ntest_rows = ind->held.n;
     st = make_rows(ctx, cascade, t, &ind->train, &ind->strings, &train_rows, &occ, &nocc, &capocc,
-                   &ind->train_regular, (o.kinds & AP_INDUCE_MULTI) != 0);
+                   &ind->train_regular, (o.kinds & AP_INDUCE_MULTI) != 0, o.place);
     ind->multi = (o.kinds & AP_INDUCE_MULTI) != 0;
     if (st == AP_OK) {
         int merged = (o.kinds & AP_INDUCE_MERGED) != 0;
         st = make_rows(ctx, cascade, t, &ind->held, &ind->strings, &test_rows, merged ? &hocc : NULL,
-                       merged ? &nhocc : NULL, merged ? &caphocc : &dummy, &ind->held_regular, 0);
+                       merged ? &nhocc : NULL, merged ? &caphocc : &dummy, &ind->held_regular, 0, o.place);
     }
     if (st != AP_OK) {
         goto done;
@@ -2339,13 +3102,24 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
                 sc[nsc].right = rights[b].text;
                 sc[nsc].generality = lefts[a].generality * rights[b].generality;
                 sc[nsc].sc = s;
+                sc[nsc].pnet = net(&s);
+                sc[nsc].pcreated = s.created;
                 nsc++;
+                if (o.place) {
+                    size_t pos;
+                    cscore ps;
+                    st = best_place(ctx, cascade, rule, train_rows, ntrain_rows, &pos, &ps);
+                    if (st == AP_OK) {
+                        sc[nsc - 1].pnet = (long long)ps.removed - (long long)ps.created;
+                        sc[nsc - 1].pcreated = ps.created;
+                    }
+                }
             }
         }
         if (st == AP_OK && nsc) {
-            qsort(sc, nsc, sizeof(scored), cmp_scored);
+            qsort(sc, nsc, sizeof(scored), o.place ? cmp_scored_placed : cmp_scored);
             for (a = 0; a < nsc; a++) {
-                if (net(&sc[a].sc) == net(&sc[0].sc) && sc[a].sc.created == sc[0].sc.created) {
+                if (sc[a].pnet == sc[0].pnet && sc[a].pcreated == sc[0].pcreated) {
                     tied++;
                 }
             }
@@ -2378,6 +3152,9 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             c->pub.pattern = k;
             c->kind = kind;
             c->support = pt->support;
+            c->has_placed = o.place;
+            c->pnet = sc[a].pnet;
+            c->pcreated = sc[a].pcreated;
             c->train = sc[a].sc;
             memset(&sc[a].sc, 0, sizeof(score)); /* moved */
             if (ntest_rows) {
@@ -2440,6 +3217,18 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         c->pub.held_out.broken = c->held.broken.n;
         c->pub.held_out.residue_removed = c->held.removed;
         c->pub.held_out.residue_created = c->held.created;
+    }
+    if (o.place) { /* I4 */
+        ap_cascade *empty = NULL;
+        st = ap_cascade_new("empty", &empty);
+        for (i = 0; st == AP_OK && i < ind->ncands; i++) {
+            st = place_candidate(ctx, cascade, empty, &ind->cands[i], train_rows, ntrain_rows, test_rows, ntest_rows,
+                                 i < o.reorder_top, o.max_reorder);
+        }
+        ap_cascade_free(empty);
+        if (st != AP_OK) {
+            goto done;
+        }
     }
 
 done:
@@ -2597,5 +3386,47 @@ ap_status ap_induction_candidate_member(const ap_induction *ind, size_t index, s
     *attested = m->attested;
     *train_gained = m->train_gained;
     *held_out_gained = m->held_gained;
+    return AP_OK;
+}
+
+/* ---- I4 accessors ---------------------------------------------------------- */
+
+ap_status ap_induction_candidate_placement(const ap_induction *ind, size_t index, ap_induce_placement *out)
+{
+    if (ind == NULL || out == NULL || index >= ind->ncands || ind->cands[index].pl == NULL
+        || ind->cands[index].pl->tied == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *out = ind->cands[index].pl->pub;
+    return AP_OK;
+}
+
+ap_status ap_induction_candidate_tied_position(const ap_induction *ind, size_t index, size_t tie, size_t *position)
+{
+    if (ind == NULL || position == NULL || index >= ind->ncands || ind->cands[index].pl == NULL
+        || ind->cands[index].pl->tied == NULL || tie >= ind->cands[index].pl->pub.tied) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *position = ind->cands[index].pl->tied[tie];
+    return AP_OK;
+}
+
+ap_status ap_induction_candidate_reordering(const ap_induction *ind, size_t index, ap_induce_reordering *out)
+{
+    if (ind == NULL || out == NULL || index >= ind->ncands || ind->cands[index].pl == NULL
+        || !ind->cands[index].pl->reordered) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *out = ind->cands[index].pl->ro;
+    return AP_OK;
+}
+
+ap_status ap_induction_candidate_reorder_law(const ap_induction *ind, size_t index, size_t slot, size_t *law)
+{
+    if (ind == NULL || law == NULL || index >= ind->ncands || ind->cands[index].pl == NULL
+        || ind->cands[index].pl->order == NULL || slot >= ind->cands[index].pl->norder) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *law = ind->cands[index].pl->order[slot];
     return AP_OK;
 }

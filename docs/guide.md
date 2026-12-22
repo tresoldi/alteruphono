@@ -1057,7 +1057,44 @@ equal to its other neighbour), it is read back as the swap. With
 grouped over each position's bundle: the pairs of a final
 consonant-vowel swap give `C V > @2 @1 / _ #`.
 
-Chronology placement is planned in docs/v2/INDUCTION-PLAN.md.
+By default a candidate is scored after the cascade's last law. With
+`place=True` every candidate is also tried before each law, and the
+ranking uses its best position. This matters for a law that a later law
+counterfeeds or counterbleeds: palatalisation before a raising `e > i`
+leaves the raised vowels' `k` alone, so `k > tʃ / _ i` breaks those sets
+when added at the end and none when placed first.
+
+```python
+given = Cascade("given", [Law("e > i", id="raise"), Law("p > f", id="spir")])
+ind = induce_laws(given, protos, reflexes, seed=1, place=True, reorder=3)
+c = ind.candidates[0]
+p = c.placement
+print(c.law.rule, p.position, p.tied, p.train, p.later)
+# k > tʃ / _ i 0 (0,) 8 gained, 0 broken of 18; ... {'counterfeeding': 6, ...}
+```
+
+`Placement.position` is the best position (k: before law k; the number
+of laws: after the last), the latest when several tie, and `tied` lists
+every tying position. A law that interacts with nothing on these forms
+ties everywhere; the data cannot date it. `earlier` and `later` count the
+training sets on which the candidate feeds, bleeds, counterfeeds or
+counterbleeds the law before and the law after it, classified as
+`alteruphono.chronology` does.
+
+With `reorder=k` the first k candidates are also re-ordered. The laws in
+the candidate's interaction closure (those interacting with it, those
+interacting with them, and so on) are permuted with it, exhaustively,
+in the slots they hold; the other laws keep their places. Up to
+`max_reorder` laws (8) are permuted, and beyond that nothing is.
+`Placement.reordering` gives the best order (the candidate as `*`), how
+many orders tie, its scores, and whether it does better than the
+placement. A re-ordering is a proposal about the given chronology and is
+never applied. A misorder among laws unconnected to the candidate is
+outside its reach: that is `infer_chronology`'s question.
+
+A law's environment is still read from the forms after the last law, so a
+law whose environment a later law changed (`k > tʃ / _ e`, then `e > i`)
+is proposed only with the environment as it ends up (`_ i`).
 
 ---
 

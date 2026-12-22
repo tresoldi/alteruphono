@@ -1000,6 +1000,55 @@ static ap_status derive_form(
     return AP_OK;
 }
 
+/* I4 (induction placement): run a sequence of laws, law k being law
+ * laws[k] of cascades[k], untagged, on a form; *out is the last stage's
+ * segments (malloc'd, without the edge boundaries). */
+ap_status api_run_laws(ap_context *ctx, const ap_cascade *const *cascades, const size_t *laws, size_t n,
+                       const ap_seg *form, size_t length, ap_seg **out, size_t *out_length)
+{
+    tagset none = { NULL, 0 };
+    form_t a = { NULL, 0, 0 }, b = { NULL, 0, 0 };
+    size_t inner = 0, k;
+    ap_status st;
+
+    *out = NULL;
+    *out_length = 0;
+    st = normalize(ctx, form, length, &a, &inner);
+    if (st == AP_OK && inner == 0) {
+        st = AP_ERR_INVALID_ARGUMENT;
+    }
+    for (k = 0; st == AP_OK && k < n; k++) {
+        const api_law *law;
+        form_t t;
+        if (laws[k] >= cascades[k]->count) {
+            st = AP_ERR_INVALID_ARGUMENT;
+            break;
+        }
+        law = &cascades[k]->laws[laws[k]];
+        if (!law_applies(law, &none)) {
+            continue;
+        }
+        b.count = 0;
+        st = apply_law(ctx, law, &a, &b);
+        t = a;
+        a = b;
+        b = t;
+    }
+    if (st == AP_OK) {
+        size_t m = inner_count(&a);
+        *out = (ap_seg *)malloc((m ? m : 1) * sizeof(ap_seg));
+        if (*out == NULL) {
+            st = AP_ERR_OOM;
+        } else {
+            memcpy(*out, inner_items(&a), m * sizeof(ap_seg));
+            *out_length = m;
+        }
+    }
+    api_segbuf_free(&a);
+    api_segbuf_free(&b);
+    return st;
+}
+
 ap_status ap_cascade_derive(ap_context *ctx, const ap_cascade *c, const ap_seg *form, size_t length, ap_derivation **out)
 {
     return ap_cascade_derive_tagged(ctx, c, form, length, NULL, 0, out);

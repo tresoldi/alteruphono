@@ -1242,12 +1242,89 @@ static PyObject *induce_score(const ap_induction *ind, size_t i, const ap_induce
  *     [(rule, derived, attested, left, right, generality, tied, support,
  *       train score, held-out score | None, [(left, right)])],
  *     [(derived, attested, support)]) */
+
+/* I4: (position, tied positions, train, held or None, earlier, later,
+ * reordering or None); a score is (sets, gained, broken, removed, created);
+ * the reordering is (evaluated, interacting, orders, tied, improves, train,
+ * held or None, order or None, direct). None when not placed. */
+static PyObject *score5(const ap_induce_score *s)
+{
+    return Py_BuildValue("(nnnnn)", (Py_ssize_t)s->sets, (Py_ssize_t)s->gained, (Py_ssize_t)s->broken,
+                         (Py_ssize_t)s->residue_removed, (Py_ssize_t)s->residue_created);
+}
+
+static PyObject *placement_tuple(const ap_induction *ind, size_t k)
+{
+    ap_induce_placement pl;
+    ap_induce_reordering ro;
+    PyObject *tied, *ro_obj, *held;
+    size_t j;
+    if (ap_induction_candidate_placement(ind, k, &pl) != AP_OK) {
+        Py_RETURN_NONE;
+    }
+    tied = PyTuple_New((Py_ssize_t)pl.tied);
+    for (j = 0; tied != NULL && j < pl.tied; j++) {
+        size_t pos = 0;
+        ap_induction_candidate_tied_position(ind, k, j, &pos);
+        PyTuple_SetItem(tied, (Py_ssize_t)j, PyLong_FromSize_t(pos));
+    }
+    if (ap_induction_candidate_reordering(ind, k, &ro) == AP_OK) {
+        PyObject *order;
+        size_t law = 0;
+        if (ro.evaluated) {
+            Py_ssize_t m = 0;
+            while (ap_induction_candidate_reorder_law(ind, k, (size_t)m, &law) == AP_OK) {
+                m++;
+            }
+            order = PyTuple_New(m);
+            for (j = 0; order != NULL && j < (size_t)m; j++) {
+                ap_induction_candidate_reorder_law(ind, k, j, &law);
+                PyTuple_SetItem(order, (Py_ssize_t)j, PyLong_FromSize_t(law));
+            }
+        } else {
+            Py_INCREF(Py_None);
+            order = Py_None;
+        }
+        if (ro.has_held_out) {
+            held = score5(&ro.held_out);
+        } else {
+            Py_INCREF(Py_None);
+            held = Py_None;
+        }
+        ro_obj = order == NULL ? NULL
+            : Py_BuildValue("(innniNNNn)", ro.evaluated, (Py_ssize_t)ro.interacting, (Py_ssize_t)ro.orders,
+                            (Py_ssize_t)ro.tied, ro.improves, score5(&ro.train), held, order,
+                            (Py_ssize_t)ro.direct);
+    } else {
+        Py_INCREF(Py_None);
+        ro_obj = Py_None;
+    }
+    if (pl.has_held_out) {
+        held = score5(&pl.held_out);
+    } else {
+        Py_INCREF(Py_None);
+        held = Py_None;
+    }
+    if (tied == NULL || ro_obj == NULL) {
+        Py_XDECREF(tied);
+        Py_XDECREF(ro_obj);
+        Py_XDECREF(held);
+        return NULL;
+    }
+    return Py_BuildValue("(nNNN(nnnn)(nnnn)N)", (Py_ssize_t)pl.position, tied, score5(&pl.train), held,
+                         (Py_ssize_t)pl.earlier[0], (Py_ssize_t)pl.earlier[1], (Py_ssize_t)pl.earlier[2],
+                         (Py_ssize_t)pl.earlier[3], (Py_ssize_t)pl.later[0], (Py_ssize_t)pl.later[1],
+                         (Py_ssize_t)pl.later[2], (Py_ssize_t)pl.later[3], ro_obj);
+}
+
 static PyObject *induce(PyObject *self, PyObject *args)
 {
     PyObject *cap, *ccap, *rows, *held, *classes, *res = NULL, *cands = NULL, *unind = NULL;
     Py_ssize_t universe, min_support, top, i, nrows, ncls;
     unsigned int kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
     unsigned int environments = AP_INDUCE_ENV_CLASSES;
+    int place = 0;
+    Py_ssize_t reorder_top = 0, max_reorder = 8;
     native_ctx *n;
     ap_cascade *c;
     ap_reflex_table *t = NULL;
@@ -1259,12 +1336,12 @@ static PyObject *induce(PyObject *self, PyObject *args)
     ap_status st = AP_OK;
 
     (void)self;
-    if (!PyArg_ParseTuple(args, "OOOOOnnn|II", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top,
-                          &kinds, &environments)
+    if (!PyArg_ParseTuple(args, "OOOOOnnn|IIpnn", &cap, &ccap, &rows, &held, &classes, &universe, &min_support,
+                          &top, &kinds, &environments, &place, &reorder_top, &max_reorder)
         || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
         return NULL;
     }
-    if (universe < 0 || min_support < 1 || top < 1) {
+    if (universe < 0 || min_support < 1 || top < 1 || reorder_top < 0 || max_reorder < 0) {
         PyErr_SetString(PyExc_ValueError, "universe, min_support and top out of range");
         return NULL;
     }
@@ -1347,6 +1424,9 @@ static PyObject *induce(PyObject *self, PyObject *args)
     o.top = (size_t)top;
     o.kinds = kinds;
     o.environments = environments;
+    o.place = place;
+    o.reorder_top = (size_t)reorder_top;
+    o.max_reorder = (size_t)max_reorder;
     st = ap_induce(n->ctx, c, t, hv, nh, pack, &o, &ind);
     if (st != AP_OK) {
         raise_status(st, NULL, PyExc_ValueError);
@@ -1357,8 +1437,9 @@ static PyObject *induce(PyObject *self, PyObject *args)
         ap_induce_candidate cd;
         const char *const *sv;
         size_t sn, j;
-        PyObject *occ, *item, *heldsc, *mems;
+        PyObject *occ, *item, *heldsc, *mems, *plc;
         ap_induction_candidate(ind, k, &cd);
+        plc = placement_tuple(ind, k);
         mems = PyList_New((Py_ssize_t)ap_induction_candidate_member_count(ind, k));
         for (j = 0; mems != NULL && j < ap_induction_candidate_member_count(ind, k); j++) {
             const char *md, *ma;
@@ -1389,16 +1470,17 @@ static PyObject *induce(PyObject *self, PyObject *args)
             Py_INCREF(Py_None);
             heldsc = Py_None;
         }
-        item = occ == NULL || heldsc == NULL || mems == NULL ? NULL
-            : Py_BuildValue("(sssssnnNNNNkN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
+        item = occ == NULL || heldsc == NULL || mems == NULL || plc == NULL ? NULL
+            : Py_BuildValue("(sssssnnNNNNkNN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
                             (Py_ssize_t)cd.generality, (Py_ssize_t)cd.tied, str_tuple(sv, sn),
                             induce_score(ind, k, &cd.train, AP_INDUCE_TRAIN_GAINED, AP_INDUCE_TRAIN_BROKEN),
-                            heldsc, occ, (unsigned long)ap_induction_candidate_kind(ind, k), mems);
+                            heldsc, occ, (unsigned long)ap_induction_candidate_kind(ind, k), mems, plc);
         if (item == NULL) {
-            if (occ == NULL || heldsc == NULL || mems == NULL) {
+            if (occ == NULL || heldsc == NULL || mems == NULL || plc == NULL) {
                 Py_XDECREF(occ);
                 Py_XDECREF(heldsc);
                 Py_XDECREF(mems);
+                Py_XDECREF(plc);
             }
             Py_CLEAR(cands);
             break;

@@ -357,6 +357,12 @@ typedef struct ap_induce_options {
                                  C3's); a callers' struct ending before it gets the default */
     unsigned environments;    /* AP_INDUCE_ENV_* bits: the slot options beside "", "#" and the
                                  observed neighbours (default classes, C3's) */
+    int place;                /* I4: try each candidate at every position of the cascade
+                                 (default 0: the candidate is scored after the last law) */
+    size_t reorder_top;       /* I4, with place: re-order the laws interacting with the first
+                                 reorder_top candidates (default 0) */
+    size_t max_reorder;       /* I4: the most laws, the candidate included, permuted
+                                 exhaustively (default 8, at most 10); beyond it, no re-ordering */
 } ap_induce_options;
 
 /* the kinds of law ap_induce proposes (docs/v2/INDUCTION-PLAN.md, I1); a
@@ -433,6 +439,52 @@ AP_API size_t ap_induction_candidate_member_count(const ap_induction *induction,
 AP_API ap_status ap_induction_candidate_member(
     const ap_induction *induction, size_t index, size_t member, const char **derived,
     const char **attested, size_t *train_gained, size_t *held_out_gained);
+/* I4, placement (with options.place): the candidate inserted before law
+ * `position` of the cascade (the cascade's count: after the last law).
+ * Positions with the same training score tie; `position` is the latest of
+ * them. The relations count training sets, classified as chronology does on
+ * the form entering the earlier law's slot: with the law before the
+ * candidate (earlier) and the law after it (later), each [feeding, bleeding,
+ * counterfeeding, counterbleeding]. */
+typedef struct ap_induce_placement {
+    size_t position;
+    size_t tied;              /* positions tying, the best included */
+    ap_induce_score train;
+    ap_induce_score held_out; /* at `position` */
+    int has_held_out;
+    size_t earlier[4];        /* with law position-1 (zeros at position 0) */
+    size_t later[4];          /* with law position (zeros after the last law) */
+} ap_induce_placement;
+/* AP_ERR_INVALID_ARGUMENT when the candidate was not placed */
+AP_API ap_status ap_induction_candidate_placement(
+    const ap_induction *induction, size_t index, ap_induce_placement *out);
+AP_API ap_status ap_induction_candidate_tied_position(
+    const ap_induction *induction, size_t index, size_t tie, size_t *position);
+
+/* I4, re-ordering (with options.reorder_top): at the best position, the laws
+ * that interact with the candidate on the training forms, the laws that
+ * interact with those, and so on (the transitive closure), are permuted
+ * together with it, in the slots they hold, the others keeping their order.
+ * A proposal about the chronology, never applied to the cascade. */
+typedef struct ap_induce_reordering {
+    int evaluated;            /* 0: more interacting laws than max_reorder allows */
+    size_t interacting;       /* laws in the candidate's interaction closure (when not evaluated:
+                                 at least this many) */
+    size_t orders;            /* orders evaluated */
+    size_t tied;              /* orders reaching the best training score */
+    int improves;             /* the best order scores better than the placement */
+    ap_induce_score train;    /* the best order's */
+    ap_induce_score held_out; /* the best order's, computed once */
+    int has_held_out;
+    size_t direct;            /* of them, interacting with the candidate itself */
+} ap_induce_reordering;
+AP_API ap_status ap_induction_candidate_reordering(
+    const ap_induction *induction, size_t index, ap_induce_reordering *out);
+/* law `slot` (0..count) of the best order: a law index of the cascade, or the
+ * cascade's count for the candidate */
+AP_API ap_status ap_induction_candidate_reorder_law(
+    const ap_induction *induction, size_t index, size_t slot, size_t *law);
+
 /* Correspondences with enough support that no candidate grammar covers
  * (a kind not asked for), in the order of support. */
 AP_API size_t ap_induction_uninduced_count(const ap_induction *induction);

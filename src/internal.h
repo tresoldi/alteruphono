@@ -229,6 +229,9 @@ ap_status api_tok_copy(const api_tok *src, api_tok *dst);
 ap_status api_modifier_parse(ap_context *ctx, const char *text, api_modifier **out);
 /* A feature bundle, "[f,g]" or "CLASS[f,g]", as the rule parser reads it (I2). */
 ap_status api_parse_bundle(ap_context *ctx, const char *text, ap_seg *out);
+/* run laws[k] of cascades[k], k < n, untagged, on a form (I4) */
+ap_status api_run_laws(ap_context *ctx, const ap_cascade *const *cascades, const size_t *laws, size_t n,
+                       const ap_seg *form, size_t length, ap_seg **out, size_t *out_length);
 void api_modifier_free(api_modifier *m);
 /* 1.x apply_modifiers over the context's categories. */
 void api_apply_modifier(const ap_context *ctx, const api_modifier *m, const ap_labels *in, ap_labels *out);

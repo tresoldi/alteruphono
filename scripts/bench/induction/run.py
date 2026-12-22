@@ -129,12 +129,61 @@ def _restores(given: Cascade, law: Law, protos: dict, reflexes: dict) -> int:
     return sum(" ".join(c.derive(protos[s]).output) == reflexes[s] for s in protos)
 
 
-def knockouts(family, options, mix=0.0):
+def _restores_at(given: Cascade, law: Law, position: int, protos: dict, reflexes: dict) -> int:
+    laws = list(given.laws)
+    c = Cascade("restored", laws[:position] + [law] + laws[position:])
+    return sum(" ".join(c.derive(protos[s]).output) == reflexes[s] for s in protos)
+
+
+def _restores_order(given: Cascade, law: Law, order, protos: dict, reflexes: dict) -> int:
+    by = {l.label: l for l in given.laws}
+    c = Cascade("restored", [law if name == "*" else by[name] for name in order])
+    return sum(" ".join(c.derive(protos[s]).output) == reflexes[s] for s in protos)
+
+
+def _placed(given, cands, k, protos, reflexes):
+    """I4: restoring with each candidate at its placement (and re-ordered,
+    when it was); whether the true position is in the tie set of the first
+    candidate that the placement restores fully."""
+    if not cands or cands[0].placement is None:
+        return {}
+    full = [_restores_at(given, c.law, c.placement.position, protos, reflexes) == len(protos) for c in cands[:3]]
+    first = next((c for c, f in zip(cands[:3], full) if f), None)
+    ro = [c.placement.reordering for c in cands[:3]]
+    ro_full = [r is not None and r.order is not None
+               and _restores_order(given, c.law, r.order, protos, reflexes) == len(protos)
+               for c, r in zip(cands[:3], ro)]
+    r0 = cands[0].placement.reordering
+    return {
+        "placed_full@1": full[0], "placed_full@3": any(full),
+        "pos_in_tie": None if first is None else k in first.placement.tied,
+        "pos_exact": None if first is None else first.placement.position == k,
+        "pos_ties": None if first is None else len(first.placement.tied),
+        "reorder_full@3": any(ro_full) or any(full),
+        "reorder_improves": any(r is not None and r.improves for r in ro),
+        "interacting@1": None if r0 is None else r0.interacting,
+        "relation@1": {k2: v for side in (cands[0].placement.earlier, cands[0].placement.later)
+                       for k2, v in side.items() if v},
+    }
+
+
+def knockouts(family, options, mix=0.0, swap=False):
     rnd = random.Random(family["seed"])
     protos, laws, reflexes = _truth(family, rnd, mix)
     rows = []
     for k, (law, source) in enumerate(laws):
         given = Cascade("given", [l for j, (l, _) in enumerate(laws) if j != k])
+        swapped = None
+        if swap and len(given.laws) >= 2:
+            # I4: the two given laws on either side of the knocked-out slot are
+            # also stated in the wrong order (a misordered handbook cascade);
+            # swap_matters: the swap changes some set's output
+            gl = list(given.laws)
+            i = min(max(k - 1, 0), len(gl) - 2)
+            gl[i], gl[i + 1] = gl[i + 1], gl[i]
+            swapped = Cascade("given", gl)
+            swap_matters = any(swapped.derive(f).output != given.derive(f).output for f in protos.values())
+            given = swapped
         prefix = Cascade("prefix", [l for l, _ in laws[:k]])
         before = {s: " ".join(prefix.derive(f).output) for s, f in protos.items()}
         after = {s: " ".join(Cascade("one", [law]).derive(f).output) for s, f in before.items()}
@@ -174,7 +223,11 @@ def knockouts(family, options, mix=0.0):
             # or by the run reaching past two segments)
             "run_share": max((len(c.support) / train_res for c in cands if c.kind == "multi-segment"),
                              default=None) if train_res else None,
+            "k": k,
         }
+        if swapped is not None:
+            row["swap_matters"] = swap_matters
+        row.update(_placed(given, cands, k, protos, reflexes))
         rows.append(row)
     return rows, len(laws)
 
@@ -248,6 +301,8 @@ def main():
     ap.add_argument("--mix", type=float, default=0.0,
                     help="rate of templated/catalogue laws mixed in (I1); 0 is I0b's families")
     ap.add_argument("--option", action="append", default=[], help="induce_laws option, key=value")
+    ap.add_argument("--swap", action="store_true",
+                    help="I4: also swap the two given laws beside the knocked-out slot")
     args = ap.parse_args()
     options = {}
     for o in args.option:
@@ -257,7 +312,7 @@ def main():
     fams = fams[: args.families]
     rows, short = [], 0
     for fam in fams:
-        rs, n = knockouts(fam, options, args.mix)
+        rs, n = knockouts(fam, options, args.mix, args.swap)
         rows.extend(rs)
         short += n < N_LAWS
     with (OUT / f"knockouts-{args.label}-{args.split}.jsonl").open("w", encoding="utf-8") as fh:
