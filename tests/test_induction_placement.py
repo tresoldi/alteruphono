@@ -57,26 +57,29 @@ def test_last_position_matches_the_unplaced_score():
 def test_reordering_repairs_a_misordered_cascade():
     # apocope stated before the raising it must follow; the knocked-out
     # palatalisation fits nowhere alone, but re-ordered with the two laws it
-    # interacts with it derives every set
+    # interacts with it derives every set. Read at the first stage, before
+    # the raising, it is stated before e|i (the true law, after the raising,
+    # is before i: the same change).
     true = Cascade("t", [Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal"), Law("i > :null: / _ #", id="apoc"),
                          Law("p > f", id="spir")])
     given = Cascade("g", [Law("i > :null: / _ #", id="apoc"), Law("e > i", id="raise"), Law("p > f", id="spir")])
     ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5)
-    c = _find(ind, "k > tʃ / _ i")
+    c = ind.candidates[0]
+    assert c.law.rule == "k > tʃ / _ e|i"
     r = c.placement.reordering
     assert r.evaluated and r.interacting == 2 and r.orders == 6
     assert r.improves and r.changed()
     assert r.train.broken == 0 and r.train.gained + ind.train_regular == len(ind.train_sets)
     assert r.held_out.gained + ind.held_out_regular == len(ind.held_out_sets)
-    assert r.order.index("raise") < r.order.index("*") < r.order.index("apoc")
-    assert r.order.index("spir") == 2  # a law that interacts with nothing keeps its slot
+    assert r.order.index("raise") < r.order.index("apoc")
+    assert r.order[-1] == "spir"  # a law that interacts with nothing keeps its slot
 
 
 def test_max_reorder_bounds_the_permutation():
     true = Cascade("t", [Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal"), Law("i > :null: / _ #", id="apoc")])
     given = Cascade("g", [Law("i > :null: / _ #", id="apoc"), Law("e > i", id="raise")])
     ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5, max_reorder=2)
-    r = _find(ind, "k > tʃ / _ i").placement.reordering
+    r = ind.candidates[0].placement.reordering
     assert not r.evaluated and r.order is None and r.interacting == 2
 
 
@@ -100,10 +103,14 @@ def test_reordering_moves_the_interaction_closure():
     # given cascade has the first two swapped. The palatalisation interacts
     # with the raising only, so the final-a law moves as part of the closure.
     # The misorder leaves final e unraised, so the residue shows k : tʃ before
-    # e as well, and the candidate's environment is e|i.
+    # e as well, and the candidate's environment is e|i. Words with k before
+    # a non-final a, o and u rule out the broader readings (before V, or
+    # before a|e|i, from the final a read at the first stage).
+    protos = dict(PROTOS, x1="k a b a", x2="k o t o", x3="k u m a", x4="t a k a b", x5="m o k u")
     true = Cascade("t", [Law("a > e / _ #", id="fin"), Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal")])
     given = Cascade("g", [Law("e > i", id="raise"), Law("a > e / _ #", id="fin")])
-    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5)
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    ind = induce_laws(given, protos, refl, held_out=0.25, seed=1, place=True, reorder=5)
     c = _find(ind, "k > tʃ / _ e|i")
     r = c.placement.reordering
     assert r.evaluated and r.direct == 1 and r.interacting == 2 and r.orders == 6
@@ -111,7 +118,7 @@ def test_reordering_moves_the_interaction_closure():
     assert r.train.broken == 0 and r.train.gained > c.placement.train.gained
     # with the plan's direct rule the final-a law could not have moved: the
     # candidates whose closure is the candidate alone keep the given order
-    assert all(x.placement.reordering.order == ("raise", "fin", "*") for x in ind.candidates[:2])
+    assert ind.candidates[1].placement.reordering.order == ("raise", "fin", "*")
 
 
 def test_environment_read_at_an_earlier_stage():
@@ -146,3 +153,23 @@ def test_insertion_environment_read_at_an_earlier_stage():
     best = ind.best("insertion")[0]
     assert best.left == "t"  # a neighbour seen only before the voicing (the right slot ties: r or C)
     assert best.placement.position == 0 and best.placement.train.broken == 0
+
+
+def test_focus_read_at_an_earlier_stage():
+    # lː > ʎ, then degemination: after the last law the residue is l : ʎ, and
+    # any law on l also catches the original single l. The focus has to be
+    # read where it was still long.
+    words = ["bella", "kallo", "olla", "pulla", "sella", "malla", "kala", "pila", "mola", "tela", "lago", "kappa",
+             "rotta"]
+    protos = {f"w{i}": " ".join(w).replace("l l", "lː").replace("p p", "pː").replace("t t", "tː") for i, w in
+              enumerate(words)}
+    true = Cascade("t", [Law("lː > ʎ", id="pal"), Law("C[+long] > @1[-long]", id="degem")])
+    given = Cascade("g", [Law("C[+long] > @1[-long]", id="degem")])
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    plain = induce_laws(given, protos, refl, held_out=0.0, place=False)
+    assert all(c.law.rule.startswith("l > ʎ") for c in plain.candidates)
+    ind = induce_laws(given, protos, refl, held_out=0.0, place=True)
+    c = ind.candidates[0]
+    assert c.law.rule == "lː > ʎ" and c.pattern == ("lː", "ʎ")
+    assert c.placement.position == 0 and c.placement.train.broken == 0
+    assert c.placement.train.gained + ind.train_regular == len(ind.train_sets)
