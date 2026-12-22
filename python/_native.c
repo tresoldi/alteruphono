@@ -1311,10 +1311,10 @@ static PyObject *placement_tuple(const ap_induction *ind, size_t k)
         Py_XDECREF(held);
         return NULL;
     }
-    return Py_BuildValue("(nNNN(nnnn)(nnnn)N)", (Py_ssize_t)pl.position, tied, score5(&pl.train), held,
+    return Py_BuildValue("(nNNN(nnnn)(nnnn)Nz)", (Py_ssize_t)pl.position, tied, score5(&pl.train), held,
                          (Py_ssize_t)pl.earlier[0], (Py_ssize_t)pl.earlier[1], (Py_ssize_t)pl.earlier[2],
                          (Py_ssize_t)pl.earlier[3], (Py_ssize_t)pl.later[0], (Py_ssize_t)pl.later[1],
-                         (Py_ssize_t)pl.later[2], (Py_ssize_t)pl.later[3], ro_obj);
+                         (Py_ssize_t)pl.later[2], (Py_ssize_t)pl.later[3], ro_obj, pl.end_rule);
 }
 
 static PyObject *induce(PyObject *self, PyObject *args)

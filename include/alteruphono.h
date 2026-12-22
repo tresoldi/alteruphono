@@ -455,6 +455,9 @@ typedef struct ap_induce_placement {
     int has_held_out;
     size_t earlier[4];        /* with law position-1 (zeros at position 0) */
     size_t later[4];          /* with law position (zeros after the last law) */
+    const char *end_rule;     /* the rule with its output as read after the last law, where the
+                                 output was read at an earlier stage (else NULL): the later laws
+                                 turn the candidate's output into the attested segment */
 } ap_induce_placement;
 /* AP_ERR_INVALID_ARGUMENT when the candidate was not placed */
 AP_API ap_status ap_induction_candidate_placement(

@@ -1103,10 +1103,20 @@ another segment at an earlier stage, the change is also proposed on that
 segment. A palatalisation of long l followed by a degemination leaves
 `l : ʎ` after the last law, and any law on `l` also catches the old single
 l; read where it was still long, the law is `lː > ʎ`. Such changes form
-patterns of their own and can merge (`{lː|nː} > {ʎ|ɲ}`). The output is
-still read from the derived forms. This holds for substitutions, deletions
-and insertions; merged and multi-segment laws keep the environments of
-the derived forms.
+patterns of their own, and merge only with each other.
+
+So is the output. Read after the last law, the Spanish palatalisation of
+long l comes out as `lː > j`, because a later law turned the palatal
+lateral into j. When the output is one segment or a set of them, each is
+replaced in turn by the segments of the training forms and of the
+cascade's own laws. A variant is taken if the laws after it turn its
+output into the attested segment, and it scores as well as the candidate
+at no more positions, or better. It must also be the only such segment,
+since with several (a chain of later laws, or a coincidence) the data do
+not decide. The law is then stated as it applied (`lː > ʎ`), and
+`Placement.end_rule` keeps the reading after the last law. This holds for
+substitutions, deletions and insertions; merged and multi-segment laws
+keep the environments of the derived forms.
 
 ---
 

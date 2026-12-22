@@ -331,8 +331,31 @@ int main(void)
         CHECK(c.train.gained == 0); /* no lː is left after the last law */
         CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
         CHECK(pl.position == 0 && pl.train.broken == 0 && pl.train.gained == 3);
+        CHECK(pl.end_rule == NULL); /* no later law changes the output */
         ap_induction_free(ind);
         ind = NULL;
+        /* with ʎ > j after the degemination, the output is read where it
+         * applied, and the rule as read after the last law is kept */
+        CHECK(ap_cascade_add(g6, ctx, "ʎ > j", "delat", NULL, NULL, NULL, NULL) == AP_OK);
+        {
+            ap_reflex_table *t7 = NULL;
+            CHECK(ap_reflex_table_new(&t7) == AP_OK);
+            add(ctx, t7, "r0", "b e lː a", "b e j a");
+            add(ctx, t7, "r1", "k a lː o", "k a j o");
+            add(ctx, t7, "r2", "o lː a", "o j a");
+            add(ctx, t7, "r3", "k a l a", "k a l a");
+            add(ctx, t7, "r4", "p i l a", "p i l a");
+            add(ctx, t7, "r5", "k a pː a", "k a p a");
+            CHECK(ap_induce(ctx, g6, t7, NULL, 0, pack, &o, &ind) == AP_OK);
+            CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+            CHECK(strcmp(c.rule, "lː > ʎ") == 0);
+            CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
+            CHECK(pl.end_rule != NULL && strcmp(pl.end_rule, "lː > j") == 0);
+            CHECK(pl.position == 0 && pl.train.broken == 0 && pl.train.gained == 3);
+            ap_induction_free(ind);
+            ind = NULL;
+            ap_reflex_table_free(t7);
+        }
         ap_reflex_table_free(t6);
         ap_cascade_free(g6);
     }

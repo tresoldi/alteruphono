@@ -378,6 +378,7 @@ typedef struct cand {
     unsigned kind;
     member_gain *mem; /* merged: one per member */
     size_t nmem;
+    const char *end_rule; /* I4: the rule as read after the last law, if the output was changed */
 } cand;
 
 typedef struct occurrence {
@@ -2444,6 +2445,273 @@ static ap_status stage_patterns(ap_induction *ind, const raw_occ *snb, size_t ns
     return AP_OK;
 }
 
+/* ---- the output read at an earlier stage (I4) ------------------------------ */
+
+/* the candidate's placed scores: best position, best score, tying positions */
+static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const char *rule, const row *rows, size_t nr,
+                               size_t *pos, cscore *best, size_t *ties)
+{
+    size_t n = ap_cascade_count(given), k;
+    ap_cascade *cc = NULL, *empty = NULL;
+    cscore *scs = (cscore *)malloc((n + 1) * sizeof(cscore));
+    ap_status st = scs == NULL ? AP_ERR_OOM : candidate_cascade(ctx, rule, "candidate", &cc);
+    if (st == AP_OK) {
+        st = ap_cascade_new("empty", &empty);
+    }
+    *pos = n;
+    *ties = 0;
+    memset(best, 0, sizeof(*best));
+    if (st == AP_OK) {
+        st = place_all(ctx, given, cc, empty, rows, nr, scs);
+    }
+    for (k = 0; st == AP_OK && k <= n; k++) {
+        if (k == 0 || cscore_cmp(&scs[k], best) <= 0) {
+            *best = scs[k];
+            *pos = k;
+        }
+    }
+    for (k = 0; st == AP_OK && k <= n; k++) {
+        *ties += cscore_equal(&scs[k], best) ? 1 : 0;
+    }
+    ap_cascade_free(cc);
+    ap_cascade_free(empty);
+    free(scs);
+    return st;
+}
+
+/* one set's score with the rule at position k */
+static ap_status row_score(ap_context *ctx, const ap_cascade *given, const char *rule, const ap_cascade *empty,
+                           const row *r, size_t k, step *buf, cscore *sc)
+{
+    ap_cascade *cc = NULL;
+    ap_status st = candidate_cascade(ctx, rule, "candidate", &cc);
+    if (st == AP_OK) {
+        st = place_score(ctx, given, cc, empty, r, 1, k, buf, sc);
+    }
+    ap_cascade_free(cc);
+    if (st != AP_OK && st != AP_ERR_OOM) { /* a variant that does not parse: no score */
+        memset(sc, 0, sizeof(*sc));
+        st = AP_OK;
+    }
+    return st;
+}
+
+static int plain_segment(const char *t, size_t len)
+{
+    size_t i;
+    if (len == 0 || t[0] == ':' || t[0] == '@') {
+        return 0;
+    }
+    for (i = 0; i < len; i++) {
+        if (t[i] == ' ' || t[i] == '[' || t[i] == '{' || t[i] == '|' || t[i] == '}' || t[i] == '/') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* the rule with output member m replaced by y */
+static char *rule_with(const char *pre, char **mem, size_t nm, int set, const char *post, size_t m, const char *y)
+{
+    size_t len = strlen(pre) + strlen(post) + 3, i;
+    char *r;
+    for (i = 0; i < nm; i++) {
+        len += strlen(i == m ? y : mem[i]) + 1;
+    }
+    r = (char *)malloc(len);
+    if (r == NULL) {
+        return NULL;
+    }
+    strcpy(r, pre);
+    if (set) {
+        strcat(r, "{");
+    }
+    for (i = 0; i < nm; i++) {
+        if (i) {
+            strcat(r, "|");
+        }
+        strcat(r, i == m ? y : mem[i]);
+    }
+    if (set) {
+        strcat(r, "}");
+    }
+    strcat(r, post);
+    return r;
+}
+
+/* For a candidate whose output is one segment or a set of segments, each
+ * member in turn is replaced by every segment of the training forms (stages
+ * and attested). A variant counts if, on one training set the candidate
+ * improves, it does as well at the candidate's best position (only if the
+ * later laws turn its output into the attested segment), and, placed at
+ * every position, it scores as well as the candidate at no more tying
+ * positions, or better. The variant is taken only if it is the one best
+ * such segment: the data and the cascade then fix the earlier output; with
+ * several (a chain of later laws, or a coincidence), the output stays as
+ * read after the last law. */
+static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_induction *ind, cand *c,
+                                const row *rows, size_t nr, const strvec *inventory)
+{
+    const char *rule = c->pub.rule, *gt = strstr(rule, " > "), *out, *env;
+    size_t n = ap_cascade_count(given), olen, nm = 0, m, v, g, bpos, bties;
+    char *mem[16], *pre = NULL, *post = NULL, *cur = NULL;
+    int set, changed = 0;
+    cscore bbest, gbase;
+    ap_cascade *empty = NULL;
+    step *buf = NULL;
+    ap_status st = AP_OK;
+    if (gt == NULL || c->kind == AP_INDUCE_DELETION) {
+        return AP_OK;
+    }
+    out = gt + 3;
+    env = strstr(out, " / ");
+    olen = env != NULL ? (size_t)(env - out) : strlen(out);
+    set = olen > 2 && out[0] == '{' && out[olen - 1] == '}';
+    { /* the members: the output itself, or those of {a|b|c} */
+        const char *q = set ? out + 1 : out, *e = set ? out + olen - 1 : out + olen;
+        for (;;) {
+            const char *bar = q;
+            while (bar < e && (!set || *bar != '|')) {
+                bar++;
+            }
+            if (nm == 16 || !plain_segment(q, (size_t)(bar - q))) {
+                goto out; /* not plain segments: the output stays */
+            }
+            mem[nm] = (char *)malloc((size_t)(bar - q) + 1);
+            if (mem[nm] == NULL) {
+                st = AP_ERR_OOM;
+                goto out;
+            }
+            memcpy(mem[nm], q, (size_t)(bar - q));
+            mem[nm][bar - q] = '\0';
+            nm++;
+            if (bar >= e) {
+                break;
+            }
+            q = bar + 1;
+        }
+    }
+    pre = (char *)malloc((size_t)(out - rule) + 1);
+    post = (char *)malloc(strlen(out + olen) + 1);
+    if (pre == NULL || post == NULL) {
+        st = AP_ERR_OOM;
+        goto out;
+    }
+    strcpy(post, out + olen);
+    memcpy(pre, rule, (size_t)(out - rule));
+    pre[out - rule] = '\0';
+    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties);
+    if (st != AP_OK || bbest.removed == 0) {
+        goto out;
+    }
+    buf = (step *)malloc((n + 1) * sizeof(step));
+    st = buf == NULL ? AP_ERR_OOM : ap_cascade_new("empty", &empty);
+    cur = st == AP_OK ? rule_with(pre, mem, nm, set, post, nm, "") : NULL;
+    if (st == AP_OK && cur == NULL) {
+        st = AP_ERR_OOM;
+    }
+    for (m = 0; st == AP_OK && m < nm; m++) {
+        char *win = NULL;
+        size_t nwin = 0, wpos = 0, wties = 0;
+        cscore wbest;
+        /* a training set the current rule improves at its best position */
+        for (g = 0; st == AP_OK && g < nr; g++) {
+            st = row_score(ctx, given, cur, empty, &rows[g], bpos, buf, &gbase);
+            if (st == AP_OK && gbase.removed > gbase.created) {
+                break;
+            }
+        }
+        for (v = 0; st == AP_OK && g < nr && v < inventory->n; v++) {
+            const char *y = inventory->items[v];
+            size_t vpos, vties, x;
+            cscore vrow, vbest;
+            char *vr;
+            int clash = 0;
+            for (x = 0; x < nm && !clash; x++) {
+                clash = strcmp(mem[x], y) == 0;
+            }
+            if (clash) {
+                continue; /* the member itself, or another member's output */
+            }
+            vr = rule_with(pre, mem, nm, set, post, m, y);
+            if (vr == NULL) {
+                st = AP_ERR_OOM;
+                break;
+            }
+            st = row_score(ctx, given, vr, empty, &rows[g], bpos, buf, &vrow);
+            if (st == AP_OK && cscore_cmp(&vrow, &gbase) <= 0) {
+                st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties);
+                if (st == AP_OK && vbest.removed > 0 && cscore_cmp(&vbest, &bbest) <= 0
+                    && (cscore_cmp(&vbest, &bbest) < 0 || vties <= bties)) {
+                    int cmpw = nwin == 0 ? -1 : cscore_cmp(&vbest, &wbest);
+                    if (cmpw == 0) {
+                        cmpw = vties < wties ? -1 : (vties > wties ? 1 : 0);
+                    }
+                    if (cmpw < 0) { /* a new best */
+                        free(win);
+                        win = (char *)malloc(strlen(y) + 1);
+                        if (win == NULL) {
+                            st = AP_ERR_OOM;
+                        } else {
+                            strcpy(win, y);
+                        }
+                        nwin = 1;
+                        wbest = vbest;
+                        wties = vties;
+                        wpos = vpos;
+                    } else if (cmpw == 0) {
+                        nwin++;
+                    }
+                }
+            }
+            free(vr);
+        }
+        if (st == AP_OK && nwin == 1) {
+            free(mem[m]);
+            mem[m] = win;
+            win = NULL;
+            free(cur);
+            cur = rule_with(pre, mem, nm, set, post, nm, "");
+            if (cur == NULL) {
+                st = AP_ERR_OOM;
+            }
+            bbest = wbest;
+            bties = wties;
+            bpos = wpos;
+            changed = 1;
+        }
+        free(win);
+    }
+    if (st == AP_OK && changed) {
+        ap_cascade *cc = NULL;
+        const char *kept = pool_dup(&ind->strings, cur);
+        if (kept == NULL) {
+            st = AP_ERR_OOM;
+        } else {
+            c->end_rule = c->pub.rule;
+            c->pub.rule = kept;
+            c->pnet = (long long)bbest.removed - (long long)bbest.created;
+            c->pcreated = bbest.created;
+            st = candidate_cascade(ctx, kept, "candidate", &cc);
+            if (st == AP_OK) { /* after the last law, as for every candidate */
+                score_free(&c->train);
+                st = score_law(ctx, cc, rows, nr, &c->train);
+            }
+            ap_cascade_free(cc);
+        }
+    }
+out:
+    for (m = 0; m < nm; m++) {
+        free(mem[m]);
+    }
+    free(pre);
+    free(post);
+    free(cur);
+    free(buf);
+    ap_cascade_free(empty);
+    return st;
+}
+
 /* ---- merged laws (I2) ----------------------------------------------------- */
 
 /* the label change x > y: labels lost and gained; *ok is 0 when either has no
@@ -3572,6 +3840,94 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             goto done;
         }
     }
+    if (o.place && ind->ncands) { /* I4: the output read at an earlier stage */
+        strvec inv = {0};
+        for (i = 0; st == AP_OK && i < ntrain_rows; i++) {
+            const row *r = &train_rows[i];
+            size_t sk2, e2;
+            for (sk2 = 0; st == AP_OK && r->stage != NULL && sk2 <= r->nstage; sk2++) {
+                const ap_seg *f2 = sk2 < r->nstage ? r->stage[sk2] : r->att_ids;
+                size_t fl2 = sk2 < r->nstage ? r->stage_len[sk2] : r->att_len;
+                for (e2 = 0; st == AP_OK && f2 != NULL && e2 < fl2; e2++) {
+                    const char *t2 = NULL;
+                    size_t q2;
+                    int seen2 = 0;
+                    if (f2[e2] == AP_SEG_BOUNDARY || f2[e2] == AP_SEG_GAP) {
+                        continue;
+                    }
+                    st = seg_text(ctx, &ind->strings, f2[e2], &t2);
+                    for (q2 = 0; st == AP_OK && q2 < inv.n && !seen2; q2++) {
+                        seen2 = strcmp(inv.items[q2], t2) == 0;
+                    }
+                    if (st == AP_OK && !seen2 && !sv_push(&inv, t2)) {
+                        st = AP_ERR_OOM;
+                    }
+                }
+            }
+        }
+        /* and the segments the cascade's laws name: those the later laws can
+         * turn into an output, though no training form shows them */
+        for (i = 0; st == AP_OK && i < ap_cascade_count(cascade); i++) {
+            const char *lr = NULL, *lid, *lsrc, *lloc, *lnote, *q3;
+            if (ap_cascade_law(cascade, i, &lr, &lid, &lsrc, &lloc, &lnote) != AP_OK || lr == NULL) {
+                continue;
+            }
+            for (q3 = lr; st == AP_OK && *q3;) {
+                const char *e3 = q3;
+                size_t l3, q4;
+                int plain3 = 1, upper3 = 1, seen3 = 0;
+                while (*e3 && strchr(" {}|;>/_()", *e3) == NULL) {
+                    e3++;
+                }
+                l3 = (size_t)(e3 - q3);
+                while (l3 && strchr("+*?", q3[l3 - 1]) != NULL) {
+                    l3--;
+                }
+                for (q4 = 0; q4 < l3; q4++) {
+                    plain3 &= strchr("[]@#:!~0123456789", q3[q4]) == NULL;
+                    upper3 &= q3[q4] >= 'A' && q3[q4] <= 'Z';
+                }
+                if (l3 && plain3 && !upper3) {
+                    char *tok = (char *)malloc(l3 + 1);
+                    const char *kept3;
+                    if (tok == NULL) {
+                        st = AP_ERR_OOM;
+                        break;
+                    }
+                    memcpy(tok, q3, l3);
+                    tok[l3] = '\0';
+                    for (q4 = 0; q4 < inv.n && !seen3; q4++) {
+                        seen3 = strcmp(inv.items[q4], tok) == 0;
+                    }
+                    kept3 = seen3 ? NULL : pool_dup(&ind->strings, tok);
+                    if (!seen3 && (kept3 == NULL || !sv_push(&inv, kept3))) {
+                        st = AP_ERR_OOM;
+                    }
+                    free(tok);
+                }
+                q3 = *e3 ? e3 + 1 : e3;
+            }
+        }
+        if (inv.n) {
+            qsort((void *)inv.items, inv.n, sizeof(char *), cmp_str);
+        }
+        for (i = 0; st == AP_OK && i < ind->ncands; i++) {
+            st = earlier_output(ctx, cascade, ind, &ind->cands[i], train_rows, ntrain_rows, &inv);
+            if (st == AP_OK && ind->cands[i].end_rule != NULL && ntest_rows) {
+                ap_cascade *cc = NULL;
+                score_free(&ind->cands[i].held);
+                st = candidate_cascade(ctx, ind->cands[i].pub.rule, "candidate", &cc);
+                if (st == AP_OK) {
+                    st = score_law(ctx, cc, test_rows, ntest_rows, &ind->cands[i].held);
+                }
+                ap_cascade_free(cc);
+            }
+        }
+        sv_free(&inv);
+        if (st != AP_OK) {
+            goto done;
+        }
+    }
     if (ind->ncands) {
         qsort(ind->cands, ind->ncands, sizeof(cand), cmp_cand);
     }
@@ -3616,6 +3972,9 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         for (i = 0; st == AP_OK && i < ind->ncands; i++) {
             st = place_candidate(ctx, cascade, empty, &ind->cands[i], train_rows, ntrain_rows, test_rows, ntest_rows,
                                  i < o.reorder_top, o.max_reorder);
+            if (st == AP_OK && ind->cands[i].pl != NULL) {
+                ind->cands[i].pl->pub.end_rule = ind->cands[i].end_rule;
+            }
         }
         ap_cascade_free(empty);
         if (st != AP_OK) {
