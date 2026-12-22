@@ -56,24 +56,36 @@ def test_grimm_devoicing_merges():
     assert ind.best("merged")[0].law.rule == "C[+stop,+voiced] > @1[+voiceless]"
 
 
-def test_place_shift_is_not_one_feature_change():
+def test_place_shift_falls_back_to_a_set_law():
     """Grimm's fricativisation, {p|t|k} > {f|θ|x}: in this feature model
-    p > f and t > θ also change place, so no modifier maps the three and no
-    merged law is proposed (a finding, INDUCTION-PLAN.md §4)."""
+    p > f and t > θ also change place, so no modifier maps the three. They
+    share a core change (stop lost, fricative gained), so the group falls
+    back to a set law over the members (INDUCTION-PLAN.md §4)."""
     protos, reflexes = _table(["{p|t|k} > {f|θ|x}"], seed=7)
     ind = induce_laws(Cascade("given"), protos, reflexes, seed=1, kinds=MERGED, environments=BOTH)
-    assert not _merged(ind)
-    assert {c.pattern for c in ind.best()} == {("p", "f"), ("t", "θ"), ("k", "x")}
+    (merged,) = ind.best("merged")
+    assert merged.law.rule == "{k|p|t} > {x|f|θ}"
+    assert not merged.held_out.broken and all(m.held_out_gained for m in merged.members)
+    assert {c.pattern for c in ind.best() if not c.members} == {("p", "f"), ("t", "θ"), ("k", "x")}
+
+
+def test_uniform_change_gives_no_set_law():
+    """Where one modifier states the group, no set law is added beside it."""
+    protos, reflexes = _table(["p > b / V _ V", "t > d / V _ V", "k > ɡ / V _ V"], seed=5)
+    ind = induce_laws(Cascade("given"), protos, reflexes, seed=1, kinds=MERGED, environments=BOTH)
+    assert [c.law.rule.split(" / ")[0] for c in ind.best("merged")] == ["C[+stop,+voiceless] > @1[+voiced]"]
 
 
 def test_partial_group():
-    """Verner-like voicing of fricatives: s, x and θ merge; f > β changes
-    place too and stays apart."""
+    """Verner-like voicing of fricatives: s, x and θ merge by one modifier;
+    f > β changes place too, so all four merge only as a set law."""
     protos, reflexes = _table(["{f|θ|x|s} > {β|ð|ɣ|z} / V _ V"], seed=3, medial="fθxsptkmnlr")
     ind = induce_laws(Cascade("given"), protos, reflexes, seed=1, kinds=MERGED, environments=BOTH)
-    top = ind.best("merged")[0]
-    assert top.law.rule.startswith("C[+fricative,+voiceless] > @1[+voiced]")
-    assert {m.pattern for m in top.members} == {("s", "z"), ("x", "ɣ"), ("θ", "ð")}
+    merged = ind.best("merged")
+    # the set law of all four leads; the modifier of the three is beside it
+    assert merged[0].law.rule.startswith("{f|s|x|θ} > {β|z|ɣ|ð}")
+    (mod,) = [c for c in merged if c.law.rule.startswith("C[+fricative,+voiceless] > @1[+voiced]")]
+    assert {m.pattern for m in mod.members} == {("s", "z"), ("x", "ɣ"), ("θ", "ð")}
 
 
 def test_one_member_carries_it():
@@ -126,8 +138,10 @@ def test_verner_needs_unstressed():
     reflexes = {s: " ".join(law.derive(f).output) for s, f in protos.items()}
     ind = induce_laws(Cascade("given"), protos, reflexes, seed=1, kinds=MERGED, environments=BOTH)
     merged = ind.best("merged")[0]
-    assert merged.law.rule == "C[+fricative,+voiceless] > @1[+voiced] / V[-stress] _"
+    assert merged.law.rule == "{f|s|x|θ} > {β|z|ɣ|ð} / V[-stress] _"
     assert not merged.held_out.broken and all(m.held_out_gained for m in merged.members)
+    assert any(c.law.rule == "C[+fricative,+voiceless] > @1[+voiced] / V[-stress] _"
+               for c in ind.best("merged"))
     assert ind.best("substitution")[0].left == "V[-stress]"
     # without bundles no option says "unstressed": the best breaks sets or lists vowels
     plain = induce_laws(Cascade("given"), protos, reflexes, seed=1)

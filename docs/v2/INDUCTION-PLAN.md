@@ -430,10 +430,13 @@ Built as planned, with three departures:
   one target. The last two are the shapes of the benchmark's merged laws,
   which are mostly class deletions and neutralisations.
 - A group whose members change place and manner (Grimm's p, t, k to f, θ,
-  x) is not offered: no modifier maps all three in this feature model.
-  A set law over the members would state it. **Question for Tiago:**
-  should merging fall back to a set law (`{p|t|k} > {f|θ|x}`) when no
-  modifier fits?
+  x) has no modifier that maps all three in this feature model. Tiago
+  chose a set-law fallback: members sharing a core change (here, stop
+  lost and fricative gained) are grouped; the core change's modifier is
+  tried, and failing it a set law over the members, `{k|p|t} > {x|f|θ}`.
+  A group with one change throughout gets no set law beside its modifier.
+  The fallback changes no benchmark count (no family's merged law shifts
+  place); its tests are Grimm and Verner's four fricatives.
 
 Results (`docs/v2/bench/induction-I2.md`; development numbers):
 

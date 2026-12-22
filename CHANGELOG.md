@@ -24,8 +24,10 @@ All notable changes to AlteruPhono will be documented in this file.
   fully recovered at 3; bundles alone cost a few insertion recoveries and much exact
   recovery, since bundle relaxations tie with the literal statement. Latin > Spanish,
   derived pairs: 6 of 19 laws, from 4.
-- Not reached: merges whose members change place too (Grimm's voiceless stops), which
-  no modifier states.
+- Set-law fallback: correspondences sharing a core change but differing in other
+  features (Grimm's p:f, t:θ, k:x) get the core change's modifier if it maps every
+  member, else a set law over the members, `{k|p|t} > {x|f|θ}`. No set law is added
+  where one modifier states the whole group.
 - Fixed: a member with no held-out sets passed a null array to `bsearch` (found by
   `fuzz_induce`).
 

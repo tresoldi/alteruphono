@@ -1407,10 +1407,11 @@ static const char *joined(pool *p, const ipattern *pats, const size_t *members, 
 }
 
 /* Try one group of member patterns (sorted here): its focus the members'
- * minimal bundle, then each output in posts until the law X > post maps every
- * member; append it as a merged pattern if one does. */
+ * minimal bundle (or fixed_ante, when given), then each output in posts until
+ * the law X > post maps every member; append it as a merged pattern if one
+ * does, and say so in *added (may be NULL). */
 static ap_status try_group(ap_context *ctx, ap_induction *ind, bcache *bc, size_t *mem, size_t nm,
-                           const char *const *posts, size_t nposts)
+                           const char *fixed_ante, const char *const *posts, size_t nposts, int *added)
 {
     strvec xs = {0};
     bundle_base b;
@@ -1421,21 +1422,30 @@ static ap_status try_group(ap_context *ctx, ap_induction *ind, bcache *bc, size_
     ipattern *g, *np;
     size_t *owned, total = 0;
 
+    if (added != NULL) {
+        *added = 0;
+    }
     if (nm < 2) {
         return AP_OK;
     }
     g_sort_pats = ind->patterns;
     qsort(mem, nm, sizeof(size_t), cmp_member_derived);
-    for (a = 0; a < nm; a++) {
+    if (fixed_ante != NULL) {
+        ok = (ante = pool_dup(&ind->strings, fixed_ante)) != NULL;
+        if (!ok) {
+            return AP_ERR_OOM;
+        }
+    }
+    for (a = 0; fixed_ante == NULL && a < nm; a++) {
         if (!sv_push(&xs, ind->patterns[mem[a]].derived)) {
             st = AP_ERR_OOM;
         }
     }
-    if (st == AP_OK) {
+    if (st == AP_OK && fixed_ante == NULL) {
         st = bundle_shared(ctx, &xs, bc->has_stress, &b, &ok);
     }
     sv_free(&xs);
-    if (st == AP_OK && ok) {
+    if (st == AP_OK && ok && fixed_ante == NULL) {
         st = bundle_minimal(ctx, &ind->strings, bc, &b, keep, &ante, &gen, &valid);
         ok = valid;
     }
@@ -1465,6 +1475,9 @@ static ap_status try_group(ap_context *ctx, ap_induction *ind, bcache *bc, size_
         return AP_ERR_OOM;
     }
     memcpy(owned, mem, nm * sizeof(size_t));
+    if (added != NULL) {
+        *added = 1;
+    }
     ind->patterns = g;
     np = &ind->patterns[ind->npatterns];
     memset(np, 0, sizeof(*np));
@@ -1597,7 +1610,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
             const char *cp[2];
             cp[0] = posts[0];
             cp[1] = posts[1];
-            st = try_group(ctx, ind, bc, mem, nm, cp, 2);
+            st = try_group(ctx, ind, bc, mem, nm, NULL, cp, 2, NULL);
         }
         free(posts[0]);
         free(posts[1]);
@@ -1610,7 +1623,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
                 mem[nm++] = j;
             }
         }
-        st = try_group(ctx, ind, bc, mem, nm, &post, 1);
+        st = try_group(ctx, ind, bc, mem, nm, NULL, &post, 1, NULL);
     }
     /* one target */
     memset(done, 0, n0 * sizeof(int));
@@ -1629,7 +1642,108 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
                 }
             }
             post = ind->patterns[i].attested;
-            st = try_group(ctx, ind, bc, mem, nm, &post, 1);
+            st = try_group(ctx, ind, bc, mem, nm, NULL, &post, 1, NULL);
+        }
+    }
+    /* a shared core change with other features differing (Grimm's p:f, t:θ,
+     * k:x all lose stop and gain fricative, but change place too): the
+     * modifier of the core change if it maps every member, else a set law
+     * {p|t|k} > {f|θ|x} over the members, in order */
+    memset(done, 0, n0 * sizeof(int));
+    for (i = 0; st == AP_OK && i < n0; i++) {
+        ap_labels cl, cg;
+        size_t a, b, w;
+        int uniform = 1, added = 0;
+        if (!okc[i] || done[i] || cv[i] == 0) {
+            continue;
+        }
+        cl = lost[i];
+        cg = gained[i];
+        mem[0] = i;
+        nm = 1;
+        for (j = i + 1; j < n0; j++) {
+            ap_labels nl, ng;
+            int clash = 0;
+            if (!okc[j] || done[j] || cv[j] != cv[i]) {
+                continue;
+            }
+            for (w = 0; w < AP_LABEL_WORDS; w++) {
+                nl.w[w] = cl.w[w] & lost[j].w[w];
+                ng.w[w] = cg.w[w] & gained[j].w[w];
+            }
+            if (api_labels_empty(&nl) || api_labels_empty(&ng)) {
+                continue;
+            }
+            for (a = 0; a < nm && !clash; a++) { /* one output per input, one input per output */
+                clash = strcmp(ind->patterns[mem[a]].derived, ind->patterns[j].derived) == 0
+                    || strcmp(ind->patterns[mem[a]].attested, ind->patterns[j].attested) == 0;
+            }
+            if (clash) {
+                continue;
+            }
+            uniform &= api_labels_equal(&lost[j], &lost[i]) && api_labels_equal(&gained[j], &gained[i]);
+            cl = nl;
+            cg = ng;
+            mem[nm++] = j;
+        }
+        if (nm < 2 || uniform) {
+            continue; /* the same change throughout was merged above */
+        }
+        for (a = 0; a < nm; a++) {
+            done[mem[a]] = 1;
+        }
+        {
+            char *m0 = modifier_text(ctx, &cl, &cg, 0), *m1 = modifier_text(ctx, &cl, &cg, 1);
+            char *p0 = NULL, *p1 = NULL;
+            const char *cp[2];
+            if (m0 != NULL && (p0 = (char *)malloc(strlen(m0) + 6)) != NULL) {
+                sprintf(p0, "@1[%s]", m0);
+            }
+            if (m1 != NULL && (p1 = (char *)malloc(strlen(m1) + 6)) != NULL) {
+                sprintf(p1, "@1[%s]", m1);
+            }
+            cp[0] = p0;
+            cp[1] = p1;
+            st = try_group(ctx, ind, bc, mem, nm, NULL, cp, 2, &added);
+            free(m0);
+            free(m1);
+            free(p0);
+            free(p1);
+        }
+        if (st == AP_OK && !added) {
+            size_t lx = 3, ly = 3;
+            char *sx, *sy;
+            const char *cp[1];
+            g_sort_pats = ind->patterns;
+            qsort(mem, nm, sizeof(size_t), cmp_member_derived);
+            for (a = 0; a < nm; a++) {
+                lx += strlen(ind->patterns[mem[a]].derived) + 1;
+                ly += strlen(ind->patterns[mem[a]].attested) + 1;
+            }
+            sx = (char *)malloc(lx);
+            sy = (char *)malloc(ly);
+            if (sx == NULL || sy == NULL) {
+                free(sx);
+                free(sy);
+                st = AP_ERR_OOM;
+                break;
+            }
+            strcpy(sx, "{");
+            strcpy(sy, "{");
+            for (b = 0; b < nm; b++) {
+                if (b > 0) {
+                    strcat(sx, "|");
+                    strcat(sy, "|");
+                }
+                strcat(sx, ind->patterns[mem[b]].derived);
+                strcat(sy, ind->patterns[mem[b]].attested);
+            }
+            strcat(sx, "}");
+            strcat(sy, "}");
+            cp[0] = sy;
+            st = try_group(ctx, ind, bc, mem, nm, sx, cp, 1, NULL);
+            free(sx);
+            free(sy);
         }
     }
 out:

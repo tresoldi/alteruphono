@@ -115,11 +115,11 @@ Baseline `I1-mix`, candidate `I2-mix`, on the same families.
   only, and 15 from no member (members too rare to appear in the held-out
   sets). Each is reported per member (`Candidate.members`), so neither is
   mistaken for evidence of the class.
-- Not reached: a merge whose members change place as well as manner
-  (Grimm's voiceless stops to fricatives): no single modifier maps the
-  members in this feature model, so the group is not offered. A set law
-  over the members would state it; that is a question for the plan, not
-  done here.
+- A merge whose members change place as well as manner (Grimm's
+  voiceless stops to fricatives) has no single modifier in this feature
+  model. It falls back to a set law over the members. No knock-out here
+  is of that shape, so the fallback changes no count above; it is tested
+  on Grimm and on Verner's four fricatives.
 - False proposals rise slightly (101 vs 98 on dev, 104 vs 99 on eval),
   and time per induction rises from 0.14–0.15 s to 0.16–0.18 s.
 
@@ -129,3 +129,6 @@ On the 47 pairs the cascade derives, 6 of the 19 testable laws are fully
 recovered at 3, against 4 under I1: velar palatalisation before front
 vowels and the sibilant affrication are now stated over a bundle. On all
 108 pairs it stays at 2 of 19; residue from morphology still swamps it.
+With the set-law fallback the counts are unchanged, and the mean share
+of sets restored by the first candidate on the derived pairs rises from
+52% to 55%.

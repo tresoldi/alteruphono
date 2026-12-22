@@ -1016,7 +1016,12 @@ minimal bundle, proposed beside the members' own laws:
 - the same feature change, as p:b, t:d and k:g give
   `C[+stop,+voiceless] > @1[+voiced] / V _ V`;
 - deletions of consonants, or of vowels, as `C[+nasal] > :null: / # _`;
-- one target, as `C[+nasal] > m / _ #`.
+- one target, as `C[+nasal] > m / _ #`;
+- a shared core change whose members differ in other features, as
+  Grimm's p:f, t:θ, k:x (all lose stop and gain fricative, but p and t
+  change place too). The modifier of the core change is tried first;
+  where it does not map every member, the group falls back to a set law
+  over the members, `{k|p|t} > {x|f|θ}`.
 
 A group is kept only if its law, applied alone, maps every member.
 `Candidate.members` gives each member's gains, among the training and
@@ -1031,9 +1036,10 @@ for c in ind.best("merged"):
 ```
 
 A merged law whose gains come from one member is no better evidence than
-that member's own law, and the breakdown shows it. Grimm's p > f and t > θ
-change place as well as manner in this feature model, so no modifier maps
-the three voiceless stops and they are not merged.
+that member's own law, and the breakdown shows it. A set law and a
+modifier can both be proposed for overlapping groups (Verner's four
+fricatives as a set, the three that change only voicing as a modifier);
+they are scored side by side.
 
 The other extensions (multi-segment targets, chronology placement) are
 planned in docs/v2/INDUCTION-PLAN.md.
