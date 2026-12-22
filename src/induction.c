@@ -391,6 +391,7 @@ typedef struct ipattern {
     strvec support;
     strvec held;          /* held-out sets showing it (with merged laws asked for) */
     int merged;           /* I2: a group of substitutions with one feature change */
+    int staged;           /* I4: the focus read at an earlier stage (merged only with its like) */
     const char *ante, *post;
     size_t *members;      /* merged: the member patterns */
     size_t nmembers;
@@ -2411,6 +2412,7 @@ static ap_status stage_patterns(ap_induction *ind, const raw_occ *snb, size_t ns
         memset(pt, 0, sizeof(*pt));
         pt->derived = snb[lo].x;
         pt->attested = snb[lo].y;
+        pt->staged = 1;
         pt->nocc = n;
         pt->occ = (occurrence *)malloc((n ? n : 1) * sizeof(occurrence));
         if (pt->occ == NULL) {
@@ -2806,7 +2808,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
 {
     size_t n0 = ind->npatterns, i, j, nm;
     ap_labels *lost, *gained;
-    int *okc, *done, *cv;
+    int *okc, *done, *cv, *stg;
     size_t *mem;
     unsigned *kind;
     ap_status st = AP_OK;
@@ -2819,14 +2821,16 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
     done = (int *)calloc(n0, sizeof(int));
     cv = (int *)calloc(n0, sizeof(int));
     kind = (unsigned *)calloc(n0, sizeof(unsigned));
+    stg = (int *)calloc(n0, sizeof(int));
     mem = (size_t *)malloc(n0 * sizeof(size_t));
-    if (lost == NULL || gained == NULL || okc == NULL || done == NULL || cv == NULL || kind == NULL || mem == NULL) {
+    if (lost == NULL || gained == NULL || okc == NULL || done == NULL || cv == NULL || kind == NULL || mem == NULL || stg == NULL) {
         st = AP_ERR_OOM;
         goto out;
     }
     for (i = 0; st == AP_OK && i < n0; i++) {
         const ipattern *pt = &ind->patterns[i];
         kind[i] = pattern_kind(pt->derived, pt->attested);
+        stg[i] = pt->staged;
         if (kind[i] != AP_INDUCE_INSERTION) {
             cv[i] = cv_of(ctx, pt->derived);
         }
@@ -2841,7 +2845,8 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
             continue;
         }
         for (j = i, nm = 0; j < n0; j++) {
-            if (okc[j] && !done[j] && api_labels_equal(&lost[j], &lost[i]) && api_labels_equal(&gained[j], &gained[i])) {
+            if (okc[j] && !done[j] && stg[j] == stg[i] && api_labels_equal(&lost[j], &lost[i])
+                && api_labels_equal(&gained[j], &gained[i])) {
                 mem[nm++] = j;
                 done[j] = 1;
             }
@@ -2870,11 +2875,12 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         free(posts[0]);
         free(posts[1]);
     }
-    /* deletions, consonants and vowels apart */
-    for (i = 1; st == AP_OK && i <= 2; i++) {
+    /* deletions, consonants and vowels apart (and patterns read at an
+     * earlier stage apart from the derived forms') */
+    for (i = 1; st == AP_OK && i <= 4; i++) {
         const char *post = ":null:";
         for (j = 0, nm = 0; j < n0; j++) {
-            if (kind[j] == AP_INDUCE_DELETION && cv[j] == (int)i) {
+            if (kind[j] == AP_INDUCE_DELETION && cv[j] == (int)((i + 1) / 2) && stg[j] == (int)((i + 1) % 2)) {
                 mem[nm++] = j;
             }
         }
@@ -2890,7 +2896,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         }
         for (c = 1; st == AP_OK && c <= 2; c++) {
             for (j = i, nm = 0; j < n0; j++) {
-                if (kind[j] == AP_INDUCE_SUBSTITUTION && cv[j] == c
+                if (kind[j] == AP_INDUCE_SUBSTITUTION && cv[j] == c && stg[j] == stg[i]
                     && strcmp(ind->patterns[j].attested, ind->patterns[i].attested) == 0) {
                     mem[nm++] = j;
                     done[j] = 1;
@@ -2919,7 +2925,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         for (j = i + 1; j < n0; j++) {
             ap_labels nl, ng;
             int clash = 0;
-            if (!okc[j] || done[j] || cv[j] != cv[i]) {
+            if (!okc[j] || done[j] || cv[j] != cv[i] || stg[j] != stg[i]) {
                 continue;
             }
             for (w = 0; w < AP_LABEL_WORDS; w++) {
@@ -3047,6 +3053,7 @@ out:
     free(done);
     free(cv);
     free(kind);
+    free(stg);
     free(mem);
     return st;
 }
