@@ -1,0 +1,193 @@
+/* Law induction (include/alteruphono.h, "law induction from residue"): the
+ * reflex table, the class pack, splits, candidates and their scores. The
+ * laws are illustrative; tests/test_induction_parity.py checks the C search
+ * against the Python reference on random tables. */
+
+#include "helpers.h"
+
+static size_t form(ap_context *ctx, const char *text, ap_seg *buf, size_t cap)
+{
+    size_t n = 0;
+    if (ap_parse_sequence(ctx, text, buf, cap, &n, NULL) != AP_OK) {
+        return (size_t)-1;
+    }
+    return n;
+}
+
+static void add(ap_context *ctx, ap_reflex_table *t, const char *id, const char *proto, const char *refl)
+{
+    ap_seg p[32], a[32];
+    size_t pl = form(ctx, proto, p, 32), al = form(ctx, refl, a, 32);
+    CHECK(ap_reflex_table_add(t, id, p, pl, a, al) == AP_OK);
+}
+
+static int has(const char *const *ids, size_t n, const char *id)
+{
+    size_t i;
+    for (i = 0; i < n; i++) {
+        if (strcmp(ids[i], id) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int main(void)
+{
+    ap_context *ctx = test_context();
+    ap_cascade *given = NULL, *empty = NULL;
+    ap_reflex_table *t = NULL, *t2 = NULL;
+    ap_class_pack *pack = NULL;
+    ap_induction *ind = NULL, *again = NULL;
+    ap_induce_options o;
+    ap_induce_candidate c;
+    const char *vowels[] = { "a", "e", "i", "o", "u" };
+    const char *cons[] = { "p", "t", "k", "b", "l", "m", "n", "r", "s" };
+    const char *held[] = { "s01", "s05", "s09", "s11" };
+    const char *const *ids, *const *ids2;
+    const char *d, *a, *sid, *left, *right;
+    size_t n, n2, i;
+    ap_seg buf[8];
+
+    /* truth: p > b / V _ V, u > o / _ #; the given cascade lacks the first */
+    CHECK(ap_cascade_new("West", &given) == AP_OK);
+    CHECK(ap_cascade_add(given, ctx, "u > o / _ #", "final-u", NULL, NULL, NULL, NULL) == AP_OK);
+    CHECK(ap_reflex_table_new(&t) == AP_OK);
+    add(ctx, t, "s00", "l u p u", "l u b o");
+    add(ctx, t, "s01", "a p a", "a b a");
+    add(ctx, t, "s02", "k a p i", "k a b i");
+    add(ctx, t, "s03", "t i p e", "t i b e");
+    add(ctx, t, "s04", "p a t a", "p a t a");
+    add(ctx, t, "s05", "s u p a", "s u b a");
+    add(ctx, t, "s06", "m e p o", "m e b o");
+    add(ctx, t, "s07", "p i k u", "p i k o");
+    add(ctx, t, "s08", "n a p u", "n a b o");
+    add(ctx, t, "s09", "r o p e", "r o b e");
+    add(ctx, t, "s10", "p u l a", "p u l a");
+    add(ctx, t, "s11", "k i p a", "k i b a");
+    CHECK(ap_reflex_table_count(t) == 12);
+
+    /* the table refuses a repeated id and an empty reflex */
+    n = form(ctx, "a", buf, 8);
+    CHECK(ap_reflex_table_add(t, "s00", buf, n, buf, n) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_reflex_table_add(t, "x", buf, n, buf, 0) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_reflex_table_add(t, "", buf, n, buf, n) == AP_ERR_INVALID_ARGUMENT);
+
+    CHECK(ap_class_pack_new(100, &pack) == AP_OK);
+    CHECK(ap_class_pack_add(pack, "V", vowels, 5) == AP_OK);
+    CHECK(ap_class_pack_add(pack, "C", cons, 9) == AP_OK);
+    CHECK(ap_class_pack_add(pack, "V", vowels, 5) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_class_pack_add(pack, "EMPTY", NULL, 0) == AP_OK); /* ignored */
+
+    /* explicit held-out sets */
+    CHECK(ap_induce(ctx, given, t, held, 4, pack, NULL, &ind) == AP_OK);
+    CHECK(ap_induction_sets(ind, AP_INDUCE_TRAIN_SETS, &ids, &n) == AP_OK && n == 8);
+    CHECK(ap_induction_sets(ind, AP_INDUCE_HELD_OUT_SETS, &ids2, &n2) == AP_OK && n2 == 4);
+    CHECK(strcmp(ids2[0], "s01") == 0 && strcmp(ids2[3], "s11") == 0);
+    for (i = 0; i < n; i++) {
+        CHECK(!has(ids2, n2, ids[i]));
+    }
+    CHECK(ap_induction_regular(ind, 0) == 3 && ap_induction_regular(ind, 1) == 0);
+    CHECK(ap_induction_examined(ind) > 0);
+    CHECK(ap_induction_candidate_count(ind) >= 1);
+    CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+    CHECK(strcmp(c.derived, "p") == 0 && strcmp(c.attested, "b") == 0);
+    CHECK(strcmp(c.left, "V") == 0);
+    CHECK(c.train.broken == 0 && c.train.residue_created == 0 && c.train.gained == 5);
+    CHECK(c.has_held_out && c.held_out.gained == 4 && c.held_out.broken == 0);
+    CHECK(c.tied > 1); /* "V _" and "V _ V" cannot be told apart here */
+    CHECK(ap_induction_candidate_sets(ind, 0, AP_INDUCE_SUPPORT, &ids, &n) == AP_OK && n == 5);
+    CHECK(ap_induction_candidate_sets(ind, 0, AP_INDUCE_HELD_OUT_GAINED, &ids, &n) == AP_OK && n == 4);
+    CHECK(ap_induction_occurrence_count(ind, c.pattern) == 5);
+    CHECK(ap_induction_occurrence(ind, c.pattern, 0, &sid, &left, &right) == AP_OK);
+    CHECK(strcmp(sid, "s00") == 0 && strcmp(left, "u") == 0 && strcmp(right, "o") == 0); /* after u > o */
+    for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+        CHECK(ap_induction_candidate(ind, i, &c) == AP_OK);
+        CHECK(strcmp(c.rule, "p > b") != 0); /* breaks initial p (pata, pula) */
+    }
+    CHECK(ap_induction_candidate(ind, 999, &c) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_induction_candidate_sets(ind, 0, AP_INDUCE_TRAIN_SETS, &ids, &n) == AP_ERR_INVALID_ARGUMENT);
+    ap_induction_free(ind);
+    ind = NULL;
+
+    /* the seeded split is reproducible, and a fraction of 0 holds out nothing */
+    ap_induce_options_init(&o);
+    CHECK(o.min_support == 2 && o.top == 3);
+    o.seed = 7;
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &again) == AP_OK);
+    CHECK(ap_induction_sets(ind, AP_INDUCE_HELD_OUT_SETS, &ids, &n) == AP_OK);
+    CHECK(ap_induction_sets(again, AP_INDUCE_HELD_OUT_SETS, &ids2, &n2) == AP_OK);
+    CHECK(n == 4 && n2 == 4); /* round(0.3 * 12) */
+    for (i = 0; i < n; i++) {
+        CHECK(strcmp(ids[i], ids2[i]) == 0);
+    }
+    ap_induction_free(ind);
+    ap_induction_free(again);
+    ind = again = NULL;
+    o.held_out_fraction = 0.0;
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK && !c.has_held_out);
+    ap_induction_free(ind);
+    ind = NULL;
+
+    /* deletions are induced, insertions listed */
+    CHECK(ap_cascade_new("D", &empty) == AP_OK);
+    CHECK(ap_reflex_table_new(&t2) == AP_OK);
+    add(ctx, t2, "a", "k a t", "k a");
+    add(ctx, t2, "b", "p o t", "p o");
+    add(ctx, t2, "c", "t a k", "t a k");
+    add(ctx, t2, "d", "m i s a", "m i s a");
+    add(ctx, t2, "e", "s e", "s e t");
+    add(ctx, t2, "f", "n o", "n o t");
+    add(ctx, t2, "g", "a t a", "a t a");
+    ap_induce_options_init(&o);
+    o.held_out_fraction = 0.0;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+    CHECK(strcmp(c.rule, "t > :null: / _ #") == 0 && strcmp(c.attested, "-") == 0);
+    CHECK(ap_induction_uninduced_count(ind) == 1);
+    CHECK(ap_induction_uninduced(ind, 0, &d, &a, &ids, &n) == AP_OK);
+    CHECK(strcmp(d, "-") == 0 && strcmp(a, "t") == 0 && n == 2);
+    CHECK(strcmp(ids[0], "e") == 0 && strcmp(ids[1], "f") == 0);
+    ap_induction_free(ind);
+    ind = NULL;
+
+    /* min_support: a correspondence in one set needs min_support 1 */
+    o.min_support = 3;
+    CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_candidate_count(ind) == 0 && ap_induction_uninduced_count(ind) == 0);
+    ap_induction_free(ind);
+    ind = NULL;
+
+    /* guards */
+    ap_induce_options_init(&o);
+    o.top = 0;
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT && ind == NULL);
+    ap_induce_options_init(&o);
+    o.held_out_fraction = 1.0;
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    {
+        const char *unknown[] = { "nope" };
+        const char *everything[] = { "s00", "s01", "s02", "s03", "s04", "s05",
+                                     "s06", "s07", "s08", "s09", "s10", "s11" };
+        CHECK(ap_induce(ctx, given, t, unknown, 1, pack, NULL, &ind) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_induce(ctx, given, t, everything, 12, pack, NULL, &ind) == AP_ERR_INVALID_ARGUMENT);
+    }
+    ap_induce_options_init(&o);
+    o.struct_size = 4;
+    CHECK(ap_induce(ctx, given, t, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_induce(ctx, given, t, held, 4, NULL, NULL, &ind) == AP_ERR_INVALID_ARGUMENT);
+    CHECK(ap_induce(NULL, given, t, held, 4, pack, NULL, &ind) == AP_ERR_INVALID_ARGUMENT);
+    ap_induction_free(NULL);
+    ap_reflex_table_free(NULL);
+    ap_class_pack_free(NULL);
+
+    ap_class_pack_free(pack);
+    ap_reflex_table_free(t);
+    ap_reflex_table_free(t2);
+    ap_cascade_free(given);
+    ap_cascade_free(empty);
+    ap_context_free(ctx);
+    return test_finish("induction");
+}

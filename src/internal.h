@@ -100,6 +100,11 @@ struct ap_context {
     int cat_stress, cat_contour;
     uint32_t lab_stress, lab_stress2;
     uint32_t lab_tone_derived[6]; /* tone, H, M, L, rising, falling */
+    /* merkmal distances between segments, for the residue alignment:
+     * open addressing on the unordered pair of ids (0 = empty slot) */
+    uint64_t *dist_keys;
+    double *dist_vals;
+    size_t dist_capacity, dist_count;
     int prosody_hint;             /* how the last modifier wrote a tone: 0 not, 1 by name, 2 by number */
 
     /* classes */

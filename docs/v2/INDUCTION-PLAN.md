@@ -1,6 +1,8 @@
 # Plan: the induction extensions (I0–I4)
 
-Status: **plan, not implemented** (2026-12-22). It follows C3
+Status: **I0a done** (2026-12-22): C3 runs in C, with results identical to the Python it replaced (§2.1). I0b onwards not started.
+
+Planned 2026-12-22. It follows C3
 (`alteruphono.induction.induce_laws`, ROADMAP C3) and the decisions Tiago
 took on 2026-12-22, listed in §1. Where this plan and the ROADMAP's summary
 differ, this plan holds.
@@ -113,6 +115,37 @@ The test is byte-identical output on:
 
 **Checks**, as for every milestone: gcc `-Werror`, ASan and UBSan, and a
 new fuzzer, `fuzz_induce`, over small tables and cascades.
+
+**Done (I0a, 2026-12-22).**
+- `src/induction.c` and the ABI above, with options `min_support`, `top`,
+  `held_out_fraction` and `seed`. The extension fields (`kinds`,
+  `placement`, …) are added by their milestones.
+- `ap_induction_occurrence` gives each correspondence's training
+  environments. The wrapper needs them for the change model's direction,
+  which stays in Python.
+- **Parity:** identical results on `tests/test_induction.py`, on a seeded
+  stream of 120 random tables in `tests/test_induction_parity.py` (66 of
+  which induce a law), and on a 2000-case stream with new seeds, run once
+  (2000 identical, 963 inducing). The tables come from templated and
+  catalogue laws, with one law that did work knocked out and 15% of
+  reflexes perturbed. The 0.3 split is checked through the wrapper, which
+  computes it.
+- **Checks:** a C unit test (`tests/c/test_induction.c`), ASan/UBSan (which
+  caught a `qsort` on a NULL array, fixed), and `fuzz_induce`: 28,590 runs
+  in 150 s, no failures.
+- **Speed.** Profiling showed merkmal's segment distance at about a
+  quarter of the time, computed afresh for every aligned pair. It is now
+  cached per pair of segment ids in the context; the result cannot change.
+  On the 120-case stream: the Python reference took 11.7 s before the
+  cache; with the cache, the reference takes 2.7 s and the C port 1.3 s.
+  On one 300-set table the two are level, at about 0.6 s, because nearly
+  all the time is in derivation, which both share.
+- **C3 behaviours kept, for identical results**, to be revisited as
+  opt-in options in I1:
+  - a candidate is scored in a cascade of its own, without the given
+    cascade's `max_onset` or tags;
+  - a set whose derived form is empty makes the induction raise
+    (`ValueError`; `AP_ERR_INVALID_ARGUMENT` in C).
 
 ### 2.2 The benchmark harness
 

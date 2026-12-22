@@ -953,6 +953,32 @@ proto = reconstruct_proto(
 )
 ```
 
+### 7.7 Law Induction from Residue
+
+`alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade
+leaves unexplained (ROADMAP C3). The cognate sets are split, seeded, into
+training and held-out sets. Candidates `x > y / L _ R` come from the training
+residue only, ranked on training, and scored once on the held-out sets. The
+held-out numbers never feed back into the ranking. Environments the training
+sets cannot tell apart are counted as ties, not resolved.
+
+```python
+from alteruphono.derivation import Cascade
+from alteruphono.induction import induce_laws
+
+ind = induce_laws(Cascade("West").add("u > o / _ #"), protos, reflexes, seed=1)
+for c in ind.best():
+    print(c.law.rule, c.train, c.held_out, c.tied)
+```
+
+The search runs in the C engine (`ap_induce`, include/alteruphono.h), so
+callers outside Python get the same induction. With the same split, C and
+Python give identical results. The Python wrapper passes its seeded split as
+explicit set ids. A C caller can instead ask for a fraction and a seed;
+that split is drawn with SplitMix64 and differs from Python's. The
+extensions (insertions, feature bundles, multi-segment targets, chronology
+placement) are planned in docs/v2/INDUCTION-PLAN.md.
+
 ---
 
 ## 8. Prosody and Syllabification

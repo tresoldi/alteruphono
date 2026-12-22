@@ -1210,6 +1210,215 @@ static PyObject *cascade_check(PyObject *self, PyObject *args)
     return Py_BuildValue("(NNN)", stages, att, res);
 }
 
+static PyObject *str_tuple(const char *const *v, size_t n)
+{
+    PyObject *t = PyTuple_New((Py_ssize_t)n);
+    size_t i;
+    for (i = 0; t != NULL && i < n; i++) {
+        PyObject *u = PyUnicode_FromString(v[i]);
+        if (u == NULL) {
+            Py_CLEAR(t);
+            break;
+        }
+        PyTuple_SetItem(t, (Py_ssize_t)i, u);
+    }
+    return t;
+}
+
+static PyObject *induce_score(const ap_induction *ind, size_t i, const ap_induce_score *s, ap_induce_list g,
+                              ap_induce_list b)
+{
+    const char *const *gv, *const *bv;
+    size_t gn, bn;
+    ap_induction_candidate_sets(ind, i, g, &gv, &gn);
+    ap_induction_candidate_sets(ind, i, b, &bv, &bn);
+    return Py_BuildValue("(nNNnn)", (Py_ssize_t)s->sets, str_tuple(gv, gn), str_tuple(bv, bn),
+                         (Py_ssize_t)s->residue_removed, (Py_ssize_t)s->residue_created);
+}
+
+/* induce(ctx, cascade, [(set id, proto ids, attested ids)], held-out ids,
+ *        [(class, [members])], universe size, min_support, top)
+ * -> (train ids, held-out ids, train regular, held-out regular, examined,
+ *     [(rule, derived, attested, left, right, generality, tied, support,
+ *       train score, held-out score | None, [(left, right)])],
+ *     [(derived, attested, support)]) */
+static PyObject *induce(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *rows, *held, *classes, *res = NULL, *cands = NULL, *unind = NULL;
+    Py_ssize_t universe, min_support, top, i, nrows, ncls;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_reflex_table *t = NULL;
+    ap_class_pack *pack = NULL;
+    ap_induction *ind = NULL;
+    ap_induce_options o;
+    const char **hv = NULL;
+    size_t nh = 0, k;
+    ap_status st = AP_OK;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOOOOnnn", &cap, &ccap, &rows, &held, &classes, &universe, &min_support, &top)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
+        return NULL;
+    }
+    if (universe < 0 || min_support < 1 || top < 1) {
+        PyErr_SetString(PyExc_ValueError, "universe, min_support and top out of range");
+        return NULL;
+    }
+    if (ap_reflex_table_new(&t) != AP_OK || ap_class_pack_new((size_t)universe, &pack) != AP_OK) {
+        ap_reflex_table_free(t);
+        return PyErr_NoMemory();
+    }
+    if ((nrows = PySequence_Size(rows)) < 0) {
+        goto fail;
+    }
+    for (i = 0; i < nrows; i++) {
+        PyObject *r = PySequence_GetItem(rows, i), *sid, *pr, *at;
+        ap_seg *p = NULL, *a = NULL;
+        size_t pl = 0, al = 0;
+        const char *sv;
+        if (r == NULL) {
+            goto fail;
+        }
+        sid = PySequence_GetItem(r, 0);
+        pr = PySequence_GetItem(r, 1);
+        at = PySequence_GetItem(r, 2);
+        Py_DECREF(r);
+        sv = sid == NULL ? NULL : PyUnicode_AsUTF8AndSize(sid, NULL);
+        if (sv != NULL && pr != NULL && at != NULL && (p = list_to_ids(pr, &pl)) != NULL
+            && (a = list_to_ids(at, &al)) != NULL) {
+            st = ap_reflex_table_add(t, sv, p, pl, a, al);
+        }
+        free(p);
+        free(a);
+        Py_XDECREF(pr);
+        Py_XDECREF(at);
+        Py_XDECREF(sid);
+        if (PyErr_Occurred()) {
+            goto fail;
+        }
+        if (st != AP_OK) {
+            raise_status(st, NULL, PyExc_ValueError);
+            goto fail;
+        }
+    }
+    if ((ncls = PySequence_Size(classes)) < 0) {
+        goto fail;
+    }
+    for (i = 0; i < ncls; i++) {
+        PyObject *r = PySequence_GetItem(classes, i), *name = NULL, *mem = NULL;
+        const char **mv = NULL;
+        const char *nm = NULL;
+        size_t nm_count = 0;
+        if (r == NULL) {
+            goto fail;
+        }
+        name = PySequence_GetItem(r, 0);
+        mem = PySequence_GetItem(r, 1);
+        Py_DECREF(r);
+        if (name != NULL) {
+            nm = PyUnicode_AsUTF8AndSize(name, NULL);
+        }
+        if (nm != NULL && mem != NULL) {
+            mv = str_array(mem, &nm_count);
+        }
+        if (mv != NULL) {
+            st = ap_class_pack_add(pack, nm, mv, nm_count);
+        }
+        free((void *)mv);
+        Py_XDECREF(name);
+        Py_XDECREF(mem);
+        if (PyErr_Occurred()) {
+            goto fail;
+        }
+        if (st != AP_OK) {
+            raise_status(st, NULL, PyExc_ValueError);
+            goto fail;
+        }
+    }
+    if ((hv = str_array(held, &nh)) == NULL) {
+        goto fail;
+    }
+    ap_induce_options_init(&o);
+    o.min_support = (size_t)min_support;
+    o.top = (size_t)top;
+    st = ap_induce(n->ctx, c, t, hv, nh, pack, &o, &ind);
+    if (st != AP_OK) {
+        raise_status(st, NULL, PyExc_ValueError);
+        goto fail;
+    }
+    cands = PyList_New((Py_ssize_t)ap_induction_candidate_count(ind));
+    for (k = 0; cands != NULL && k < ap_induction_candidate_count(ind); k++) {
+        ap_induce_candidate cd;
+        const char *const *sv;
+        size_t sn, j;
+        PyObject *occ, *item, *heldsc;
+        ap_induction_candidate(ind, k, &cd);
+        ap_induction_candidate_sets(ind, k, AP_INDUCE_SUPPORT, &sv, &sn);
+        occ = PyList_New((Py_ssize_t)ap_induction_occurrence_count(ind, cd.pattern));
+        for (j = 0; occ != NULL && j < ap_induction_occurrence_count(ind, cd.pattern); j++) {
+            const char *os, *ol, *orr;
+            PyObject *e;
+            ap_induction_occurrence(ind, cd.pattern, j, &os, &ol, &orr);
+            if ((e = Py_BuildValue("(ss)", ol, orr)) == NULL) {
+                Py_CLEAR(occ);
+                break;
+            }
+            PyList_SetItem(occ, (Py_ssize_t)j, e);
+        }
+        if (cd.has_held_out) {
+            heldsc = induce_score(ind, k, &cd.held_out, AP_INDUCE_HELD_OUT_GAINED, AP_INDUCE_HELD_OUT_BROKEN);
+        } else {
+            Py_INCREF(Py_None);
+            heldsc = Py_None;
+        }
+        item = occ == NULL || heldsc == NULL ? NULL
+            : Py_BuildValue("(sssssnnNNNN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
+                            (Py_ssize_t)cd.generality, (Py_ssize_t)cd.tied, str_tuple(sv, sn),
+                            induce_score(ind, k, &cd.train, AP_INDUCE_TRAIN_GAINED, AP_INDUCE_TRAIN_BROKEN),
+                            heldsc, occ);
+        if (item == NULL) {
+            if (occ == NULL || heldsc == NULL) {
+                Py_XDECREF(occ);
+                Py_XDECREF(heldsc);
+            }
+            Py_CLEAR(cands);
+            break;
+        }
+        PyList_SetItem(cands, (Py_ssize_t)k, item);
+    }
+    unind = cands == NULL ? NULL : PyList_New((Py_ssize_t)ap_induction_uninduced_count(ind));
+    for (k = 0; unind != NULL && k < ap_induction_uninduced_count(ind); k++) {
+        const char *d, *a, *const *sv;
+        size_t sn;
+        PyObject *e;
+        ap_induction_uninduced(ind, k, &d, &a, &sv, &sn);
+        if ((e = Py_BuildValue("(ssN)", d, a, str_tuple(sv, sn))) == NULL) {
+            Py_CLEAR(unind);
+            break;
+        }
+        PyList_SetItem(unind, (Py_ssize_t)k, e);
+    }
+    if (cands != NULL && unind != NULL) {
+        const char *const *tv, *const *hv2;
+        size_t tn, hn;
+        ap_induction_sets(ind, AP_INDUCE_TRAIN_SETS, &tv, &tn);
+        ap_induction_sets(ind, AP_INDUCE_HELD_OUT_SETS, &hv2, &hn);
+        res = Py_BuildValue("(NNnnnNN)", str_tuple(tv, tn), str_tuple(hv2, hn),
+                            (Py_ssize_t)ap_induction_regular(ind, 0), (Py_ssize_t)ap_induction_regular(ind, 1),
+                            (Py_ssize_t)ap_induction_examined(ind), cands, unind);
+        cands = unind = NULL;
+    }
+fail:
+    Py_XDECREF(cands);
+    Py_XDECREF(unind);
+    free((void *)hv);
+    ap_induction_free(ind);
+    ap_class_pack_free(pack);
+    ap_reflex_table_free(t);
+    return res;
+}
+
 static PyObject *segment_distance(PyObject *self, PyObject *args)
 {
     PyObject *cap;
@@ -1455,6 +1664,8 @@ static PyMethodDef methods[] = {
     { "cascade_derive", cascade_derive, METH_VARARGS, "cascade_derive(ctx, cascade, ids[, tags]) -> stages" },
     { "cascade_antecedents", cascade_antecedents, METH_VARARGS, "cascade_antecedents(ctx, cascade, ids, limit[, tags]) -> (forms, complete)" },
     { "cascade_check", cascade_check, METH_VARARGS, "cascade_check(ctx, cascade, proto, attested, gap[, tags]) -> (stages, attested, residue)" },
+    { "induce", induce, METH_VARARGS,
+      "induce(ctx, cascade, rows, held_out, classes, universe, min_support, top) -> induction" },
     { "segment_distance", segment_distance, METH_VARARGS, "segment_distance(ctx, a, b) -> float | None" },
     { "class_features", class_features, METH_VARARGS, "class_features(ctx, name) -> labels | None" },
     { "features_grapheme", features_grapheme, METH_VARARGS, "features_grapheme(ctx, labels) -> str | None" },

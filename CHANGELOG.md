@@ -4,6 +4,16 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Law induction in C (docs/v2/INDUCTION-PLAN.md, I0a)
+- `ap_induce` (`src/induction.c`) runs C3's search: `ap_reflex_table_*`,
+  `ap_class_pack_*`, `ap_induce_options`, and accessors for the sets, candidates,
+  scores, uninduced correspondences and occurrences. `induce_laws` is now a thin wrapper.
+  On the same split, its results are identical to the Python it replaced
+  (`tests/induction_reference.py`, `tests/test_induction_parity.py`). New fuzzer
+  `fuzz_induce`.
+- The residue alignment caches merkmal's segment distances per pair of segments, so
+  `check`, audits and induction are several times faster; no result changes.
+
 ### Stress, tone and morphology (docs/ROADMAP.md, N3; guide §2.5)
 - Stress and tone are features of the vowel, read from its marks (`src/prosody.c`):
   `ˈa`/`ˌa` give `stress`/`secondary_stress`; IPA tone diacritics, Chao letters and
