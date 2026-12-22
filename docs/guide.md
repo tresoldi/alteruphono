@@ -1041,8 +1041,23 @@ modifier can both be proposed for overlapping groups (Verner's four
 fricatives as a set, the three that change only voicing as a modifier);
 they are scored side by side.
 
-The other extensions (multi-segment targets, chronology placement) are
-planned in docs/v2/INDUCTION-PLAN.md.
+The `"multi-segment"` kind reads adjacent residue in one form as a single
+change, a run, and proposes it beside its one-segment parts:
+
+- two to two, `n t > l d`;
+- fusion, `a i > e`;
+- fission, `o > w a` (`o > w o` is an insertion of w, and is induced as one);
+- metathesis, written `a r > @2 @1`.
+
+A run's sides are its segments without the alignment's gaps, so a change
+the alignment writes in two ways is one pattern. Where a metathesis comes
+out as an insertion and a deletion (`t a k a > t a a k`, the moved vowel
+equal to its other neighbour), it is read back as the swap. With
+`"merged"` also asked for, metatheses of segments of the same kinds are
+grouped over each position's bundle: the pairs of a final
+consonant-vowel swap give `C V > @2 @1 / _ #`.
+
+Chronology placement is planned in docs/v2/INDUCTION-PLAN.md.
 
 ---
 

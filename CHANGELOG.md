@@ -4,6 +4,21 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Multi-segment targets in law induction (docs/v2/INDUCTION-PLAN.md, I3)
+- The `"multi-segment"` kind (`AP_INDUCE_MULTI`): adjacent residue of one form is read
+  as one change, a run, proposed beside its one-segment parts: two to two, fusion
+  `a i > e`, fission `o > w a`, and metathesis `a r > @2 @1`. A run's sides drop the
+  alignment's gaps, so one change aligned two ways is one pattern; a metathesis the
+  alignment writes as an insertion and a deletion is read back as the swap.
+- With `"merged"` also asked for, metatheses of segments of the same kinds are grouped
+  over each position's bundle (`C V > @2 @1 / _ #`).
+- Benchmark (`docs/v2/bench/induction-I3.md`): multi-segment knock-outs go from 4–10% to
+  55–74% fully recovered at 3 (fusion 0% to 58–86%, metathesis 0% to 50–67%); false
+  proposals rise (120 vs 101 on dev). Latin > Spanish, derived pairs: 7 of 19 laws,
+  from 6; diphthongisation now restores half its sets. `run.py` records the share of
+  a knock-out's residue sets its best run is seen in.
+- Defaults unchanged (2000 random tables identical).
+
 ### Feature bundles and merged laws in law induction (docs/v2/INDUCTION-PLAN.md, I2)
 - `induce_laws(..., environments=...)` and `ap_induce_options.environments`
   (`AP_INDUCE_ENV_CLASSES`, the default, and `AP_INDUCE_ENV_BUNDLES`): with bundles, a

@@ -169,6 +169,11 @@ def knockouts(family, options, mix=0.0):
                               and sum(m.held_out_gained > 0 for m in c.members) == 1),
             "merged_none": sum(1 for c in best if c.members
                                and not any(m.held_out_gained for m in c.members)),
+            # I3: the share of the residue sets the best run supports (1.0 = the
+            # run is seen in every set; less = support split, by alignment ties
+            # or by the run reaching past two segments)
+            "run_share": max((len(c.support) / train_res for c in cands if c.kind == "multi-segment"),
+                             default=None) if train_res else None,
         }
         rows.append(row)
     return rows, len(laws)

@@ -35,7 +35,9 @@ attested where nothing was derived, ``:null: > y / L _ R``) and ``"merged"``
 (I2: substitutions sharing one feature change, such as p:b, t:d and k:g,
 as one law ``X[...] > @1[...]``, its focus the members' minimal bundle,
 proposed beside its parts; ``Candidate.members`` gives each member's gains,
-so a merged law carried by one member shows as such). The default is
+so a merged law carried by one member shows as such), and ``"multi-segment"``
+(I3: adjacent residue of one form as one change, ``x1 x2 > y1 y2``, fusion,
+fission or metathesis ``x1 x2 > @2 @1``, beside its one-segment parts). The default is
 substitutions and deletions, as before insertions were added
 (docs/v2/INDUCTION-PLAN.md, I1). An insertion's environment is its two
 neighbours, and at least one slot is conditioned: with both unconditioned
@@ -79,7 +81,7 @@ from alteruphono.derivation import Cascade, Law, _ids, _split
 from alteruphono.resources import load_graphemes, sound_class_graphemes
 
 ANY = ""  # an unconditioned slot
-KINDS = {"substitution": 1, "deletion": 2, "insertion": 4, "merged": 8}  # the C engine's AP_INDUCE_* bits
+KINDS = {"substitution": 1, "deletion": 2, "insertion": 4, "merged": 8, "multi-segment": 16}  # the C engine's AP_INDUCE_* bits
 DEFAULT_KINDS = ("substitution", "deletion")
 ENVIRONMENTS = {"classes": 1, "bundles": 2}  # AP_INDUCE_ENV_* bits
 DEFAULT_ENVIRONMENTS = ("classes",)
@@ -130,9 +132,11 @@ class Candidate:
 
     @property
     def kind(self) -> str:
-        """substitution, deletion, insertion or merged."""
+        """substitution, deletion, insertion, merged or multi-segment."""
         if self.members:
             return "merged"
+        if " " in self.pattern[0] or " " in self.pattern[1]:
+            return "multi-segment"
         if self.pattern[0] == "-":
             return "insertion"
         return "deletion" if self.pattern[1] == "-" else "substitution"
@@ -258,7 +262,7 @@ def induce_laws(
     result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
     directions: dict[tuple[str, str], tuple[float, float] | None] = {}
     for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems in cands:
-        if mems:  # the change model scores one segment pair, not a merged law
+        if mems or " " in x or " " in y:  # the change model scores one segment pair only
             direction = None
         else:
             if (x, y) not in directions:
