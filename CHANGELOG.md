@@ -4,6 +4,16 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Zero-or-more quantifier (N4)
+- `C*` matches zero or more segments, greedily (forward and backward, C and Python).
+  Before, `C*` parsed as a grapheme named "C*" and matched nothing. No rule in the
+  catalogue or blindrec's stream uses it. Tests `tests/test_notation_n4.py`.
+
+### Latin > Spanish benchmark (docs/v2/INDUCTION-PLAN.md, I0c)
+- `scripts/bench/induction/latin_spanish.py`: Penny's laws as a 47-law cascade over
+  IE-CoR's 108 Latin–Spanish cognate pairs: regular rate, testable laws, and C3's
+  knock-outs. Report `docs/v2/bench/induction-I0c.md`.
+
 ### Law induction in C (docs/v2/INDUCTION-PLAN.md, I0a)
 - `ap_induce` (`src/induction.c`) runs C3's search: `ap_reflex_table_*`,
   `ap_class_pack_*`, `ap_induce_options`, and accessors for the sets, candidates,

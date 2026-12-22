@@ -1,6 +1,6 @@
 # Plan: the induction extensions (I0–I4)
 
-Status: **I0a and I0b done** (2026-12-22). C3 runs in C, with results identical to the Python it replaced (§2.1). The knock-out benchmark runs, and C3's baseline is recorded (§2.3). I0c onwards not started.
+Status: **I0 done** (2026-12-22). C3 runs in C, with results identical to the Python it replaced (§2.1). The knock-out benchmark runs, and C3's baseline is recorded (§2.3). The Latin > Spanish cascade gives 47 of 108 IE-CoR pairs, and C3's knock-outs on them are recorded (§2.4). I1 is next.
 
 Planned 2026-12-22. It follows C3
 (`alteruphono.induction.induce_laws`, ROADMAP C3) and the decisions Tiago
@@ -236,7 +236,12 @@ What it shows:
   1800 dev laws are one segment to one segment, or a deletion. The 2–3
   "multi-segment" knock-outs per split are one-segment laws whose
   alignment happens to look like a run. **The mixture alone cannot
-  measure I1 or I3;** the open decision is in §3.
+  measure I1 or I3.** Decision (Tiago, 2026-12-22): add our own templated
+  laws (prothesis, anaptyxis, epenthesis, metathesis, fusion, fission,
+  over each family's inventory), plus the 70 multi-segment rules of
+  alteruphono's catalogue. They are mixed into the families at a fixed
+  rate beside the blindrec laws. These laws are licence-clean and can be
+  committed. Built at the start of I1, after I0c.
 
 ### 2.4 The real check: Latin > Spanish
 
@@ -255,6 +260,51 @@ hidden.
 **Expected weakness, stated in advance.** Real residue mixes missing laws
 with loans, analogy and learned words. Low recovery here is a measurement
 of that mix, not necessarily a fault of the engine.
+
+**I0c done (2026-12-22).** `scripts/bench/induction/latin_spanish.py`;
+report `docs/v2/bench/induction-I0c.md` (IE-CoR is CC BY 4.0, so the
+failing pairs are listed; rule texts stay local, as the licence guard
+requires).
+
+- The cascade has 47 laws, 46 with a Penny page: the accent (p. 41), the
+  vowel mergers (pp. 54–57), hiatus and syncope (pp. 59–60), the palatals
+  (pp. 63–73), lenition (pp. 77–81), final consonants and apocope (pp. 58,
+  85), prothesis (p. 43), f- (p. 90), and the modern sibilants and yeísmo
+  (pp. 98, 106). One law is ancillary (quattuor's -u-). Penny's text was
+  read from the PDF. The laws' quotes go into histling's `penny-laws.md`.
+- Inputs need three declared steps:
+  - notation: kʷ is read as k w, e̯ as j, and single r as ɾ;
+  - three mechanical oblique-stem substitutions on IE-CoR's citation
+    forms (-us, -is, unstressed -ere), applied to 45 pairs;
+  - stress marks are removed before comparison.
+- **Regular rate: 47 of 108 pairs (44%).** Of the 61 failures, 26 are
+  citation forms with no mechanical oblique stem (third-declension
+  nominatives: mōns, nox, carō…) and 5 are suffixed or compound Spanish
+  forms. The remaining 30 are within 1–3 segments; they include learned
+  words (rectus, plūma), Penny's own exceptions, and laws left out
+  (yod metaphony beyond ɛ and ɔ, the late veer > ver contraction).
+- **Testable laws: 19 of 47.** The 28 untestable laws include all the
+  palatal laws but k before front vowels, ll/nn and yeísmo, and both
+  hiatus laws. 108 pairs are too few to test them.
+- **C3 on real pairs** (all knock-outs in the report):
+  - On all 108 pairs, it fully recovers 2 of the 19 testable laws (full@3).
+    Mean back@1 is 15%. The residue of the 61 underived pairs outranks
+    the knocked-out law; the usual top candidate deletes word-final s,
+    the nominative ending.
+  - On the 47 derived pairs only, full@3 is 4 of 19 and back@1 42%. Four
+    laws are recovered whole: apocope, f- > h, the loss of h, and the loss
+    of intervocalic voiced stops.
+  - Three kinds of law are never recovered: the accent laws (they condition
+    other laws, and change no segment themselves); the merged tonic vowel
+    law (23%, I2); and diphthongisation, an insertion plus a substitution
+    (0%, I1/I3).
+  - Five laws have too few broken pairs left in training to propose
+    anything. The real-data knock-outs measure the background more than
+    the engine. Deliverable of I1 onwards: report both tables.
+- **Notation found missing and added (N4):** the zero-or-more quantifier
+  `*`, needed for the accent's syllable counting. Before N4, `C*` parsed as
+  a grapheme and silently matched nothing. No rule in blindrec's stream or
+  the catalogue uses it.
 
 ## 3. I1: insertions
 
