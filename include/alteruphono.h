@@ -357,8 +357,9 @@ typedef struct ap_induce_options {
                                  C3's); a callers' struct ending before it gets the default */
     unsigned environments;    /* AP_INDUCE_ENV_* bits: the slot options beside "", "#" and the
                                  observed neighbours (default classes, C3's) */
-    int place;                /* I4: try each candidate at every position of the cascade
-                                 (default 0: the candidate is scored after the last law) */
+    int place;                /* I4: try each candidate at every position of the cascade, and
+                                 read one-segment environments at every stage too (default 0:
+                                 scored after the last law, environments from the derived forms) */
     size_t reorder_top;       /* I4, with place: re-order the laws interacting with the first
                                  reorder_top candidates (default 0) */
     size_t max_reorder;       /* I4: the most laws, the candidate included, permuted
