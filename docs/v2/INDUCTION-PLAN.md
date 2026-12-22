@@ -1,0 +1,349 @@
+# Plan: the induction extensions (I0–I4)
+
+Status: **plan, not implemented** (2026-12-22). It follows C3
+(`alteruphono.induction.induce_laws`, ROADMAP C3) and the decisions Tiago
+took on 2026-12-22, listed in §1. Where this plan and the ROADMAP's summary
+differ, this plan holds.
+
+C3 proposes one-segment substitutions and deletions `x > y / L _ R`,
+appended as the cascade's latest change. Their environments come from the
+observed neighbours and the class pack. C3 ranks them on training sets and
+scores them once on held-out sets. Four things are missing:
+- insertions;
+- feature-bundle environments and merged laws;
+- multi-segment targets;
+- placing a law earlier in the chronology.
+
+## 1. Decisions
+
+| question | decision |
+|---|---|
+| order | I1 insertions, I2 feature bundles, I3 multi-segment targets, I4 chronology. I0 comes first: the C port and the benchmark |
+| benchmark data | synthetic families plus a real check (Latin > Spanish, IE-CoR) |
+| synthetic laws | blindrec's change mixture: Index Diachronica plus alteruphono's catalogue |
+| where the benchmark lives | alteruphono `scripts/bench/induction/`. Outputs go to an ignored local directory |
+| ranking across kinds | side by side. Each kind is ranked within itself, and candidates for the same residue are reported as rivals. There is no winner across kinds |
+| API | opt-in options. The defaults reproduce C3 exactly. The interchange record gets a minor version for the new fields |
+| feature bundles | the minimal bundle the observed neighbours share, plus each one-feature relaxation of it |
+| I4 scope | a law tried at every position, and the laws it interacts with may be re-ordered |
+| re-ordering bound | only the laws that interact with the candidate on the training forms. They are permuted exhaustively up to C2's limit of 8; the rest keep their order |
+| pre-registration | none. The benchmark is a development tool, and its numbers are development numbers, not claims. Negative results are still recorded |
+| compute | in C from the start |
+| how much in C | all of it: generation, scoring, placement and re-ordering, behind an `ap_induce_*` ABI. Python is a thin wrapper, and today's Python C3 is kept as the oracle |
+
+Unchanged by any of this:
+- candidates come from training residue only, and are ranked on training only;
+- held-out sets are scored once and never feed back into the ranking;
+- ties are counted and reported;
+- the change model's direction is reported apart and never folded into the ranking;
+- alteruphono authors no confidence. An induced law is `q`: a proposal, never an accepted law.
+
+### What the licence decision implies
+
+Index Diachronica is CC BY-NC-SA and is used only as fetched input.
+- The benchmark scripts are committed. They contain no Index Diachronica
+  text and load it at run time from blindrec's local
+  `data/raw/diachronica`.
+- Generated families, knocked-out laws, induced laws and per-law results
+  go to `bench/induction/out/`, which is git-ignored. Each of these can
+  contain Index Diachronica rules verbatim.
+- Committed reports carry aggregate numbers only:
+  - recovery rates, by kind and by position;
+  - counts of ties and of false proposals;
+  - timings.
+
+  Examples of laws come only from the licence-clean part: alteruphono's
+  own catalogue and the casebook.
+- A guard, `scripts/bench/induction/check_licence.py`, runs before any
+  commit of a report. With the fetched file present, it fails if a
+  committed report contains any Index Diachronica rule text. It does the
+  same job for these reports as blindrec's guard does for sealed data.
+
+## 2. I0: foundations
+
+### 2.1 C3 in C, byte-identical
+
+A new `src/induction.c` holds the C3 algorithm. It is the reference before
+anything new is added.
+
+**Inputs:**
+- the cascade (`ap_cascade`);
+- a reflex table: set ids, proto-forms and attested forms, as
+  `ap_seg` arrays;
+- an `ap_class_pack`: class names and their member graphemes. The pack is
+  built by the caller; Python builds it from `resources/classes.tsv`;
+- options.
+
+**The split.** Python's default split is `random.Random(seed).shuffle`. To
+keep defaults byte-identical, the wrapper computes the split and passes
+explicit held-out ids. The C ABI also has a seeded split of its own (a
+documented PRNG, SplitMix64) for callers outside Python. Its splits differ
+from Python's and are labelled so.
+
+**ABI sketch** (final names in review):
+
+```c
+typedef struct ap_induce_options {
+    size_t struct_size;          /* versioned, as ap_context_options */
+    uint32_t kinds;              /* AP_INDUCE_SUBST | _DELETE (C3 default); _INSERT (I1); _MERGED (I2); _MULTI (I3) */
+    uint32_t environments;       /* AP_ENV_CLASSES (C3 default) | AP_ENV_BUNDLES (I2) */
+    uint32_t placement;          /* AP_PLACE_LAST (C3 default) | AP_PLACE_ALL (I4) */
+    int reorder;                 /* I4: permute the laws that interact with the candidate */
+    size_t max_reorder;          /* default 8, C2's limit */
+    size_t min_support, top;     /* C3: 2, 3 */
+} ap_induce_options;
+
+AP_API ap_status ap_reflex_table_new(ap_reflex_table **out);
+AP_API ap_status ap_reflex_table_add(ap_reflex_table *t, const char *set_id,
+    const ap_seg *proto, size_t plen, const ap_seg *attested, size_t alen);
+AP_API ap_status ap_class_pack_new(ap_class_pack **out);
+AP_API ap_status ap_class_pack_add(ap_class_pack *p, const char *name, const char *const *members, size_t n);
+AP_API ap_status ap_induce(ap_context *ctx, const ap_cascade *c, const ap_reflex_table *t,
+    const char *const *held_out, size_t n_held_out, const ap_class_pack *classes,
+    const ap_induce_options *opt, ap_induction **out);
+/* accessors: candidates, scores (train, held-out), rivals, uninduced, examined */
+```
+
+**The oracle.** The present Python implementation moves to
+`tests/induction_reference.py`, as `derivation_reference.py` did for C1b.
+The test is byte-identical output on:
+- `tests/test_induction.py`;
+- a seeded random stream of reflex tables;
+- the interchange records' induction payloads.
+
+**Checks**, as for every milestone: gcc `-Werror`, ASan and UBSan, and a
+new fuzzer, `fuzz_induce`, over small tables and cascades.
+
+### 2.2 The benchmark harness
+
+The harness lives in `scripts/bench/induction/`:
+- `make_families.py`: seeded synthetic families from blindrec's simulator
+  (`synth4.Simulator4`, `changegen.sample_mixture`). Run from blindrec's
+  directory, as `tests/parity/make_blindrec_cases.py` is. It records each
+  family's true cascade, ordered, with the kind of each law.
+- `knockout.py`: removes one law from a true cascade. Every law of every
+  family is knocked out in turn, and the reflex table is regenerated from
+  the true cascade. The question for the engine: from the reduced cascade
+  and the table, is the missing law proposed?
+- `score.py`: computes the metrics of §2.3, with outputs to
+  `bench/induction/out/`.
+
+Development and evaluation seeds are separate ranges, so that the
+evaluation numbers are not tuned on. No pre-registration was chosen, so
+this separation is the only guard against fitting the benchmark, and the
+reports say so.
+
+### 2.3 Metrics
+
+- **Recovery@k.** The knocked-out law is among the top k candidates, for
+  k = 1 and k = 3. Two match tests are reported side by side:
+  - *exact*: the same rule text after normalisation;
+  - *extensional*: the same effect on every training and held-out form,
+    and on the family's lexicon.
+- **Position (I4).** Whether the true position is the best one, or lies
+  inside the reported tie set; the size of the tie set.
+- **Held-out evidence.** The net residue the recovered law removes on
+  held-out sets.
+- **False proposals.** The number of top candidates whose held-out net
+  residue is ≤ 0.
+- **Ties.** The mean `tied` count, and the share of correspondences with
+  more than one environment tied.
+- **Cost.** Wall time and candidates examined, by table size.
+
+Every metric is broken down by the kind of the knocked-out law and by its
+position (last, middle, first).
+
+### 2.4 The real check: Latin > Spanish
+
+**Data.** The IE-CoR clone (`/home/user/data/iecor`, expert cognate
+coding) gives Latin and Spanish forms for about 170 concepts.
+
+**Prerequisite.** A Latin > Spanish cascade built from Penny's laws, as
+quoted with loci in histling's `foundations/f1a/penny-laws.md`. It is
+measured first: its regular rate on the cognate pairs is the baseline.
+
+**The test.** Knock-outs on the real data are run only for laws whose
+removal breaks at least `min_support` sets. A law that no attested pair
+needs cannot be recovered from this data, and that is reported, not
+hidden.
+
+**Expected weakness, stated in advance.** Real residue mixes missing laws
+with loans, analogy and learned words. Low recovery here is a measurement
+of that mix, not necessarily a fault of the engine.
+
+## 3. I1: insertions
+
+**Candidates.** A residue position with a gap on the derived side
+(`x == "-"`, now listed in `uninduced`) gives `:null: > y / L _ R`. The
+slots are C3's options, `#` and N3's `+` included. An insertion's
+environment is its two neighbours, so both slots are always conditioned.
+The unconditioned option is dropped: it would insert y between every two
+segments.
+
+**Overgeneration.** An insertion with a weak environment applies in many
+places, which shows as `broken` and `residue_created`. The ranking already
+puts net residue first. Nothing new is needed, but the benchmark tracks
+false proposals for insertions separately.
+
+**Rivals.** An insertion often competes with a substitution for the same
+residue: a derived `e s t` attested as `e s t e`, read as an insertion or
+as a shifted alignment. Both are reported, as side-by-side rivals.
+
+**Known shapes for tests:**
+- prothesis before `#sC`;
+- anaptyxis in clusters;
+- the casebook's `arabana-prestopping`;
+- the linking and intrusive r of `intrusive-r`.
+
+## 4. I2: feature bundles and merged laws
+
+### Environments
+
+A slot's options gain, beside C3's:
+- the minimal bundle: the features all observed neighbours share, written
+  `C[...]` or `V[...]` when they are all consonants or all vowels,
+  `[...]` otherwise;
+- each relaxation of that bundle by one feature.
+
+The features come from the context's labels, the projection's vocabulary
+plus N3's stress and tone, so `V[-stress]` and `V[H]` are reachable.
+Generality is the number of inventory graphemes the bundle admits, as
+for classes.
+
+### Merged laws
+
+Correspondences whose segments differ by the same feature change, such as
+p:b, t:d and k:g (voicing), are grouped. The group gives one modifier law,
+`[shared features of the x's] > @1[changed features]` with the
+environment generalised as above. For example, `C[-voice,+stop] >
+@1[+voiced] / V _ V`.
+
+The merged law is proposed beside its parts, never instead of them. Its
+rivals are its own parts, and both are scored.
+
+**Negative result to look for:** a merged law whose held-out gain comes
+from one member only. It is reported per member.
+
+**Cost.** Bundles add at most (number of shared features + 1) options per
+slot. Merging is per group of correspondences, not per pair.
+
+**Known shapes:** the casebook's `grimms-law` and `verner` (with N3
+stress), and synthetic voicing.
+
+## 5. I3: multi-segment targets
+
+**Runs.** Adjacent residue positions of one set's alignment form a run.
+Runs are grouped before patterns are counted, so a run's support is
+counted once, not once per position.
+
+**Kinds** (all fixed-length, so they work in simultaneous laws too):
+- `x1 x2 > y1 y2`;
+- fusion, `x1 x2 > y`;
+- fission, `x > y1 y2`;
+- metathesis, `x1 x2 > @2 @1`, when the run is a swap.
+
+**Alignment ties.** `check` resolves ties in a fixed way (a substitution
+first, then a gap in the attested form). A run can therefore come out
+differently in two sets that show the same change. Runs are normalised by
+their segment content before counting, and the benchmark measures how
+often support is split by this.
+
+**Rivals.** A run's candidate competes with its one-segment parts from C3.
+They are reported side by side.
+
+**Known shapes:** the casebook's metatheses (`rotuman-strata`, the liquid
+metathesis of `latin-sporadic`) and synthetic runs.
+
+## 6. I4: placing the law, and re-ordering
+
+### Placement
+
+Each candidate, of any kind, is tried at every position 0..n of the
+cascade. Derivations are cached per prefix: the stage before position k
+is computed once per set, so a position costs the candidate plus the
+suffix.
+
+For each candidate the result gives:
+- the best position;
+- the positions that tie with it (a set: the data often cannot date a
+  law);
+- the candidate's relations with its neighbours at that position:
+  feeding, bleeding and the counter-relations, classified as `chronology`
+  does.
+
+### Re-ordering (interacting laws only)
+
+At the best position (and at each tied one), the laws that interact with
+the candidate on the training forms are found by the same classification.
+Only those may move. They are permuted exhaustively, together with the
+candidate, up to `max_reorder` (8, C2's limit), and the other laws keep
+their relative order. The result reports:
+- whether a re-ordering scores better on training;
+- its held-out score, computed once;
+- the orders that tie.
+
+A re-ordering is a proposal about the existing chronology, so it is
+reported beside the placement and never replaces the cascade.
+
+**Cost bound.** Without re-ordering: candidates × (n + 1) positions ×
+sets, each an incremental suffix derivation. Re-ordering adds at most
+8! orders per candidate, and only for candidates with that many
+interacting laws. The benchmark reports the distribution of the number
+of interacting laws, so the bound can be revisited with evidence.
+
+**Evaluation.** Knock-outs from the middle and the start of the true
+cascade. The test is whether the law is proposed and its true position is
+in the tie set; for counterfeeding or counterbleeding laws, whether the
+re-ordering finds the true order.
+
+## 7. Python, records and docs
+
+- `induce_laws(..., kinds=..., environments=..., placement=...,
+  reorder=..., max_reorder=8)`. The defaults are C3's. With them the
+  output is byte-identical to today's, checked against the oracle.
+- `Candidate` gains:
+  - `kind`;
+  - `position` and `tied_positions` (I4);
+  - `relations` (I4);
+  - `rivals`: the indices of other-kind candidates for the same residue;
+  - `reorder` (I4).
+
+  Older fields are unchanged.
+- The interchange induction record gets a minor version with the new
+  fields. A record written with the defaults stays identical.
+- Each milestone updates:
+  - guide (a new section on induction);
+  - ROADMAP;
+  - CHANGELOG;
+  - the benchmark report, development numbers with negative results.
+
+## 8. Milestones and checks
+
+| | content | done when |
+|---|---|---|
+| I0a | C3 in C, Python wrapper, oracle | byte-identical on tests, a random stream and records; ASan/UBSan; `fuzz_induce` clean |
+| I0b | benchmark harness, licence guard | families and knock-outs generated locally; metrics for C3 itself recorded as the baseline |
+| I0c | Latin > Spanish cascade and baseline | its regular rate on IE-CoR measured; the laws it has that the data can test listed |
+| I1 | insertions | recovery for insertion knock-outs reported against the I0b baseline (which recovers none) |
+| I2 | bundles, merged laws | recovery and ties reported; merged-law gains broken down per member |
+| I3 | multi-segment targets | recovery for run knock-outs; how often support is split by alignment ties |
+| I4 | placement, re-ordering | position-in-tie-set rate; re-ordering found the true order for counter- relations; cost distribution |
+
+Each milestone is committed on the development branch and merged only on
+Tiago's word.
+
+## 9. Risks
+
+- **Ties grow with bundles and positions.** They are reported as they
+  are, not resolved by convention. If the reports become unreadable, the
+  summary groups ties, and the record keeps all of them.
+- **Cost of I4 with re-ordering.** Measured in I0b and I4. The
+  interacting-laws bound is the first thing to revisit with evidence.
+- **Synthetic success that does not transfer.** The Latin > Spanish check
+  exists for this. A gap between the two is a finding.
+- **Licence leakage.** The guard and the ignored output directory. The
+  committed reports are aggregate.
+- **Index Diachronica rules that alteruphono cannot parse.** blindrec's
+  mixture already filters to parseable rules. Knock-outs of laws the
+  candidate grammar cannot express are counted as "inexpressible" and
+  shown apart, so they do not lower recovery silently.

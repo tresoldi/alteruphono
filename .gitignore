@@ -109,3 +109,6 @@ venv.bak/
 
 # fetched training data (never committed; see TRAINING_SPLIT.md)
 /data/
+
+# induction benchmark outputs (may contain Index Diachronica rules; never commit)
+bench/induction/out/

@@ -60,11 +60,21 @@ never folded in.
 | **I3** | **Multi-segment targets.** Adjacent residue positions of one set form a run: `x1 x2 > y1 y2`, fusion `x1 x2 > y`, fission `x > y1 y2`, and metathesis `x1 x2 > @2 @1`. | The residue alignment (`check`) already gives positions; runs are grouped before patterns are counted, so a run's support is counted once. | The casebook's metatheses (`rotuman-strata`, the liquid metathesis of `latin-sporadic`) as known shapes; synthetic runs. |
 | **I4** | **Placing a law in the chronology (C2 + C3).** Each candidate is tried at every position of the cascade, not only last. Derivations are cached per prefix, so a position costs one law plus the suffix. The result gives the best position, the positions it cannot tell apart, and the candidate's relations with its neighbours (feeding, bleeding and the counter- relations, classified as `chronology` does). | Cost grows with positions × candidates × sets; the prefix cache and C's `ap_cascade_*` keep it within C3's order on 300 sets. A position is reported as a set when the data tie. | Knock-out tests: remove one law from a known cascade (casebook examples with several laws, synthetic cascades), induce, and check that the law and its position (or a tying set that contains it) come back on held-out sets. |
 
+The detailed plan, with the decisions taken on 2026-12-22, is
+[v2/INDUCTION-PLAN.md](v2/INDUCTION-PLAN.md). It adds I0 first: C3 ported to
+C (`ap_induce_*`, byte-identical to today's Python, which becomes the
+oracle), and a benchmark harness. The harness knocks laws out of synthetic
+families from blindrec's mixture, plus a Latin > Spanish check on IE-CoR.
+Index Diachronica stays local, and only aggregate numbers are committed.
+There is no pre-registration: these are development numbers, with
+development and evaluation seeds kept apart and negative results recorded.
+Candidates of different kinds are reported side by side, never ranked
+against each other. I4 also re-orders the laws that interact with the
+candidate.
+
 After these: tag-conditioned candidates (`only`), proposed when the residue
 of a correspondence falls in one morphological tag; and per-hypothesis
-induction for C4. The benchmark for all four is to be pre-registered before
-it is run (as blindrec's PREREG), with the synthetic families seeded, and
-negative results recorded.
+induction for C4.
 
 ## Rules this work keeps
 
