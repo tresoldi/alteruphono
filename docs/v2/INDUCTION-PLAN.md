@@ -572,6 +572,13 @@ Built as planned, with these departures:
   full@3 311 to 313 (dev), 309 to 312 (eval); one dev loss, from the
   filter, not the environments. Merged and multi-segment laws keep the
   derived forms' environments.
+- The focus is read the same way (`docs/v2/bench/induction-I4focus.md`):
+  where a residue segment was another segment at an earlier stage, the
+  change is proposed on that segment as well, and such patterns merge
+  only among themselves. Placed full@3 313 to 318 (dev), 312 to 315
+  (eval), none lost; false proposals 130 to 158 (dev). Latin > Spanish
+  derived pairs 11/19 (the long l/n palatalisation, on the long
+  consonants). The output is still read from the derived forms.
 - All positions are scored in one pass per set, reusing the candidate's
   output and the residue where a law left a form unchanged (exact; about
   five times faster than position by position). Not a prefix cache of

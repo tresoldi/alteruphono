@@ -1098,8 +1098,15 @@ back to the earlier forms, and where it is still there its neighbours
 give slot options of their own. So `k > tʃ / _ e`, followed by `e > i`, is
 proposed as such, although no `e` is left after the last law: it removes
 no residue there, and is kept because it removes residue at its best
-position. This holds for substitutions, deletions and insertions; merged
-and multi-segment laws keep the environments of the derived forms.
+position. The focus is read the same way: where a residue segment was
+another segment at an earlier stage, the change is also proposed on that
+segment. A palatalisation of long l followed by a degemination leaves
+`l : ʎ` after the last law, and any law on `l` also catches the old single
+l; read where it was still long, the law is `lː > ʎ`. Such changes form
+patterns of their own and can merge (`{lː|nː} > {ʎ|ɲ}`). The output is
+still read from the derived forms. This holds for substitutions, deletions
+and insertions; merged and multi-segment laws keep the environments of
+the derived forms.
 
 ---
 

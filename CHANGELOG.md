@@ -23,6 +23,11 @@ All notable changes to AlteruPhono will be documented in this file.
   residue aligned back), so `k > tʃ / _ e` before `e > i` is proposed as it applied; a
   candidate is kept if it removes residue at its best position. Placed full@3 311 to
   313 (dev), 309 to 312 (eval) (`docs/v2/bench/induction-I4env.md`).
+- The focus at every stage: with `place`, a residue segment that was another segment at
+  an earlier stage also gives a pattern on that segment (`lː > ʎ` before a
+  degemination); such patterns merge only among themselves. Fixes the grouping of the
+  stage environments by stage. Placed full@3 313 to 318 (dev), 312 to 315 (eval)
+  (`docs/v2/bench/induction-I4focus.md`).
 - Defaults unchanged (2000 random tables identical).
 
 ### Multi-segment targets in law induction (docs/v2/INDUCTION-PLAN.md, I3)

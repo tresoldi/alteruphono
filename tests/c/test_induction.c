@@ -302,6 +302,41 @@ int main(void)
         ap_cascade_free(g5);
     }
 
+    /* I4: a focus read at an earlier stage. lː > ʎ, then degemination: the
+     * residue after the last law is l : ʎ, and the law is found on lː */
+    {
+        ap_reflex_table *t6 = NULL;
+        ap_cascade *g6 = NULL;
+        ap_induce_placement pl;
+        CHECK(ap_cascade_new("G", &g6) == AP_OK);
+        CHECK(ap_cascade_add(g6, ctx, "C[+long] > @1[-long]", "degem", NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_reflex_table_new(&t6) == AP_OK);
+        add(ctx, t6, "r0", "b e lː a", "b e ʎ a");
+        add(ctx, t6, "r1", "k a lː o", "k a ʎ o");
+        add(ctx, t6, "r2", "o lː a", "o ʎ a");
+        add(ctx, t6, "r3", "k a l a", "k a l a");
+        add(ctx, t6, "r4", "p i l a", "p i l a");
+        add(ctx, t6, "r5", "k a pː a", "k a p a");
+        ap_induce_options_init(&o);
+        o.held_out_fraction = 0.0;
+        CHECK(ap_induce(ctx, g6, t6, NULL, 0, pack, &o, &ind) == AP_OK);
+        CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+        CHECK(strncmp(c.rule, "l > ʎ", strlen("l > ʎ")) == 0); /* without placement: on l */
+        ap_induction_free(ind);
+        ind = NULL;
+        o.place = 1;
+        CHECK(ap_induce(ctx, g6, t6, NULL, 0, pack, &o, &ind) == AP_OK);
+        CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+        CHECK(strcmp(c.rule, "lː > ʎ") == 0 && strcmp(c.derived, "lː") == 0);
+        CHECK(c.train.gained == 0); /* no lː is left after the last law */
+        CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
+        CHECK(pl.position == 0 && pl.train.broken == 0 && pl.train.gained == 3);
+        ap_induction_free(ind);
+        ind = NULL;
+        ap_reflex_table_free(t6);
+        ap_cascade_free(g6);
+    }
+
     /* deletions are induced, insertions listed */
     CHECK(ap_cascade_new("D", &empty) == AP_OK);
     CHECK(ap_reflex_table_new(&t2) == AP_OK);

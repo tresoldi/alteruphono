@@ -391,6 +391,7 @@ typedef struct ipattern {
     strvec support;
     strvec held;          /* held-out sets showing it (with merged laws asked for) */
     int merged;           /* I2: a group of substitutions with one feature change */
+    int staged;           /* I4: the focus read at an earlier stage (merged only with its like) */
     const char *ante, *post;
     size_t *members;      /* merged: the member patterns */
     size_t nmembers;
@@ -1217,7 +1218,38 @@ static int cmp_cand(const void *a, const void *b)
 typedef struct raw_occ {
     const char *x, *y, *set, *left, *right;
     size_t seq;
+    /* I4, read at an earlier stage: the stage, the residue entry, and whether
+     * the focus is the segment as it was at that stage (x differs from the
+     * derived form's) */
+    size_t stage, entry;
+    int sfocus;
 } raw_occ;
+
+static int cmp_staged(const void *a, const void *b)
+{
+    const raw_occ *p = (const raw_occ *)a, *q = (const raw_occ *)b;
+    int c = strcmp(p->x, q->x);
+    if (c == 0) {
+        c = strcmp(p->y, q->y);
+    }
+    if (c == 0 && p->stage != q->stage) {
+        c = p->stage < q->stage ? -1 : 1;
+    }
+    if (c == 0 && p->seq != q->seq) {
+        c = p->seq < q->seq ? -1 : 1;
+    }
+    return c;
+}
+
+/* by residue entry, the latest stage first */
+static int cmp_entry_latest(const void *a, const void *b)
+{
+    const raw_occ *p = (const raw_occ *)a, *q = (const raw_occ *)b;
+    if (p->entry != q->entry) {
+        return p->entry < q->entry ? -1 : 1;
+    }
+    return p->stage > q->stage ? -1 : (p->stage < q->stage ? 1 : 0);
+}
 
 static int cmp_raw(const void *a, const void *b)
 {
@@ -2236,15 +2268,18 @@ static ap_status align_map(const ap_seg *a, size_t na, const ap_seg *b, size_t n
 
 /* For every one-segment residue entry of the training rows and every stage
  * before the last at which the form differs from the derived one, the
- * focus's neighbours at that stage, where the focus is still there (for an
- * insertion: where both neighbours are). Recorded as raw occurrences with
- * seq = the stage; they give slot options only, never support. */
+ * focus's neighbours at that stage (for an insertion: where both neighbours
+ * are adjacent). Where the focus is the same segment there, they give slot
+ * options to the derived form's pattern only, never support. Where it was
+ * another segment (a later law changed it: lː before a degemination), the
+ * entry is marked `sfocus`, with that segment as x: such entries make
+ * patterns of their own, read at the stage. */
 static ap_status stage_neighbours(ap_context *ctx, pool *p, const row *rows, size_t nr, size_t nlaws, raw_occ **out,
                                   size_t *nout, size_t *cap)
 {
     ap_cascade *empty = NULL;
     ap_status st = ap_cascade_new("empty", &empty);
-    size_t i, r, k;
+    size_t i, r, k, entry0 = 0;
     for (i = 0; st == AP_OK && i < nr; i++) {
         const row *rw = &rows[i];
         ap_check *ch = NULL;
@@ -2283,10 +2318,13 @@ static ap_status stage_neighbours(ap_context *ctx, pool *p, const row *rows, siz
                 if (st != AP_OK) {
                     break;
                 }
+                o.sfocus = 0;
                 if (res.derived != AP_SEG_GAP) {
-                    if (res.position >= nf || (m = map[res.position]) < 0 || sf[m] != res.derived) {
+                    if (res.position >= nf || (m = map[res.position]) < 0 || sf[m] == res.attested
+                        || sf[m] == AP_SEG_BOUNDARY) {
                         continue;
                     }
+                    o.sfocus = sf[m] != res.derived;
                     ls = m > 0 ? sf[m - 1] : AP_SEG_BOUNDARY;
                     rs = (size_t)m + 1 < sl ? sf[m + 1] : AP_SEG_BOUNDARY;
                 } else { /* an insertion before derived position `position` */
@@ -2300,7 +2338,7 @@ static ap_status stage_neighbours(ap_context *ctx, pool *p, const row *rows, siz
                     ls = q > 0 ? sf[ml] : AP_SEG_BOUNDARY;
                     rs = q < nf ? sf[mr] : AP_SEG_BOUNDARY;
                 }
-                st = seg_text(ctx, p, res.derived, &o.x);
+                st = seg_text(ctx, p, o.sfocus ? sf[m] : res.derived, &o.x);
                 if (st == AP_OK) {
                     st = seg_text(ctx, p, res.attested, &o.y);
                 }
@@ -2312,16 +2350,98 @@ static ap_status stage_neighbours(ap_context *ctx, pool *p, const row *rows, siz
                 }
                 if (st == AP_OK) {
                     o.set = rw->id;
-                    o.seq = k;
+                    o.stage = k;
+                    o.entry = entry0 + r;
                     st = push_occ(out, nout, cap, o);
                 }
             }
         }
+        entry0 += ap_check_residue_count(ch);
         free(map);
         ap_check_free(ch);
     }
     ap_cascade_free(empty);
     return st;
+}
+
+/* I4: patterns whose focus is read at an earlier stage (entries marked
+ * sfocus, grouped by change), where the derived forms have no pattern for
+ * the change; one occurrence per residue entry, at the latest stage at which
+ * the focus was that segment. Only kinds asked for: residue that the derived
+ * forms do not show is never reported as uninduced. */
+static ap_status stage_patterns(ap_induction *ind, const raw_occ *snb, size_t nsnb, unsigned kinds)
+{
+    size_t lo, hi, k;
+    for (lo = 0; lo < nsnb; lo = hi) {
+        raw_occ *g;
+        size_t n = 0, e;
+        int exists = 0, any = 0;
+        ipattern *pt;
+        for (hi = lo; hi < nsnb && strcmp(snb[hi].x, snb[lo].x) == 0 && strcmp(snb[hi].y, snb[lo].y) == 0; hi++) {
+            any |= snb[hi].sfocus;
+        }
+        if (!any || !(kinds & pattern_kind(snb[lo].x, snb[lo].y))) {
+            continue;
+        }
+        for (k = 0; k < ind->npatterns && !exists; k++) {
+            exists = strcmp(ind->patterns[k].derived, snb[lo].x) == 0 && strcmp(ind->patterns[k].attested, snb[lo].y) == 0;
+        }
+        if (exists) {
+            continue; /* its stage entries give slot options to the derived forms' pattern */
+        }
+        g = (raw_occ *)malloc((hi - lo) * sizeof(raw_occ));
+        if (g == NULL) {
+            return AP_ERR_OOM;
+        }
+        memcpy(g, snb + lo, (hi - lo) * sizeof(raw_occ));
+        qsort(g, hi - lo, sizeof(raw_occ), cmp_entry_latest);
+        for (e = 0; e < hi - lo; e++) {
+            if (g[e].sfocus && (n == 0 || g[n - 1].entry != g[e].entry)) {
+                g[n++] = g[e];
+            }
+        }
+        {
+            ipattern *grown = (ipattern *)realloc(ind->patterns, (ind->npatterns + 1) * sizeof(ipattern));
+            if (grown == NULL) {
+                free(g);
+                return AP_ERR_OOM;
+            }
+            ind->patterns = grown;
+        }
+        pt = &ind->patterns[ind->npatterns];
+        memset(pt, 0, sizeof(*pt));
+        pt->derived = snb[lo].x;
+        pt->attested = snb[lo].y;
+        pt->staged = 1;
+        pt->nocc = n;
+        pt->occ = (occurrence *)malloc((n ? n : 1) * sizeof(occurrence));
+        if (pt->occ == NULL) {
+            free(g);
+            return AP_ERR_OOM;
+        }
+        ind->npatterns++;
+        for (e = 0; e < n; e++) {
+            pt->occ[e].set = g[e].set;
+            pt->occ[e].left = g[e].left;
+            pt->occ[e].right = g[e].right;
+            if (!sv_push(&pt->support, g[e].set)) {
+                free(g);
+                return AP_ERR_OOM;
+            }
+        }
+        free(g);
+        qsort((void *)pt->support.items, pt->support.n, sizeof(char *), cmp_str);
+        {
+            size_t a, b;
+            for (a = 1, b = pt->support.n ? 1 : 0; a < pt->support.n; a++) {
+                if (strcmp(pt->support.items[a], pt->support.items[b - 1]) != 0) {
+                    pt->support.items[b++] = pt->support.items[a];
+                }
+            }
+            pt->support.n = b;
+        }
+    }
+    return AP_OK;
 }
 
 /* ---- merged laws (I2) ----------------------------------------------------- */
@@ -2688,7 +2808,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
 {
     size_t n0 = ind->npatterns, i, j, nm;
     ap_labels *lost, *gained;
-    int *okc, *done, *cv;
+    int *okc, *done, *cv, *stg;
     size_t *mem;
     unsigned *kind;
     ap_status st = AP_OK;
@@ -2701,14 +2821,16 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
     done = (int *)calloc(n0, sizeof(int));
     cv = (int *)calloc(n0, sizeof(int));
     kind = (unsigned *)calloc(n0, sizeof(unsigned));
+    stg = (int *)calloc(n0, sizeof(int));
     mem = (size_t *)malloc(n0 * sizeof(size_t));
-    if (lost == NULL || gained == NULL || okc == NULL || done == NULL || cv == NULL || kind == NULL || mem == NULL) {
+    if (lost == NULL || gained == NULL || okc == NULL || done == NULL || cv == NULL || kind == NULL || mem == NULL || stg == NULL) {
         st = AP_ERR_OOM;
         goto out;
     }
     for (i = 0; st == AP_OK && i < n0; i++) {
         const ipattern *pt = &ind->patterns[i];
         kind[i] = pattern_kind(pt->derived, pt->attested);
+        stg[i] = pt->staged;
         if (kind[i] != AP_INDUCE_INSERTION) {
             cv[i] = cv_of(ctx, pt->derived);
         }
@@ -2723,7 +2845,8 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
             continue;
         }
         for (j = i, nm = 0; j < n0; j++) {
-            if (okc[j] && !done[j] && api_labels_equal(&lost[j], &lost[i]) && api_labels_equal(&gained[j], &gained[i])) {
+            if (okc[j] && !done[j] && stg[j] == stg[i] && api_labels_equal(&lost[j], &lost[i])
+                && api_labels_equal(&gained[j], &gained[i])) {
                 mem[nm++] = j;
                 done[j] = 1;
             }
@@ -2752,11 +2875,12 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         free(posts[0]);
         free(posts[1]);
     }
-    /* deletions, consonants and vowels apart */
-    for (i = 1; st == AP_OK && i <= 2; i++) {
+    /* deletions, consonants and vowels apart (and patterns read at an
+     * earlier stage apart from the derived forms') */
+    for (i = 1; st == AP_OK && i <= 4; i++) {
         const char *post = ":null:";
         for (j = 0, nm = 0; j < n0; j++) {
-            if (kind[j] == AP_INDUCE_DELETION && cv[j] == (int)i) {
+            if (kind[j] == AP_INDUCE_DELETION && cv[j] == (int)((i + 1) / 2) && stg[j] == (int)((i + 1) % 2)) {
                 mem[nm++] = j;
             }
         }
@@ -2772,7 +2896,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         }
         for (c = 1; st == AP_OK && c <= 2; c++) {
             for (j = i, nm = 0; j < n0; j++) {
-                if (kind[j] == AP_INDUCE_SUBSTITUTION && cv[j] == c
+                if (kind[j] == AP_INDUCE_SUBSTITUTION && cv[j] == c && stg[j] == stg[i]
                     && strcmp(ind->patterns[j].attested, ind->patterns[i].attested) == 0) {
                     mem[nm++] = j;
                     done[j] = 1;
@@ -2801,7 +2925,7 @@ static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
         for (j = i + 1; j < n0; j++) {
             ap_labels nl, ng;
             int clash = 0;
-            if (!okc[j] || done[j] || cv[j] != cv[i]) {
+            if (!okc[j] || done[j] || cv[j] != cv[i] || stg[j] != stg[i]) {
                 continue;
             }
             for (w = 0; w < AP_LABEL_WORDS; w++) {
@@ -2929,6 +3053,7 @@ out:
     free(done);
     free(cv);
     free(kind);
+    free(stg);
     free(mem);
     return st;
 }
@@ -3051,7 +3176,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         st = stage_neighbours(ctx, &ind->strings, train_rows, ind->train.n, ap_cascade_count(cascade), &snb, &nsnb,
                               &capsnb);
         if (st == AP_OK && nsnb) {
-            qsort(snb, nsnb, sizeof(raw_occ), cmp_raw); /* by x, y, stage */
+            qsort(snb, nsnb, sizeof(raw_occ), cmp_staged); /* by x, y, stage */
         }
     }
     if (st == AP_OK) {
@@ -3114,6 +3239,12 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             pt->support.n = b;
         }
         ind->npatterns++;
+    }
+    if (nsnb) {
+        st = stage_patterns(ind, snb, nsnb, o.kinds);
+        if (st != AP_OK) {
+            goto done;
+        }
     }
     if (ind->npatterns) {
         qsort(ind->patterns, ind->npatterns, sizeof(ipattern), cmp_pattern);
@@ -3215,7 +3346,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
                 option *el = NULL, *er = NULL;
                 size_t enl = 0, enr = 0, e;
                 int fresh = 0;
-                for (hi = lo; hi < nsnb && snb[hi].seq == snb[lo].seq && strcmp(snb[hi].x, pt->derived) == 0
+                for (hi = lo; hi < nsnb && snb[hi].stage == snb[lo].stage && strcmp(snb[hi].x, pt->derived) == 0
                               && strcmp(snb[hi].y, pt->attested) == 0; hi++) {
                     if (!sv_push(&ol, snb[hi].left) || !sv_push(&orr, snb[hi].right)) {
                         st = AP_ERR_OOM;

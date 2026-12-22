@@ -65,7 +65,10 @@ counterbleeding, counted over training sets, classified as
 substitutions, deletions and insertions are also read at every stage of
 the derivation (each residue segment aligned back to the earlier forms),
 so a law whose environment a later law changed is proposed as it applied;
-a candidate is kept if it removes residue at its best position. With ``reorder`` > 0, the first
+where a residue segment was another segment at an earlier stage, the
+change is also proposed on that segment (``lː > ʎ`` before a
+degemination). A candidate is kept if it removes residue at its best
+position. With ``reorder`` > 0, the first
 ``reorder`` candidates are also re-ordered: the laws interacting with the
 candidate at its best position, the laws interacting with those, and so on
 (the transitive closure), are permuted together with it, exhaustively up to
