@@ -2191,6 +2191,139 @@ out:
     return st;
 }
 
+/* ---- environments at earlier stages (I4) ----------------------------------- */
+
+/* map each position of form b to its aligned position in form a (or -1), by
+ * the cheapest alignment (equal segments 0, substitution, insertion and
+ * deletion 1), the diagonal preferred on ties */
+static ap_status align_map(const ap_seg *a, size_t na, const ap_seg *b, size_t nb, long *map)
+{
+    size_t *d = (size_t *)malloc((na + 1) * (nb + 1) * sizeof(size_t)), i, j;
+#define DM(i, j) d[(i) * (nb + 1) + (j)]
+    if (d == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i <= na; i++) {
+        for (j = 0; j <= nb; j++) {
+            if (i == 0 || j == 0) {
+                DM(i, j) = i + j;
+            } else {
+                size_t s = DM(i - 1, j - 1) + (a[i - 1] != b[j - 1]), u = DM(i - 1, j) + 1, l = DM(i, j - 1) + 1;
+                DM(i, j) = s <= u && s <= l ? s : (u <= l ? u : l);
+            }
+        }
+    }
+    for (j = 0; j < nb; j++) {
+        map[j] = -1;
+    }
+    i = na;
+    j = nb;
+    while (i > 0 && j > 0) {
+        if (DM(i, j) == DM(i - 1, j - 1) + (a[i - 1] != b[j - 1])) {
+            map[j - 1] = (long)(i - 1);
+            i--;
+            j--;
+        } else if (DM(i, j) == DM(i - 1, j) + 1) {
+            i--;
+        } else {
+            j--;
+        }
+    }
+#undef DM
+    free(d);
+    return AP_OK;
+}
+
+/* For every one-segment residue entry of the training rows and every stage
+ * before the last at which the form differs from the derived one, the
+ * focus's neighbours at that stage, where the focus is still there (for an
+ * insertion: where both neighbours are). Recorded as raw occurrences with
+ * seq = the stage; they give slot options only, never support. */
+static ap_status stage_neighbours(ap_context *ctx, pool *p, const row *rows, size_t nr, size_t nlaws, raw_occ **out,
+                                  size_t *nout, size_t *cap)
+{
+    ap_cascade *empty = NULL;
+    ap_status st = ap_cascade_new("empty", &empty);
+    size_t i, r, k;
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        const row *rw = &rows[i];
+        ap_check *ch = NULL;
+        const ap_seg *fin;
+        size_t nf;
+        long *map = NULL;
+        if (!row_usable(rw, nlaws) || rw->before == 0) {
+            continue;
+        }
+        fin = rw->stage[nlaws];
+        nf = rw->stage_len[nlaws];
+        st = ap_cascade_check(ctx, empty, fin, nf, rw->att_ids, rw->att_len, GAP, &ch);
+        if (st != AP_OK) {
+            if (st != AP_ERR_OOM) {
+                st = AP_OK;
+            }
+            continue;
+        }
+        map = (long *)malloc((nf ? nf : 1) * sizeof(long));
+        if (map == NULL) {
+            st = AP_ERR_OOM;
+        }
+        for (k = 0; st == AP_OK && k < nlaws; k++) {
+            const ap_seg *sf = rw->stage[k];
+            size_t sl = rw->stage_len[k];
+            if (same_form(sf, sl, fin, nf)) {
+                continue; /* the derived form's neighbours: nothing new */
+            }
+            st = align_map(sf, sl, fin, nf, map);
+            for (r = 0; st == AP_OK && r < ap_check_residue_count(ch); r++) {
+                ap_residue res;
+                ap_seg ls, rs;
+                raw_occ o;
+                long m;
+                st = ap_check_residue(ch, r, &res);
+                if (st != AP_OK) {
+                    break;
+                }
+                if (res.derived != AP_SEG_GAP) {
+                    if (res.position >= nf || (m = map[res.position]) < 0 || sf[m] != res.derived) {
+                        continue;
+                    }
+                    ls = m > 0 ? sf[m - 1] : AP_SEG_BOUNDARY;
+                    rs = (size_t)m + 1 < sl ? sf[m + 1] : AP_SEG_BOUNDARY;
+                } else { /* an insertion before derived position `position` */
+                    size_t q = res.position;
+                    long ml = q > 0 && q - 1 < nf ? map[q - 1] : -1;
+                    long mr = q < nf ? map[q] : -1;
+                    if ((q > 0 && ml < 0) || (q < nf && mr < 0) || (q > 0 && q < nf && mr != ml + 1)
+                        || (q == 0 && q < nf && mr != 0) || (q >= nf && q > 0 && (size_t)ml + 1 != sl)) {
+                        continue; /* the two neighbours are not adjacent at this stage */
+                    }
+                    ls = q > 0 ? sf[ml] : AP_SEG_BOUNDARY;
+                    rs = q < nf ? sf[mr] : AP_SEG_BOUNDARY;
+                }
+                st = seg_text(ctx, p, res.derived, &o.x);
+                if (st == AP_OK) {
+                    st = seg_text(ctx, p, res.attested, &o.y);
+                }
+                if (st == AP_OK) {
+                    st = seg_text(ctx, p, ls, &o.left);
+                }
+                if (st == AP_OK) {
+                    st = seg_text(ctx, p, rs, &o.right);
+                }
+                if (st == AP_OK) {
+                    o.set = rw->id;
+                    o.seq = k;
+                    st = push_occ(out, nout, cap, o);
+                }
+            }
+        }
+        free(map);
+        ap_check_free(ch);
+    }
+    ap_cascade_free(empty);
+    return st;
+}
+
 /* ---- merged laws (I2) ----------------------------------------------------- */
 
 /* the label change x > y: labels lost and gained; *ok is 0 when either has no
@@ -2810,7 +2943,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     char *is_test = NULL;
     size_t n, i, j, k, ntrain_rows = 0, ntest_rows = 0, nocc = 0, capocc = 0, dummy;
     row *train_rows = NULL, *test_rows = NULL;
-    raw_occ *occ = NULL, *hocc = NULL;
+    raw_occ *occ = NULL, *hocc = NULL, *snb = NULL; /* snb: neighbours at earlier stages (I4) */
+    size_t nsnb = 0, capsnb = 0;
     size_t nhocc = 0, caphocc = 0;
     bcache bc = {0};
     ap_status st = AP_OK;
@@ -2913,6 +3047,13 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     st = make_rows(ctx, cascade, t, &ind->train, &ind->strings, &train_rows, &occ, &nocc, &capocc,
                    &ind->train_regular, (o.kinds & AP_INDUCE_MULTI) != 0, o.place);
     ind->multi = (o.kinds & AP_INDUCE_MULTI) != 0;
+    if (st == AP_OK && o.place) {
+        st = stage_neighbours(ctx, &ind->strings, train_rows, ind->train.n, ap_cascade_count(cascade), &snb, &nsnb,
+                              &capsnb);
+        if (st == AP_OK && nsnb) {
+            qsort(snb, nsnb, sizeof(raw_occ), cmp_raw); /* by x, y, stage */
+        }
+    }
     if (st == AP_OK) {
         int merged = (o.kinds & AP_INDUCE_MERGED) != 0;
         st = make_rows(ctx, cascade, t, &ind->held, &ind->strings, &test_rows, merged ? &hocc : NULL,
@@ -3000,7 +3141,12 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
 
     for (k = 0; k < ind->npatterns; k++) {
         ipattern *pt = &ind->patterns[k];
-        option *lefts = NULL, *rights = NULL;
+        option *lefts = NULL, *rights = NULL, **envl = NULL, **envr = NULL;
+        size_t *envnl = NULL, *envnr = NULL, nenv = 0, es;
+        size_t ppos = 0;
+        cscore pbest;
+        int s_ok = 0;
+        strvec tried = {0};
         size_t nl = 0, nr = 0, a, b, nsc = 0, capsc = 0, tied = 0;
         unsigned kind;
         scored *sc = NULL;
@@ -3041,6 +3187,89 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             st = spec_options(ctx, &ind->strings, &bc, o.environments, obs.items, obs.n, classes, &rights, &nr);
         }
         sv_free(&obs);
+        /* I4: slot options from the neighbours at each earlier stage where
+         * they differ from the derived form's, for one-segment laws */
+        nenv = 1;
+        envl = (option **)malloc(sizeof(option *));
+        envr = (option **)malloc(sizeof(option *));
+        envnl = (size_t *)malloc(sizeof(size_t));
+        envnr = (size_t *)malloc(sizeof(size_t));
+        if (st == AP_OK && (envl == NULL || envr == NULL || envnl == NULL || envnr == NULL)) {
+            st = AP_ERR_OOM;
+        }
+        if (st == AP_OK) {
+            envl[0] = lefts;
+            envr[0] = rights;
+            envnl[0] = nl;
+            envnr[0] = nr;
+        }
+        if (st == AP_OK && nsnb && !pt->merged
+            && (kind == AP_INDUCE_SUBSTITUTION || kind == AP_INDUCE_DELETION || kind == AP_INDUCE_INSERTION)) {
+            size_t lo = 0, hi;
+            while (lo < nsnb && (strcmp(snb[lo].x, pt->derived) != 0 || strcmp(snb[lo].y, pt->attested) != 0)) {
+                lo++;
+            }
+            for (; st == AP_OK && lo < nsnb && strcmp(snb[lo].x, pt->derived) == 0
+                   && strcmp(snb[lo].y, pt->attested) == 0; lo = hi) {
+                strvec ol = {0}, orr = {0};
+                option *el = NULL, *er = NULL;
+                size_t enl = 0, enr = 0, e;
+                int fresh = 0;
+                for (hi = lo; hi < nsnb && snb[hi].seq == snb[lo].seq && strcmp(snb[hi].x, pt->derived) == 0
+                              && strcmp(snb[hi].y, pt->attested) == 0; hi++) {
+                    if (!sv_push(&ol, snb[hi].left) || !sv_push(&orr, snb[hi].right)) {
+                        st = AP_ERR_OOM;
+                    }
+                }
+                /* a stage whose neighbours all occur among the derived form's adds nothing */
+                for (e = 0; st == AP_OK && e < ol.n && !fresh; e++) {
+                    size_t f;
+                    int seen_l = 0, seen_r = 0;
+                    for (f = 0; f < pt->nocc; f++) {
+                        seen_l |= strcmp(pt->occ[f].left, ol.items[e]) == 0;
+                        seen_r |= strcmp(pt->occ[f].right, orr.items[e]) == 0;
+                    }
+                    fresh = !seen_l || !seen_r;
+                }
+                if (st == AP_OK && fresh) {
+                    st = spec_options(ctx, &ind->strings, &bc, o.environments, ol.items, ol.n, classes, &el, &enl);
+                    if (st == AP_OK) {
+                        st = spec_options(ctx, &ind->strings, &bc, o.environments, orr.items, orr.n, classes, &er,
+                                          &enr);
+                    }
+                    if (st == AP_OK) {
+                        option **g1 = (option **)realloc(envl, (nenv + 1) * sizeof(option *));
+                        option **g2 = g1 == NULL ? NULL : (option **)realloc(envr, (nenv + 1) * sizeof(option *));
+                        size_t *g3 = g2 == NULL ? NULL : (size_t *)realloc(envnl, (nenv + 1) * sizeof(size_t));
+                        size_t *g4 = g3 == NULL ? NULL : (size_t *)realloc(envnr, (nenv + 1) * sizeof(size_t));
+                        if (g1 != NULL) {
+                            envl = g1;
+                        }
+                        if (g2 != NULL) {
+                            envr = g2;
+                        }
+                        if (g3 != NULL) {
+                            envnl = g3;
+                        }
+                        if (g4 == NULL) {
+                            st = AP_ERR_OOM;
+                        } else {
+                            envnr = g4;
+                            envl[nenv] = el;
+                            envr[nenv] = er;
+                            envnl[nenv] = enl;
+                            envnr[nenv] = enr;
+                            nenv++;
+                            el = er = NULL;
+                        }
+                    }
+                }
+                free(el);
+                free(er);
+                sv_free(&ol);
+                sv_free(&orr);
+            }
+        }
         id = (char *)malloc(strlen(pt->derived) + strlen(pt->attested) + 16);
         if (st == AP_OK && id == NULL) {
             st = AP_ERR_OOM;
@@ -3048,70 +3277,93 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         if (id != NULL) {
             sprintf(id, "induced:%s>%s", pt->derived, pt->attested);
         }
-        for (a = 0; st == AP_OK && a < nl; a++) {
-            for (b = 0; st == AP_OK && b < nr; b++) {
-                ap_cascade *cc = NULL;
-                char *rule;
-                ap_status cs;
-                score s;
-                /* an insertion with both slots unconditioned would insert
-                 * between any two segments; one conditioned slot suffices
-                 * (a > w a inserts before every a, whatever precedes it) */
-                if (kind == AP_INDUCE_INSERTION && lefts[a].text[0] == '\0' && rights[b].text[0] == '\0') {
-                    continue;
-                }
-                rule = pt->merged ? rule_text(pt->ante, pt->post, lefts[a].text, rights[b].text)
-                                  : rule_text(pt->derived, swap_post(pt->derived, pt->attested), lefts[a].text,
-                                              rights[b].text);
-                if (rule == NULL) {
-                    st = AP_ERR_OOM;
-                    break;
-                }
-                cs = candidate_cascade(ctx, rule, id, &cc);
-                if (cs == AP_ERR_OOM) {
-                    st = cs;
-                }
-                if (cs != AP_OK) { /* the reference skips a rule Law() refuses */
-                    free(rule);
-                    continue;
-                }
-                ind->examined++;
-                st = score_law(ctx, cc, train_rows, ntrain_rows, &s);
-                ap_cascade_free(cc);
-                if (st != AP_OK || s.removed == 0) {
-                    if (st == AP_OK) {
-                        score_free(&s);
+        for (es = 0; st == AP_OK && es < nenv; es++) {
+            const option *cl = envl[es], *cr = envr[es];
+            for (a = 0; st == AP_OK && a < envnl[es]; a++) {
+                for (b = 0; st == AP_OK && b < envnr[es]; b++) {
+                    ap_cascade *cc = NULL;
+                    char *rule;
+                    ap_status cs;
+                    score s;
+                    /* an insertion with both slots unconditioned would insert
+                     * between any two segments; one conditioned slot suffices
+                     * (a > w a inserts before every a, whatever precedes it) */
+                    if (kind == AP_INDUCE_INSERTION && cl[a].text[0] == '\0' && cr[b].text[0] == '\0') {
+                        continue;
                     }
-                    free(rule);
-                    continue;
-                }
-                if (nsc == capsc) {
-                    size_t cap = capsc ? capsc * 2 : 32;
-                    scored *g = (scored *)realloc(sc, cap * sizeof(scored));
-                    if (g == NULL) {
-                        score_free(&s);
-                        free(rule);
+                    rule = pt->merged ? rule_text(pt->ante, pt->post, cl[a].text, cr[b].text)
+                                      : rule_text(pt->derived, swap_post(pt->derived, pt->attested), cl[a].text,
+                                                  cr[b].text);
+                    if (rule == NULL) {
                         st = AP_ERR_OOM;
                         break;
                     }
-                    sc = g;
-                    capsc = cap;
-                }
-                sc[nsc].rule = rule;
-                sc[nsc].left = lefts[a].text;
-                sc[nsc].right = rights[b].text;
-                sc[nsc].generality = lefts[a].generality * rights[b].generality;
-                sc[nsc].sc = s;
-                sc[nsc].pnet = net(&s);
-                sc[nsc].pcreated = s.created;
-                nsc++;
-                if (o.place) {
-                    size_t pos;
-                    cscore ps;
-                    st = best_place(ctx, cascade, rule, train_rows, ntrain_rows, &pos, &ps);
-                    if (st == AP_OK) {
-                        sc[nsc - 1].pnet = (long long)ps.removed - (long long)ps.created;
-                        sc[nsc - 1].pcreated = ps.created;
+                    if (nenv > 1) { /* tried already, from the derived form's or an earlier stage's options */
+                        size_t d2;
+                        int dup = 0;
+                        const char *kept;
+                        for (d2 = 0; d2 < tried.n && !dup; d2++) {
+                            dup = strcmp(tried.items[d2], rule) == 0;
+                        }
+                        if (dup) {
+                            free(rule);
+                            continue;
+                        }
+                        kept = pool_dup(&ind->strings, rule);
+                        if (kept == NULL || !sv_push(&tried, kept)) {
+                            free(rule);
+                            st = AP_ERR_OOM;
+                            break;
+                        }
+                    }
+                    cs = candidate_cascade(ctx, rule, id, &cc);
+                    if (cs == AP_ERR_OOM) {
+                        st = cs;
+                    }
+                    if (cs != AP_OK) { /* the reference skips a rule Law() refuses */
+                        free(rule);
+                        continue;
+                    }
+                    ind->examined++;
+                    st = score_law(ctx, cc, train_rows, ntrain_rows, &s);
+                    ap_cascade_free(cc);
+                    s_ok = st == AP_OK;
+                    /* a law that removes no residue is dropped: after the last law,
+                     * or, when placing, at its best position (a law whose
+                     * environment a later law changed removes none at the end) */
+                    if (st == AP_OK && o.place) {
+                        st = best_place(ctx, cascade, rule, train_rows, ntrain_rows, &ppos, &pbest);
+                    }
+                    if (st != AP_OK || (o.place ? pbest.removed == 0 : s.removed == 0)) {
+                        if (s_ok) {
+                            score_free(&s);
+                        }
+                        free(rule);
+                        continue;
+                    }
+                    if (nsc == capsc) {
+                        size_t cap = capsc ? capsc * 2 : 32;
+                        scored *g = (scored *)realloc(sc, cap * sizeof(scored));
+                        if (g == NULL) {
+                            score_free(&s);
+                            free(rule);
+                            st = AP_ERR_OOM;
+                            break;
+                        }
+                        sc = g;
+                        capsc = cap;
+                    }
+                    sc[nsc].rule = rule;
+                    sc[nsc].left = cl[a].text;
+                    sc[nsc].right = cr[b].text;
+                    sc[nsc].generality = cl[a].generality * cr[b].generality;
+                    sc[nsc].sc = s;
+                    sc[nsc].pnet = net(&s);
+                    sc[nsc].pcreated = s.created;
+                    nsc++;
+                    if (o.place) {
+                        sc[nsc - 1].pnet = (long long)pbest.removed - (long long)pbest.created;
+                        sc[nsc - 1].pcreated = pbest.created;
                     }
                 }
             }
@@ -3173,6 +3425,15 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             score_free(&sc[a].sc);
         }
         free(sc);
+        sv_free(&tried);
+        for (es = 1; es < nenv; es++) {
+            free(envl[es]);
+            free(envr[es]);
+        }
+        free(envl);
+        free(envr);
+        free(envnl);
+        free(envnr);
         free(lefts);
         free(rights);
         free(id);
@@ -3237,6 +3498,7 @@ done:
     rows_free(test_rows, ntest_rows);
     free(occ);
     free(hocc);
+    free(snb);
     free((void *)sids);
     free(is_test);
     if (st != AP_OK) {

@@ -112,3 +112,37 @@ def test_reordering_moves_the_interaction_closure():
     # with the plan's direct rule the final-a law could not have moved: the
     # candidates whose closure is the candidate alone keep the given order
     assert all(x.placement.reordering.order == ("raise", "fin", "*") for x in ind.candidates[:2])
+
+
+def test_environment_read_at_an_earlier_stage():
+    # k > tʃ before e, then e > i: after the last law no e is left, so the
+    # environment can be read only at the stage before the raising
+    true = Cascade("t", [Law("k > tʃ / _ e", id="pal"), Law("e > i", id="raise"), Law("p > f", id="spir")])
+    given = Cascade("g", [Law("e > i", id="raise"), Law("p > f", id="spir")])
+    plain = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1)
+    assert not any(c.right == "e" for c in plain.candidates)
+    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True)
+    c = ind.candidates[0]
+    assert c.law.rule == "k > tʃ / _ e" and c.train.residue_removed == 0  # nothing after the last law
+    assert c.placement.position == 0 and c.placement.tied == (0,)
+    assert c.placement.train.broken == 0 and c.placement.train.gained + ind.train_regular == len(ind.train_sets)
+    assert c.placement.later["counterbleeding"] > 0  # the raising, first, would have bled it
+
+
+def test_insertion_environment_read_at_an_earlier_stage():
+    # an epenthetic vowel between t and r, then t > d: the inserted vowel's
+    # left neighbour is t only before the voicing. An original dr (adra)
+    # looks the same as a voiced tr after the last law, and other clusters
+    # (pakla) rule out C _ C.
+    words = ["atra", "itro", "putri", "matre", "tetru", "kitra", "latro", "sotri", "nutra", "bitre", "pata", "tira",
+             "adra", "odru", "idre", "pakla", "sokli", "mapra"]
+    protos = {f"w{i}": " ".join(w) for i, w in enumerate(words)}
+    true = Cascade("t", [Law(":null: > ə / t _ r", id="epen"), Law("t > d / V _", id="voice")])
+    given = Cascade("g", [Law("t > d / V _", id="voice")])
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    ind = induce_laws(given, protos, refl, held_out=0.0, place=True, kinds=("substitution", "deletion", "insertion"))
+    plain = induce_laws(given, protos, refl, held_out=0.0, kinds=("substitution", "deletion", "insertion"))
+    assert all(c.train.broken for c in plain.best("insertion"))  # d _ r also catches adra
+    best = ind.best("insertion")[0]
+    assert best.left == "t"  # a neighbour seen only before the voicing (the right slot ties: r or C)
+    assert best.placement.position == 0 and best.placement.train.broken == 0

@@ -61,7 +61,11 @@ only after its last law: ``Candidate.placement`` gives the best position
 often cannot date a law), the scores there, and the candidate's relations
 with the laws before and after it (feeding, bleeding, counterfeeding,
 counterbleeding, counted over training sets, classified as
-``alteruphono.chronology`` does). With ``reorder`` > 0, the first
+``alteruphono.chronology`` does). With ``place``, the environments of
+substitutions, deletions and insertions are also read at every stage of
+the derivation (each residue segment aligned back to the earlier forms),
+so a law whose environment a later law changed is proposed as it applied;
+a candidate is kept if it removes residue at its best position. With ``reorder`` > 0, the first
 ``reorder`` candidates are also re-ordered: the laws interacting with the
 candidate at its best position, the laws interacting with those, and so on
 (the transitive closure), are permuted together with it, exhaustively up to

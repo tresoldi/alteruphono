@@ -1092,9 +1092,14 @@ placement. A re-ordering is a proposal about the given chronology and is
 never applied. A misorder among laws unconnected to the candidate is
 outside its reach: that is `infer_chronology`'s question.
 
-A law's environment is still read from the forms after the last law, so a
-law whose environment a later law changed (`k > tʃ / _ e`, then `e > i`)
-is proposed only with the environment as it ends up (`_ i`).
+With `place`, a law's environment is read at every stage of the
+derivation as well as after the last law. Each residue segment is aligned
+back to the earlier forms, and where it is still there its neighbours
+give slot options of their own. So `k > tʃ / _ e`, followed by `e > i`, is
+proposed as such, although no `e` is left after the last law: it removes
+no residue there, and is kept because it removes residue at its best
+position. This holds for substitutions, deletions and insertions; merged
+and multi-segment laws keep the environments of the derived forms.
 
 ---
 

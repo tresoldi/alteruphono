@@ -18,6 +18,11 @@ All notable changes to AlteruPhono will be documented in this file.
   309 of 347 (eval), none lost; misordered cascades (`run.py --swap`): re-ordering
   repairs 7 and 12 that placement cannot. Latin > Spanish (`--place`), derived pairs:
   10 of 19 laws, from 7.
+- Environments at every stage: with `place`, the environments of substitutions,
+  deletions and insertions are also read at each earlier stage of the derivation (the
+  residue aligned back), so `k > tʃ / _ e` before `e > i` is proposed as it applied; a
+  candidate is kept if it removes residue at its best position. Placed full@3 311 to
+  313 (dev), 309 to 312 (eval) (`docs/v2/bench/induction-I4env.md`).
 - Defaults unchanged (2000 random tables identical).
 
 ### Multi-segment targets in law induction (docs/v2/INDUCTION-PLAN.md, I3)
