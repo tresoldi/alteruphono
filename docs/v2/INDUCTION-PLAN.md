@@ -1,6 +1,6 @@
 # Plan: the induction extensions (I0–I4)
 
-Status: **I0a done** (2026-12-22): C3 runs in C, with results identical to the Python it replaced (§2.1). I0b onwards not started.
+Status: **I0a and I0b done** (2026-12-22). C3 runs in C, with results identical to the Python it replaced (§2.1). The knock-out benchmark runs, and C3's baseline is recorded (§2.3). I0c onwards not started.
 
 Planned 2026-12-22. It follows C3
 (`alteruphono.induction.induce_laws`, ROADMAP C3) and the decisions Tiago
@@ -185,6 +185,58 @@ reports say so.
 
 Every metric is broken down by the kind of the knocked-out law and by its
 position (last, middle, first).
+
+**Done (I0b, 2026-12-22).** The harness is in `scripts/bench/induction/`:
+`make_families.py`, `run.py` and `check_licence.py`.
+
+How it differs from the sketch above:
+- **Two stages.** blindrec puts its vendored alteruphono first on the
+  path. So `make_families.py` (run in blindrec's directory) writes only the
+  proto-lexicon and 30 mixture laws per family. `run.py` (alteruphono
+  2.0) builds the true cascade from them: the first 6 laws that parse in
+  2.0, raise on no form, delete no whole form, and change at least 3 of
+  the family's 150 sampled forms.
+- **The kind** of a knock-out comes from its effect, not its rule text.
+  Each form is aligned before and after the law. A run of adjacent
+  positions is multi-segment if it mixes gaps and segments or changes
+  position by position. Several one-segment correspondences make a
+  merged law.
+- **Splits.** Dev seeds 1–60 and eval seeds 10001–10060. I0b tunes
+  nothing, so both were run once.
+- The guard fails on any family law found in a report, or on any line
+  shaped like a rule. Both committed reports passed it against 1798 local
+  rules.
+
+**C3's baseline**, visible knock-outs (`docs/v2/bench/induction-C3-dev.md`,
+`-eval.md`):
+
+| | dev | eval |
+|---|---|---|
+| knock-outs (visible) | 360 (353) | 360 (350) |
+| full@1, all | 76% | 77% |
+| substitution, full@1 | 80% (286) | 81% (291) |
+| deletion, full@1 | 75% (53) | 67% (45) |
+| merged, full@1 | 0% (12) | 0% (11) |
+| last position, full@1 | 93% | 95% |
+| middle position, full@1 | 78% | 76% |
+| first position, full@1 | 54% | 61% |
+| false proposals / candidates | 56/421 | 45/401 |
+| seconds per induction | 0.21 | 0.2 |
+
+What it shows:
+- **Interaction, not grammar, is C3's main loss.** Recovery falls from
+  93–95% for the last law to 54–61% for the first. A law appended last
+  cannot reproduce one that later laws feed or bleed. For first-position
+  laws, exact@3 (66–72%) is above full@3 (54–63%): the right rule is
+  proposed but in the wrong place. That is what I4 is for.
+- **Merged laws are never recovered whole** (0%, as expected). Their
+  parts are proposed separately, and sets@1 is 0.66–0.80. That is I2's
+  target.
+- **blindrec's mixture has no insertions and no multi-segment laws.** All
+  1800 dev laws are one segment to one segment, or a deletion. The 2–3
+  "multi-segment" knock-outs per split are one-segment laws whose
+  alignment happens to look like a run. **The mixture alone cannot
+  measure I1 or I3;** the open decision is in §3.
 
 ### 2.4 The real check: Latin > Spanish
 
