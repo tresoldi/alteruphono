@@ -209,7 +209,7 @@ def _given(lid: str) -> Cascade:
 
 
 def knockouts(ps: list[dict], m: dict, clean: bool = False, kinds=DEFAULT_KINDS,
-              environments=DEFAULT_ENVIRONMENTS) -> list[dict]:
+              environments=DEFAULT_ENVIRONMENTS, place: bool = False, only: str | None = None) -> list[dict]:
     """``clean``: only the pairs the full cascade derives, so no other residue competes."""
     if clean:
         ps = [p for p in ps if p["id"] in m["good"]]
@@ -217,23 +217,29 @@ def knockouts(ps: list[dict], m: dict, clean: bool = False, kinds=DEFAULT_KINDS,
     reflexes = {p["id"]: p["reflex"] for p in ps}
     rows = []
     for law in m["laws"]:
-        if not law["testable"]:
+        if not law["testable"] or (only is not None and law["id"] != only):
             continue
         given = _given(law["id"])
+        true_pos = [x.id for x in cascade().laws].index(law["id"])
         t0 = time.perf_counter()
         ind = induce_laws(given, protos, reflexes, held_out=0.3, seed=SEED, kinds=kinds,
-                          environments=environments)
+                          environments=environments, place=place)
         seconds = time.perf_counter() - t0
         restored = []
         for cand in ind.candidates[:3]:
-            c = Cascade("restored", [*given.laws, cand.law])
+            gl = list(given.laws)
+            at = cand.placement.position if cand.placement is not None else len(gl)
+            c = Cascade("restored", gl[:at] + [cand.law] + gl[at:])
             right = {s for s in protos if " ".join(c.derive(protos[s]).output) == reflexes[s]}
             restored.append({"rule": cand.law.rule, "back": len(set(law["broken"]) & right),
                              "net": len(right) - len(m["good"] & set(protos)),
-                             "held_net": cand.held_out.net if cand.held_out else None, "tied": cand.tied})
+                             "held_net": cand.held_out.net if cand.held_out else None, "tied": cand.tied,
+                             **({} if cand.placement is None else {
+                                 "position": at, "positions": len(cand.placement.tied),
+                                 "true_in_tie": true_pos in cand.placement.tied})})
         n = len(law["broken"])
         rows.append({
-            "law": law["id"], "rule": law["rule"], "broken": n, "examined": ind.examined,
+            "law": law["id"], "rule": law["rule"], "broken": n, "examined": ind.examined, "true_position": true_pos,
             "seconds": round(seconds, 3), "candidates": restored,
             "back@1": restored[0]["back"] / n if restored else 0.0,
             "back@3": max((r["back"] for r in restored), default=0) / n,
@@ -338,14 +344,18 @@ def main() -> None:
                     help="kinds of law induce_laws proposes (I1 adds insertion, I2 merged)")
     ap.add_argument("--environments", default=",".join(DEFAULT_ENVIRONMENTS),
                     help="environment slot options (I2 adds bundles)")
+    ap.add_argument("--place", action="store_true", help="I4: place each candidate in the cascade")
+    ap.add_argument("--only", help="one law id (timing)")
     args = ap.parse_args()
     kinds = tuple(args.kinds.split(","))
     environments = tuple(args.environments.split(","))
     ps = pairs(args.iecor)
     m = measure(ps)
     rows = [] if args.no_knockouts else [
-        (f"All {len(ps)} pairs", knockouts(ps, m, kinds=kinds, environments=environments)),
-        (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True, kinds=kinds, environments=environments))]
+        (f"All {len(ps)} pairs", knockouts(ps, m, kinds=kinds, environments=environments, place=args.place,
+                                           only=args.only)),
+        (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True, kinds=kinds, environments=environments,
+                                                               place=args.place, only=args.only))]
     OUT.mkdir(parents=True, exist_ok=True)
     with open(OUT / "latin-spanish.jsonl", "w", encoding="utf-8") as f:
         for p in ps:
@@ -353,6 +363,8 @@ def main() -> None:
                                 "regular": p["id"] in m["good"]}, ensure_ascii=False) + "\n")
     suffix = "" if kinds == DEFAULT_KINDS else "-" + "-".join(sorted(kinds))
     suffix += "" if environments == DEFAULT_ENVIRONMENTS else "-" + "-".join(sorted(environments))
+    suffix += "-placed" if args.place else ""
+    suffix += f"-{args.only}" if args.only else ""
     with open(OUT / f"latin-spanish-knockouts{suffix}.jsonl", "w", encoding="utf-8") as f:
         for title, rs in rows:
             for r in rs:

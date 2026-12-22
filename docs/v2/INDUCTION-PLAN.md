@@ -546,6 +546,43 @@ cascade. The test is whether the law is proposed and its true position is
 in the tie set; for counterfeeding or counterbleeding laws, whether the
 re-ordering finds the true order.
 
+### I4 done (2026-12-22)
+
+Built as planned, with these departures:
+
+- Placement enters the ranking. Placing only the top 3 per correspondence
+  (scored after the last law) loses exactly the laws I4 is for: a law a
+  later law counterfeeds breaks sets when appended, and falls below the
+  cut. Every scored environment option is placed, and the top 3 are
+  chosen by the best placed score. The score after the last law is still
+  reported (`Candidate.train`).
+- Re-ordering moves the candidate's interaction closure, not only the
+  laws interacting with it (Tiago's choice, 2026-12-22). With misordered
+  cascades, the true law with direct interaction alone could repair 3 of
+  55 damaged dev knock-outs, the closure 16; the rest are misorders among
+  laws unconnected to the missing one, left to `infer_chronology`.
+- Relations are reported with the two neighbouring laws only; the
+  closure is reported as counts (`direct`, `interacting`).
+- A law's environment is read from the forms after the last law, so one
+  whose environment a later law changed is proposed with the environment
+  as it ends up. Not addressed.
+- All positions are scored in one pass per set, reusing the candidate's
+  output and the residue where a law left a form unchanged (exact; about
+  five times faster than position by position). Not a prefix cache of
+  derivations, which the rows already hold as stages.
+
+Results (`docs/v2/bench/induction-I4.md`; development numbers):
+
+- full@3 at the placement: 255 to 311 of 346 (dev), 251 to 309 of 347
+  (eval); first-position laws 30 to 48 and 32 to 47; none lost;
+- the true position in the tie set in 300 of 311 and 291 of 309; most tie
+  sets span every slot (the data cannot date a law that interacts with
+  nothing);
+- misordered cascades, where the swap matters: placement 0, re-ordering
+  7 of 55 (dev) and 12 of 47 (eval);
+- Latin > Spanish, derived pairs: 10 of 19 laws (from 7), the true position
+  tying in 7; all pairs unchanged at 2 of 19.
+
 ## 7. Python, records and docs
 
 - `induce_laws(..., kinds=..., environments=..., placement=...,

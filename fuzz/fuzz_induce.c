@@ -2,7 +2,9 @@
  * empty or invalid); every later line is "proto | attested", one cognate set
  * each (at most 12). The first byte's low bits choose the held-out fraction,
  * min_support and top; bit 3 asks for an explicit split of the first set;
- * bit 6 adds insertions to the kinds proposed (I1).
+ * bit 6 adds insertions to the kinds proposed (I1); bits 4 and 5 both set
+ * (top 4) place the candidates and re-order the first two (I4), with a second
+ * law "a > e / _ i" after the given one.
  * Two tiny classes make the class options reachable. */
 
 #include "fuzz_common.h"
@@ -42,6 +44,9 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         *next++ = '\0';
     }
     ap_cascade_add(c, ctx, line, "given", NULL, NULL, NULL, NULL);
+    if ((flags & 48) == 48) {
+        ap_cascade_add(c, ctx, "a > e / _ i", "second", NULL, NULL, NULL, NULL);
+    }
     while (next != NULL && sets < 12) {
         char *bar;
         ap_seg p[24], a[24];
@@ -65,6 +70,11 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         }
     }
     ap_induce_options_init(&o);
+    if ((flags & 48) == 48) {
+        o.place = 1;
+        o.reorder_top = 2;
+        o.max_reorder = 1 + (flags & 3); /* also the evaluated = 0 path */
+    }
     o.held_out_fraction = (double)(flags & 3) * 0.25;
     o.min_support = 1 + ((flags >> 2) & 1);
     o.top = 1 + ((flags >> 4) & 3);
@@ -96,6 +106,42 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             ap_induction_candidate_sets(ind, i, AP_INDUCE_HELD_OUT_BROKEN, &ids, &m);
             for (k = 0; k < ap_induction_occurrence_count(ind, cd.pattern); k++) {
                 if (ap_induction_occurrence(ind, cd.pattern, k, &s, &l, &r) != AP_OK) {
+                    abort();
+                }
+            }
+            if (o.place) { /* I4 invariants */
+                ap_induce_placement pl;
+                ap_induce_reordering ro;
+                size_t nl = ap_cascade_count(c), prev = 0, pos, law, seen = 0;
+                if (ap_induction_candidate_placement(ind, i, &pl) != AP_OK || pl.position > nl || pl.tied < 1
+                    || pl.tied > nl + 1) {
+                    abort();
+                }
+                for (k = 0; k < pl.tied; k++) {
+                    if (ap_induction_candidate_tied_position(ind, i, k, &pos) != AP_OK || pos > nl
+                        || (k && pos <= prev)) {
+                        abort();
+                    }
+                    prev = pos;
+                }
+                if (prev != pl.position) {
+                    abort(); /* the best is the latest tying position */
+                }
+                if (ap_induction_candidate_reordering(ind, i, &ro) == AP_OK) {
+                    if (i >= o.reorder_top || ro.interacting > nl) {
+                        abort();
+                    }
+                    for (k = 0; ro.evaluated && k <= nl; k++) {
+                        if (ap_induction_candidate_reorder_law(ind, i, k, &law) != AP_OK || law > nl
+                            || (seen >> law & 1u)) {
+                            abort();
+                        }
+                        seen |= (size_t)1 << law;
+                    }
+                    if (ro.evaluated && (ro.orders < 1 || ro.tied < 1 || ro.tied > ro.orders)) {
+                        abort();
+                    }
+                } else if (i < o.reorder_top) {
                     abort();
                 }
             }

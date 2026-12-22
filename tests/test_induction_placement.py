@@ -1,0 +1,114 @@
+"""I4: placing induced laws in the cascade, and re-ordering the laws they
+interact with (docs/v2/INDUCTION-PLAN.md §6)."""
+
+import pytest
+
+from alteruphono.derivation import Cascade, Law
+from alteruphono.induction import RELATIONS, induce_laws
+
+WORDS = ["kiba", "keba", "kima", "pika", "kepa", "kito", "keto", "mika", "meka", "kipe", "sake", "saki", "toki",
+         "toke", "kibu", "kebu", "pakit", "pakete", "kilu", "kelu", "nika", "neka", "tik", "tek", "make", "maki",
+         "loke", "laki", "peke", "piki"]
+PROTOS = {f"s{i}": " ".join(w) for i, w in enumerate(WORDS)}
+
+
+def _data(true):
+    return {s: " ".join(true.derive(p).output) for s, p in PROTOS.items()}
+
+
+def _find(ind, rule):
+    return next(c for c in ind.candidates if c.law.rule == rule)
+
+
+def test_default_has_no_placement():
+    true = Cascade("t", [Law("k > tʃ / _ i"), Law("e > i")])
+    ind = induce_laws(Cascade("g", [Law("e > i")]), PROTOS, _data(true), held_out=0.25, seed=1)
+    assert all(c.placement is None for c in ind.candidates)
+
+
+def test_counterfeeding_law_found_and_placed_first():
+    # palatalisation before raising: the raised e's keep their k. Scored after
+    # the last law, the true law breaks those sets; placed, it breaks none.
+    true = Cascade("t", [Law("k > tʃ / _ i", id="pal"), Law("e > i", id="raise"), Law("p > f", id="spir")])
+    given = Cascade("g", [Law("e > i", id="raise"), Law("p > f", id="spir")])
+    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True)
+    c = ind.candidates[0]
+    assert c.law.rule == "k > tʃ / _ i"
+    assert c.train.broken  # after the last law
+    p = c.placement
+    assert p.position == 0 and p.tied == (0,)
+    assert p.train.broken == 0 and p.held_out.broken == 0
+    assert p.later["counterfeeding"] > 0  # with raise, the law after it
+    assert set(p.earlier) == set(RELATIONS) and not any(p.earlier.values())  # no law before position 0
+
+
+def test_last_position_matches_the_unplaced_score():
+    true = Cascade("t", [Law("e > i"), Law("p > f")])
+    given = Cascade("g", [Law("e > i")])
+    plain = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1)
+    placed = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True)
+    a, b = plain.candidates[0], _find(placed, plain.candidates[0].law.rule)
+    assert b.placement.position in b.placement.tied
+    assert len(b.placement.tied) == 2  # p > f interacts with nothing: either position
+    assert (b.placement.train.gained, b.placement.train.residue_removed) == (len(a.train.gained),
+                                                                            a.train.residue_removed)
+
+
+def test_reordering_repairs_a_misordered_cascade():
+    # apocope stated before the raising it must follow; the knocked-out
+    # palatalisation fits nowhere alone, but re-ordered with the two laws it
+    # interacts with it derives every set
+    true = Cascade("t", [Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal"), Law("i > :null: / _ #", id="apoc"),
+                         Law("p > f", id="spir")])
+    given = Cascade("g", [Law("i > :null: / _ #", id="apoc"), Law("e > i", id="raise"), Law("p > f", id="spir")])
+    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5)
+    c = _find(ind, "k > tʃ / _ i")
+    r = c.placement.reordering
+    assert r.evaluated and r.interacting == 2 and r.orders == 6
+    assert r.improves and r.changed()
+    assert r.train.broken == 0 and r.train.gained + ind.train_regular == len(ind.train_sets)
+    assert r.held_out.gained + ind.held_out_regular == len(ind.held_out_sets)
+    assert r.order.index("raise") < r.order.index("*") < r.order.index("apoc")
+    assert r.order.index("spir") == 2  # a law that interacts with nothing keeps its slot
+
+
+def test_max_reorder_bounds_the_permutation():
+    true = Cascade("t", [Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal"), Law("i > :null: / _ #", id="apoc")])
+    given = Cascade("g", [Law("i > :null: / _ #", id="apoc"), Law("e > i", id="raise")])
+    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5, max_reorder=2)
+    r = _find(ind, "k > tʃ / _ i").placement.reordering
+    assert not r.evaluated and r.order is None and r.interacting == 2
+
+
+def test_reorder_only_for_the_first_candidates():
+    true = Cascade("t", [Law("k > tʃ / _ i"), Law("e > i")])
+    ind = induce_laws(Cascade("g", [Law("e > i")]), PROTOS, _data(true), held_out=0.25, seed=1, place=True,
+                      reorder=1)
+    assert ind.candidates[0].placement.reordering is not None
+    assert all(c.placement.reordering is None for c in ind.candidates[1:])
+
+
+@pytest.mark.parametrize("kw", [dict(reorder=1), dict(place=True, reorder=-1), dict(place=True, max_reorder=0),
+                                dict(place=True, max_reorder=11)])
+def test_options_checked(kw):
+    with pytest.raises(ValueError):
+        induce_laws(Cascade("g", [Law("e > i")]), PROTOS, _data(Cascade("t", [Law("e > i")])), **kw)
+
+
+def test_reordering_moves_the_interaction_closure():
+    # a > e / _ # feeds the raising, the raising feeds the palatalisation; the
+    # given cascade has the first two swapped. The palatalisation interacts
+    # with the raising only, so the final-a law moves as part of the closure.
+    # The misorder leaves final e unraised, so the residue shows k : tʃ before
+    # e as well, and the candidate's environment is e|i.
+    true = Cascade("t", [Law("a > e / _ #", id="fin"), Law("e > i", id="raise"), Law("k > tʃ / _ i", id="pal")])
+    given = Cascade("g", [Law("e > i", id="raise"), Law("a > e / _ #", id="fin")])
+    ind = induce_laws(given, PROTOS, _data(true), held_out=0.25, seed=1, place=True, reorder=5)
+    c = _find(ind, "k > tʃ / _ e|i")
+    r = c.placement.reordering
+    assert r.evaluated and r.direct == 1 and r.interacting == 2 and r.orders == 6
+    assert r.improves and r.order == ("fin", "raise", "*")
+    assert r.train.broken == 0 and r.train.gained > c.placement.train.gained
+    # with the plan's direct rule the final-a law could not have moved: the
+    # candidates whose closure is the candidate alone keep the given order
+    assert all(x.placement.reordering.order == ("raise", "fin", "*") for x in ind.candidates[:2])

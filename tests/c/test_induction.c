@@ -246,6 +246,62 @@ int main(void)
         ap_cascade_free(none4);
     }
 
+    /* I4: placement before a counterfeeding law, and re-ordering */
+    {
+        ap_reflex_table *t5 = NULL;
+        ap_cascade *g5 = NULL;
+        ap_induce_placement pl;
+        ap_induce_reordering ro;
+        size_t pos, law;
+        CHECK(ap_cascade_new("P", &g5) == AP_OK);
+        CHECK(ap_cascade_add(g5, ctx, "e > i", "raise", NULL, NULL, NULL, NULL) == AP_OK);
+        CHECK(ap_reflex_table_new(&t5) == AP_OK);
+        /* k > tʃ / _ i, then e > i: the raised e keeps its k */
+        add(ctx, t5, "q0", "k i b a", "tʃ i b a");
+        add(ctx, t5, "q1", "k e b a", "k i b a");
+        add(ctx, t5, "q2", "k i m a", "tʃ i m a");
+        add(ctx, t5, "q3", "k e t o", "k i t o");
+        add(ctx, t5, "q4", "s a k i", "s a tʃ i");
+        add(ctx, t5, "q5", "s a k e", "s a k i");
+        add(ctx, t5, "q6", "m i k a", "m i k a");
+        ap_induce_options_init(&o);
+        o.held_out_fraction = 0.0;
+        CHECK(ap_induction_candidate_placement(NULL, 0, &pl) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_induce(ctx, g5, t5, NULL, 0, pack, &o, &ind) == AP_OK);
+        CHECK(ap_induction_candidate_count(ind) > 0);
+        CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_ERR_INVALID_ARGUMENT); /* not asked */
+        ap_induction_free(ind);
+        ind = NULL;
+        o.place = 1;
+        o.reorder_top = 1;
+        CHECK(ap_induce(ctx, g5, t5, NULL, 0, pack, &o, &ind) == AP_OK);
+        CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+        CHECK(strcmp(c.rule, "k > tʃ / _ i") == 0);
+        CHECK(c.train.broken == 3); /* after the last law: q1, q3, q5 */
+        CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
+        CHECK(pl.position == 0 && pl.tied == 1 && pl.train.broken == 0 && pl.train.gained == 3);
+        CHECK(pl.later[2] == 3 && pl.earlier[2] == 0); /* counterfeeding with raise, on the same three */
+        CHECK(ap_induction_candidate_tied_position(ind, 0, 0, &pos) == AP_OK && pos == 0);
+        CHECK(ap_induction_candidate_tied_position(ind, 0, 1, &pos) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_induction_candidate_reordering(ind, 0, &ro) == AP_OK);
+        CHECK(ro.evaluated && ro.interacting == 1 && ro.orders == 2 && !ro.improves);
+        CHECK(ap_induction_candidate_reorder_law(ind, 0, 0, &law) == AP_OK && law == 1); /* the candidate */
+        CHECK(ap_induction_candidate_reorder_law(ind, 0, 1, &law) == AP_OK && law == 0);
+        CHECK(ap_induction_candidate_reorder_law(ind, 0, 2, &law) == AP_ERR_INVALID_ARGUMENT);
+        if (ap_induction_candidate_count(ind) > 1) {
+            CHECK(ap_induction_candidate_reordering(ind, 1, &ro) == AP_ERR_INVALID_ARGUMENT); /* past reorder_top */
+        }
+        ap_induction_free(ind);
+        ind = NULL;
+        o.place = 0; /* re-ordering needs placement */
+        CHECK(ap_induce(ctx, g5, t5, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+        o.place = 1;
+        o.max_reorder = 11;
+        CHECK(ap_induce(ctx, g5, t5, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+        ap_reflex_table_free(t5);
+        ap_cascade_free(g5);
+    }
+
     /* deletions are induced, insertions listed */
     CHECK(ap_cascade_new("D", &empty) == AP_OK);
     CHECK(ap_reflex_table_new(&t2) == AP_OK);

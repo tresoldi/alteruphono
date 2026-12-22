@@ -55,6 +55,20 @@ or ``[...]``, and each relaxation of it by one feature). A bundle's
 generality is the number of graphemes of the universe it admits, as a
 class's is its members, so the two compete on the same scale.
 
+``place`` (I4) tries every candidate at each position of the cascade, not
+only after its last law: ``Candidate.placement`` gives the best position
+(the latest, when several tie), every position tying with it (the data
+often cannot date a law), the scores there, and the candidate's relations
+with the laws before and after it (feeding, bleeding, counterfeeding,
+counterbleeding, counted over training sets, classified as
+``alteruphono.chronology`` does). With ``reorder`` > 0, the first
+``reorder`` candidates are also re-ordered: the laws interacting with the
+candidate at its best position, the laws interacting with those, and so on
+(the transitive closure), are permuted together with it, exhaustively up to
+``max_reorder`` laws (8), the others keeping their order.
+``Placement.reordering`` gives the best order and whether it scores better
+than the placement. It is a proposal about the chronology, never applied.
+
 A ``model`` (a ``alteruphono.model.pack.ChangeModel`` or anything with its
 ``logprob`` method) adds the change model's view of direction, reported
 apart from the scores: the log-probability of ``x > y`` and of the reverse
@@ -116,6 +130,60 @@ class Member:
     held_out_gained: int
 
 
+RELATIONS = ("feeding", "bleeding", "counterfeeding", "counterbleeding")
+
+
+@dataclass(frozen=True)
+class Counts:
+    """A score as counts only (I4): no set names."""
+
+    sets: int
+    gained: int
+    broken: int
+    residue_removed: int
+    residue_created: int
+
+    @property
+    def net(self) -> int:
+        return self.residue_removed - self.residue_created
+
+    def __str__(self) -> str:
+        return (f"{self.gained} gained, {self.broken} broken of {self.sets}; "
+                f"residue -{self.residue_removed} +{self.residue_created}")
+
+
+@dataclass(frozen=True)
+class Reordering:
+    """The laws interacting with a placed candidate, permuted (I4)."""
+
+    evaluated: bool  # False: more interacting laws than max_reorder
+    interacting: int  # the cascade's laws in the candidate's interaction closure (at least, if not evaluated)
+    orders: int
+    tied: int  # orders reaching the best training score
+    improves: bool  # the best order scores better than the placement on training
+    train: Counts
+    held_out: Counts | None
+    order: tuple[str, ...] | None  # the best order, the candidate as "*"
+    direct: int = 0  # of the interacting laws, those interacting with the candidate itself
+
+    def changed(self) -> bool:
+        return self.order is not None and self.improves
+
+
+@dataclass(frozen=True)
+class Placement:
+    """Where a candidate fits in the cascade (I4): position k is before law k
+    (len(cascade.laws): after the last)."""
+
+    position: int
+    tied: tuple[int, ...]  # positions with the same training score, the best included
+    train: Counts
+    held_out: Counts | None
+    earlier: dict[str, int]  # relations with law position-1, sets per kind
+    later: dict[str, int]  # relations with law position
+    reordering: Reordering | None = None
+
+
 @dataclass(frozen=True)
 class Candidate:
     law: Law
@@ -129,6 +197,7 @@ class Candidate:
     direction: tuple[float, float] | None = None  # (log P(x>y), log P(y>x)), change model
     tied: int = 1  # environments for this correspondence with the same training score as the best
     members: tuple[Member, ...] = ()  # a merged law's correspondences (I2); () otherwise
+    placement: Placement | None = None  # with place (I4)
 
     @property
     def kind(self) -> str:
@@ -211,6 +280,9 @@ def induce_laws(
     model=None,
     kinds: Iterable[str] = DEFAULT_KINDS,
     environments: Iterable[str] = DEFAULT_ENVIRONMENTS,
+    place: bool = False,
+    reorder: int = 0,
+    max_reorder: int = 8,
 ) -> Induction:
     """Propose laws for what ``cascade`` leaves unexplained in one daughter.
 
@@ -220,8 +292,13 @@ def induce_laws(
     held-out set ids themselves; 0 holds out nothing and leaves every
     ``held_out`` score None. ``kinds`` are the kinds of law proposed
     (``KINDS``; default substitutions and deletions), and ``environments``
-    the slot options (``ENVIRONMENTS``; default classes).
+    the slot options (``ENVIRONMENTS``; default classes). ``place``,
+    ``reorder`` and ``max_reorder``: I4, see the module.
     """
+    if reorder < 0 or (reorder and not place):
+        raise ValueError("reorder needs place, and must be at least 0")
+    if not 1 <= max_reorder <= 10:
+        raise ValueError("max_reorder must be in 1..10")
     kinds = tuple(kinds)
     unknown_kinds = set(kinds) - set(KINDS)
     if unknown_kinds or not kinds:
@@ -258,10 +335,12 @@ def induce_laws(
     rows = [(s, _ids(_split(protos[s])), _ids(_split(reflexes[s]))) for s in sids]
     pack = _class_pack()
     trains, tests, train_regular, test_regular, examined, cands, uninduced = _core._native.induce(
-        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask, envmask)
+        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask, envmask,
+        bool(place), reorder, max_reorder)
     result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
     directions: dict[tuple[str, str], tuple[float, float] | None] = {}
-    for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems in cands:
+    labels = [law.label for law in cascade.laws]
+    for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems, plc in cands:
         if mems or " " in x or " " in y:  # the change model scores one segment pair only
             direction = None
         else:
@@ -271,9 +350,24 @@ def induce_laws(
         result.candidates.append(Candidate(
             Law(rule, id=f"induced:{x}>{y}"), (x, y), left, right, gen, support, Score(*train),
             None if held is None else Score(*held), direction, tied,
-            tuple(Member((d, a), t, h) for d, a, t, h in mems)))
+            tuple(Member((d, a), t, h) for d, a, t, h in mems), _placement(plc, labels)))
     result.uninduced = [((x, y), support) for x, y, support in uninduced]
     return result
+
+
+def _placement(p, labels: list[str]) -> Placement | None:
+    if p is None:
+        return None
+    pos, tied, train, held, earlier, later, ro = p
+    reordering = None
+    if ro is not None:
+        ev, ninter, orders, rtied, improves, rtrain, rheld, order, direct = ro
+        n = len(labels)
+        names = None if order is None else tuple("*" if k == n else labels[k] for k in order)
+        reordering = Reordering(bool(ev), ninter, orders, rtied, bool(improves), Counts(*rtrain),
+                                None if rheld is None else Counts(*rheld), names, direct)
+    return Placement(pos, tuple(tied), Counts(*train), None if held is None else Counts(*held),
+                     dict(zip(RELATIONS, earlier)), dict(zip(RELATIONS, later)), reordering)
 
 
 @cache
@@ -286,5 +380,5 @@ def _universe() -> frozenset[str]:
     return frozenset(load_graphemes())
 
 
-__all__ = ["DEFAULT_ENVIRONMENTS", "DEFAULT_KINDS", "ENVIRONMENTS", "KINDS", "Candidate", "Induction", "Member", "Score",
-           "induce_laws"]
+__all__ = ["DEFAULT_ENVIRONMENTS", "DEFAULT_KINDS", "ENVIRONMENTS", "KINDS", "RELATIONS", "Candidate", "Counts",
+           "Induction", "Member", "Placement", "Reordering", "Score", "induce_laws"]
