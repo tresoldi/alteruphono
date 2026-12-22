@@ -112,6 +112,13 @@ def _graphemes_trim(ids) -> tuple[str, ...]:
     return _trim(str(_core.element(i)) for i in ids)
 
 
+def _tags(tags: str | Iterable[str]) -> tuple[str, ...]:
+    tags = (tags,) if isinstance(tags, str) else tuple(tags)
+    if any(not isinstance(t, str) or not t for t in tags):
+        raise ValueError("tags are non-empty strings")
+    return tags
+
+
 def _quantified(rule) -> bool:
     return any(type(t).__name__ == "QuantifiedToken" for t in rule.ante)
 
@@ -127,6 +134,12 @@ class Law:
     ``rule`` is alteruphono notation ("p > b / V _ V"). ``id`` is the name the
     law is cited by. ``source`` and ``locus`` say who states it and where (a
     handbook and its section, a paper and its page); ``note`` is free text.
+
+    ``only`` and ``unless`` condition the law morphologically: it applies to
+    a form carrying one of the ``only`` tags (to every form if there are
+    none) and none of the ``unless`` tags. A form's tags are given to
+    ``Cascade.derive``, ``Cascade.antecedents`` and ``check`` ("sg", "noun",
+    "verb.pres"); they are names, which the law does not interpret.
     """
 
     rule: str
@@ -134,8 +147,16 @@ class Law:
     source: str = ""
     locus: str = ""
     note: str = ""
+    only: tuple[str, ...] = ()
+    unless: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
+        for name in ("only", "unless"):
+            value = getattr(self, name)
+            tags = (value,) if isinstance(value, str) else tuple(value)
+            if any(not isinstance(t, str) or not t for t in tags):
+                raise ValueError(f"{name}: tags are non-empty strings")
+            object.__setattr__(self, name, tags)
         # fail early, with the parser's diagnosis; a law can stand for
         # several rules applied simultaneously (see ``rules``)
         parsed = tuple(parse_rule(r) for r in _core._native.law_split(self.rule))
@@ -147,6 +168,11 @@ class Law:
     def label(self) -> str:
         return self.id or self.rule
 
+    def applies(self, tags: Iterable[str] = ()) -> bool:
+        """Whether the law applies to a form with these tags."""
+        tags = _tags(tags)
+        return (not self.only or any(t in tags for t in self.only)) and not any(t in tags for t in self.unless)
+
     @property
     def rules(self) -> tuple[str, ...]:
         """The rules the law stands for. Usually one. Rules separated by ";"
@@ -155,6 +181,9 @@ class Law:
         return tuple(p.source for p in self._parsed)
 
     def apply(self, segs: tuple[str, ...]) -> tuple[str, ...]:
+        if "+" in segs:
+            # the morpheme boundary: the cascade puts it back (see Cascade)
+            return Cascade("", [self]).derive(segs).output
         if len(self._parsed) == 1:
             return _from_seq(_core.forward(_to_seq(segs), self._parsed[0]))
         handles = [p.__dict__.get("_ap_rule") or _core.rule_handle(p) for p in self._parsed]
@@ -181,12 +210,16 @@ class Law:
         return pool
 
     def to_dict(self) -> dict:
-        return {k: v for k, v in (("rule", self.rule), ("id", self.id), ("source", self.source),
-                                  ("locus", self.locus), ("note", self.note)) if v}
+        d = {k: v for k, v in (("rule", self.rule), ("id", self.id), ("source", self.source),
+                               ("locus", self.locus), ("note", self.note)) if v}
+        for k in ("only", "unless"):
+            if getattr(self, k):
+                d[k] = list(getattr(self, k))
+        return d
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Law":
-        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note") if k in d})
+        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note", "only", "unless") if k in d})
 
 
 @dataclass(frozen=True)
@@ -207,6 +240,7 @@ class Derivation:
     cascade: str
     input: tuple[str, ...]
     steps: tuple[Step, ...]
+    tags: tuple[str, ...] = ()
 
     @property
     def output(self) -> tuple[str, ...]:
@@ -218,7 +252,8 @@ class Derivation:
         return tuple(s.law for s in self.steps if s.changed)
 
     def explain(self) -> str:
-        lines = [f"*{_text(self.input)}  ({self.cascade or 'cascade'})"]
+        lines = [f"*{_text(self.input)}  ({self.cascade or 'cascade'})"
+                 + (f"  [{', '.join(self.tags)}]" if self.tags else "")]
         for s in self.steps:
             if s.changed:
                 lines.append(f"  > {_text(s.after)}   [{s.law.label}]")
@@ -249,6 +284,12 @@ class Cascade:
     default (None) is 3, onsets maximised by sonority; 1 is a language
     without complex onsets, such as Quechua or Hausa, where "u p j a"
     syllabifies as up.ja, not u.pja.
+
+    "+" in a form is a morpheme boundary. A law that writes "+" in its rule
+    sees it as a segment ("t > d / _ +"); every other law applies as if it
+    were not there ("t > d / V _ V" voices the t of "k a t + a") and the
+    boundary is put back after the segments of the morpheme before it. A
+    morpheme a law deletes entirely leaves its boundaries side by side.
     """
 
     name: str = ""
@@ -271,7 +312,8 @@ class Cascade:
         return iter(self.laws)
 
     def _native(self):
-        key = tuple((law.rule, law.id, law.source, law.locus, law.note) for law in self.laws)
+        key = tuple((law.rule, law.id, law.source, law.locus, law.note, law.only, law.unless)
+                    for law in self.laws)
         cached = self.__dict__.get("_native_cache")
         if cached is None or cached[0] != key or cached[1] != (self.name, self.max_onset):
             handle = _core._native.cascade_new(_core.context(), self.name, list(key), self.max_onset or 0)
@@ -279,16 +321,20 @@ class Cascade:
             self.__dict__["_native_cache"] = cached
         return cached[2]
 
-    def _derivation(self, stages) -> Derivation:
+    def _derivation(self, stages, tags: tuple[str, ...] = ()) -> Derivation:
         forms = [_graphemes(st) for st in stages]
         steps = tuple(Step(law, forms[k], forms[k + 1]) for k, law in enumerate(self.laws))
-        return Derivation(self.name, forms[0], steps)
+        return Derivation(self.name, forms[0], steps, tags)
 
-    def derive(self, form: str | Iterable[str]) -> Derivation:
-        stages = _core._native.cascade_derive(_core.context(), self._native(), _ids(_split(form)))
-        return self._derivation(stages)
+    def derive(self, form: str | Iterable[str], tags: str | Iterable[str] = ()) -> Derivation:
+        """Run ``form`` through the laws in order. ``tags`` are the form's
+        morphological tags, read by laws with ``only`` or ``unless``."""
+        tags = _tags(tags)
+        stages = _core._native.cascade_derive(_core.context(), self._native(), _ids(_split(form)), tags)
+        return self._derivation(stages, tags)
 
-    def antecedents(self, reflex: str | Iterable[str], limit: int = 1000) -> Antecedents:
+    def antecedents(self, reflex: str | Iterable[str], limit: int = 1000,
+                    tags: str | Iterable[str] = ()) -> Antecedents:
         """Run the cascade backward from ``reflex``.
 
         Laws are undone from the last to the first. At each law, a proposal of
@@ -299,8 +345,10 @@ class Cascade:
         """
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        tags = _tags(tags)
         target = _split(reflex)
-        forms, complete = _core._native.cascade_antecedents(_core.context(), self._native(), _ids(target), limit)
+        forms, complete = _core._native.cascade_antecedents(
+            _core.context(), self._native(), _ids(target), limit, tags)
         return Antecedents(_graphemes(_ids(target)), tuple(_graphemes(f) for f in forms), bool(complete))
 
     def to_dict(self) -> dict:
@@ -379,15 +427,17 @@ class Check:
         return head + "\n" + verdict
 
 
-def check(proto: str | Iterable[str], cascade: Cascade, attested: str | Iterable[str]) -> Check:
+def check(proto: str | Iterable[str], cascade: Cascade, attested: str | Iterable[str],
+          tags: str | Iterable[str] = ()) -> Check:
     """Derive ``proto`` through ``cascade`` and compare with ``attested``.
 
     The derived and attested forms are aligned with merkmal's distance as the
     substitution cost and ``GAP`` for a gap; on equal cost a substitution is
     preferred, then a gap in the attested form."""
+    tags = _tags(tags)
     stages, att, res = _core._native.cascade_check(
-        _core.context(), cascade._native(), _ids(_split(proto)), _ids(_split(attested)), GAP)
-    der = cascade._derivation(stages)
+        _core.context(), cascade._native(), _ids(_split(proto)), _ids(_split(attested)), GAP, tags)
+    der = cascade._derivation(stages, tags)
 
     def g(i):
         return None if i is None else str(_core.element(i))

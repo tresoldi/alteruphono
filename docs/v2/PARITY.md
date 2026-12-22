@@ -299,3 +299,33 @@ The 199 others are the feature-only differences on `ê̞` and `x̃ʷ`. N2 adds n
 - The C tests (7 suites) pass under gcc with `-Werror`, and under clang with ASan and UBSan. test_derivation covers the onset limit and its argument checks.
 - The five fuzzers ran 45 s each with no failure, seeded with `##` rules (`fuzz/corpus/n2_rule_seed`, `derivation_seed_n2`).
 - The Python suite passes: 334 tests (318 before, plus 16 for N2).
+
+## N3: stress, tone and morphological conditioning (2026-12-22)
+
+N3 (ROADMAP N3, guide §2.5) reads stress and tone from the written marks of a vowel, adds tag-conditioned laws, and makes the cascade see through the morpheme boundary `+`. Unlike N1 and N2, N3 changes some outputs of rules 1.x ran:
+- a vowel written with a stress or tone mark now carries prosodic labels (`stress`, `tone_44`, `H`, `tone`, and 1.x's tone name where the contour is one of 1.x's five), so its features differ from 1.x's;
+- a modifier that changes such a vowel keeps the marks, and a tone added with a modifier is written: `@1[+with_high_tone]` on `a` gives `á`, where 1.x, finding no grapheme for it in its universe, kept `a` (but gave `ú` for `u`, which its universe has).
+
+Tags and the boundary change nothing for a cascade without tags or `+`.
+
+The harness was run again with the same oracle, flags and seed:
+
+| stream | cases | engine disagreements | of which different graphemes |
+|---|---|---|---|
+| catalogue | 1,602 | **0** | 0 |
+| regression | 5 | **0** | 0 |
+| blindrec: gate G1's rule stream (2,000 rules × 25 words, seed 800) | 50,000 | **0** | 0 |
+| random | 50,000 | 413 | 14 |
+
+To separate N3's differences from the older ones, the N2 engine (branch at `40c1067`) and the N3 engine were run against each other on the same streams:
+- blindrec's stream: no difference at all, graphemes or features. Its rules and words write no stress or tone, so blindrec's outputs are unchanged;
+- random stream: 315 cases differ, every one with prosodic labels on the N3 side. 303 differ in features only (a vowel such as `é` or `â` now carries its tone), and 12 in graphemes, all `@k[+with_high_tone]` on a vowel that 1.x and N2 left unmarked (`a` > `á`, `ã` > `á̃`, `iː` > `íː`).
+
+The two remaining grapheme differences against 1.x are the N1 causes listed above. `ê̞` (the fallback) now also carries its circumflex as a falling tone.
+
+### Checks
+
+- The C tests (7 suites) pass under gcc with `-Werror`, and under clang with ASan and UBSan. test_derivation covers tags (set, read back, cleared, argument checks), derivation, antecedents and check with tags, the boundary, stress and tone.
+- The five fuzzers ran 45 s each with no failure. `fuzz_derivation` now conditions a law on a tag and derives with it when the first byte is odd; seeds `fuzz/corpus/n3_*`.
+- The Python suite passes: 361 tests (334 before, plus 27 for N3 in `tests/test_notation_n3.py`).
+- histling's casebook: 0 errors, 425 examples, 193 executed and 1 contrast (a tagged form derived with other tags).

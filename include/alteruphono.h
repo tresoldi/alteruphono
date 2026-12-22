@@ -248,6 +248,18 @@ AP_API ap_status ap_cascade_add(
 /* The longest syllable onset for every law of the cascade, those already
  * added and those added later (see ap_rule_set_max_onset). */
 AP_API ap_status ap_cascade_set_max_onset(ap_cascade *cascade, size_t n);
+/* Morphological conditioning (notation N3): law `index` applies only to a
+ * form carrying one of the `only` tags (to every form if there are none) and
+ * none of the `except` tags; the tags of a form are given to the _tagged
+ * calls below (a form given to the untagged calls has none). Replaces the
+ * law's earlier tags; strings are copied. */
+AP_API ap_status ap_cascade_set_law_tags(
+    ap_cascade *cascade, size_t index, const char *const *only, size_t only_count,
+    const char *const *except, size_t except_count);
+/* Borrowed, valid until the law's tags are set again or the cascade freed. */
+AP_API ap_status ap_cascade_law_tags(
+    const ap_cascade *cascade, size_t index, const char *const **only, size_t *only_count,
+    const char *const **except, size_t *except_count);
 AP_API size_t ap_cascade_count(const ap_cascade *cascade);
 AP_API const char *ap_cascade_name(const ap_cascade *cascade);
 /* Borrowed strings, valid while the cascade lives; "" for an absent field. */
@@ -258,6 +270,10 @@ AP_API ap_status ap_cascade_law(
 AP_API ap_status ap_cascade_derive(
     ap_context *context, const ap_cascade *cascade,
     const ap_seg *form, size_t length, ap_derivation **out);
+AP_API ap_status ap_cascade_derive_tagged(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *form, size_t length, const char *const *tags, size_t tag_count,
+    ap_derivation **out);
 AP_API size_t ap_derivation_stage_count(const ap_derivation *derivation);
 AP_API ap_status ap_derivation_stage(
     const ap_derivation *derivation, size_t index, const ap_seg **form, size_t *length);
@@ -269,11 +285,21 @@ AP_API ap_status ap_cascade_antecedents(
     ap_context *context, const ap_cascade *cascade,
     const ap_seg *reflex, size_t length, size_t limit,
     ap_candidates **out, int *complete);
+AP_API ap_status ap_cascade_antecedents_tagged(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *reflex, size_t length, const char *const *tags, size_t tag_count,
+    size_t limit, ap_candidates **out, int *complete);
 
 AP_API ap_status ap_cascade_check(
     ap_context *context, const ap_cascade *cascade,
     const ap_seg *proto, size_t proto_length,
     const ap_seg *attested, size_t attested_length,
+    double gap, ap_check **out);
+AP_API ap_status ap_cascade_check_tagged(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *proto, size_t proto_length,
+    const ap_seg *attested, size_t attested_length,
+    const char *const *tags, size_t tag_count,
     double gap, ap_check **out);
 AP_API const ap_derivation *ap_check_derivation(const ap_check *check);
 /* the attested form, normalised */

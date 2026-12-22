@@ -17,7 +17,21 @@ typedef struct api_law {
     char *source;
     char *locus;
     char *note;
+    /* morphological conditioning (N3): the law applies to a form whose tags
+     * meet one of `only` (all forms if none) and none of `except` */
+    char **only;
+    size_t only_count;
+    char **except;
+    size_t except_count;
+    int juncture;        /* a rule of the law mentions the morpheme boundary "+" */
 } api_law;
+
+static int rule_mentions_plus(const ap_context *ctx, const ap_rule *r);
+
+typedef struct tagset {
+    const char *const *tags;
+    size_t count;
+} tagset;
 
 struct ap_cascade {
     char *name;
@@ -264,6 +278,72 @@ static void law_free(api_law *l)
     free(l->source);
     free(l->locus);
     free(l->note);
+    for (i = 0; i < l->only_count; i++) {
+        free(l->only[i]);
+    }
+    free(l->only);
+    for (i = 0; i < l->except_count; i++) {
+        free(l->except[i]);
+    }
+    free(l->except);
+}
+
+static int tag_in(const tagset *t, const char *name)
+{
+    size_t i;
+    for (i = 0; t != NULL && i < t->count; i++) {
+        if (strcmp(t->tags[i], name) == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int law_applies(const api_law *l, const tagset *t)
+{
+    size_t i;
+    int any = l->only_count == 0;
+    for (i = 0; !any && i < l->only_count; i++) {
+        any = tag_in(t, l->only[i]);
+    }
+    for (i = 0; any && i < l->except_count; i++) {
+        if (tag_in(t, l->except[i])) {
+            return 0;
+        }
+    }
+    return any;
+}
+
+static ap_status copy_tags(const char *const *in, size_t n, char ***out, size_t *count)
+{
+    char **v = NULL;
+    size_t i;
+
+    *out = NULL;
+    *count = 0;
+    if (n == 0) {
+        return AP_OK;
+    }
+    if (in == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    v = (char **)calloc(n, sizeof(char *));
+    if (v == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i < n; i++) {
+        if (in[i] == NULL || in[i][0] == '\0' || (v[i] = api_strdup(in[i])) == NULL) {
+            size_t j;
+            for (j = 0; j < i; j++) {
+                free(v[j]);
+            }
+            free(v);
+            return in[i] == NULL || in[i][0] == '\0' ? AP_ERR_INVALID_ARGUMENT : AP_ERR_OOM;
+        }
+    }
+    *out = v;
+    *count = n;
+    return AP_OK;
 }
 
 void ap_cascade_free(ap_cascade *c)
@@ -351,6 +431,12 @@ ap_status ap_cascade_add(
             l.rules[i]->max_onset = c->max_onset;
         }
     }
+    {
+        size_t r;
+        for (r = 0; r < l.rule_count; r++) {
+            l.juncture |= rule_mentions_plus(ctx, l.rules[r]);
+        }
+    }
     c->laws[c->count++] = l;
     return AP_OK;
 }
@@ -367,6 +453,67 @@ ap_status ap_cascade_set_max_onset(ap_cascade *c, size_t n)
         for (j = 0; j < c->laws[i].rule_count; j++) {
             c->laws[i].rules[j]->max_onset = n;
         }
+    }
+    return AP_OK;
+}
+
+ap_status ap_cascade_set_law_tags(
+    ap_cascade *c, size_t index, const char *const *only, size_t only_count,
+    const char *const *except, size_t except_count)
+{
+    char **o = NULL, **e = NULL;
+    size_t on = 0, en = 0, i;
+    api_law *l;
+    ap_status st;
+
+    if (c == NULL || index >= c->count) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    st = copy_tags(only, only_count, &o, &on);
+    if (st == AP_OK) {
+        st = copy_tags(except, except_count, &e, &en);
+    }
+    if (st != AP_OK) {
+        for (i = 0; i < on; i++) {
+            free(o[i]);
+        }
+        free(o);
+        return st;
+    }
+    l = &c->laws[index];
+    for (i = 0; i < l->only_count; i++) {
+        free(l->only[i]);
+    }
+    free(l->only);
+    for (i = 0; i < l->except_count; i++) {
+        free(l->except[i]);
+    }
+    free(l->except);
+    l->only = o;
+    l->only_count = on;
+    l->except = e;
+    l->except_count = en;
+    return AP_OK;
+}
+
+ap_status ap_cascade_law_tags(
+    const ap_cascade *c, size_t index, const char *const **only, size_t *only_count,
+    const char *const **except, size_t *except_count)
+{
+    if (c == NULL || index >= c->count) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    if (only != NULL) {
+        *only = (const char *const *)c->laws[index].only;
+    }
+    if (only_count != NULL) {
+        *only_count = c->laws[index].only_count;
+    }
+    if (except != NULL) {
+        *except = (const char *const *)c->laws[index].except;
+    }
+    if (except_count != NULL) {
+        *except_count = c->laws[index].except_count;
     }
     return AP_OK;
 }
@@ -571,7 +718,210 @@ static char *form_key(const ap_context *ctx, const form_t *f)
 }
 
 /* apply one law to a normalised form; `out` gets the normalised result */
+/* ---- the morpheme boundary (N3) -------------------------------------------
+ * "+" in a form is a morpheme boundary. A law whose rules write "+" sees it as
+ * a segment; any other law applies as if it were not there, and the boundary
+ * is put back where it was, after the segments of the morpheme before it
+ * (aligned on the output: a segment a law inserts at the boundary follows
+ * it). */
+
+static int is_plus(const ap_context *ctx, ap_seg s)
+{
+    return s != AP_SEG_BOUNDARY && strcmp(ctx->segs[s].grapheme, "+") == 0;
+}
+
+static int tok_mentions_plus(const ap_context *ctx, const api_tok *t)
+{
+    size_t i;
+    if (t->kind == API_TOK_SEGMENT && is_plus(ctx, t->seg)) {
+        return 1;
+    }
+    for (i = 0; i < t->child_count; i++) {
+        if (tok_mentions_plus(ctx, &t->children[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int rule_mentions_plus(const ap_context *ctx, const ap_rule *r)
+{
+    size_t i;
+    for (i = 0; i < r->ante_count; i++) {
+        if (tok_mentions_plus(ctx, &r->ante[i])) {
+            return 1;
+        }
+    }
+    for (i = 0; i < r->post_count; i++) {
+        if (tok_mentions_plus(ctx, &r->post[i])) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static size_t plus_count(const ap_context *ctx, const form_t *f)
+{
+    size_t i, n = 0;
+    for (i = 0; i < f->count; i++) {
+        n += (size_t)is_plus(ctx, f->items[i]);
+    }
+    return n;
+}
+
+/* f without its "+"; at[k] is how many segments of the stripped form precede
+ * the k-th "+" */
+static ap_status strip_plus(const ap_context *ctx, const form_t *f, form_t *out, size_t *at)
+{
+    size_t i, k = 0;
+    ap_status st = AP_OK;
+
+    out->count = 0;
+    for (i = 0; i < f->count && st == AP_OK; i++) {
+        if (is_plus(ctx, f->items[i])) {
+            at[k++] = out->count;
+        } else {
+            st = api_segbuf_push(out, f->items[i]);
+        }
+    }
+    return st;
+}
+
+/* Put the boundaries of `at` (positions in a) back into b, a's image under a
+ * law, by a minimal alignment of a and b: equal segments cost 0, a gap 1, a
+ * substitution merkmal's distance (1 if not comparable), so a changed
+ * segment is aligned with what it most resembles. */
+static double sub_cost(ap_context *ctx, ap_seg x, ap_seg y)
+{
+    double dist = 1.0;
+    int cmp = 0;
+    if (x == y) {
+        return 0.0;
+    }
+    if (x == AP_SEG_BOUNDARY || y == AP_SEG_BOUNDARY) {
+        return 2.0; /* never align an edge with a segment */
+    }
+    if (ap_segment_distance(ctx, ctx->segs[x].grapheme, ctx->segs[y].grapheme, &dist, &cmp) != AP_OK || !cmp) {
+        dist = 1.0;
+    }
+    return dist < 1e-9 ? 1e-9 : dist;
+}
+
+static ap_status unstrip_plus(
+    ap_context *ctx, const form_t *a, const form_t *b, const size_t *at, size_t nplus, ap_seg plus, form_t *out)
+{
+    size_t n = a->count, m = b->count, i, j, k;
+    double *d = (double *)malloc((n + 1) * (m + 1) * sizeof(double));
+    double *sc = (double *)malloc((n + 1) * (m + 1) * sizeof(double));
+    size_t *img = (size_t *)malloc((n + 1) * sizeof(size_t));
+    const double eps = 1e-12;
+    ap_status st = AP_OK;
+
+    if (d == NULL || sc == NULL || img == NULL) {
+        free(d);
+        free(sc);
+        free(img);
+        return AP_ERR_OOM;
+    }
+#define DD(i, j) d[(i) * (m + 1) + (j)]
+#define SC(i, j) sc[(i) * (m + 1) + (j)]
+    for (i = 0; i <= n; i++) {
+        for (j = 0; j <= m; j++) {
+            if (i == 0 || j == 0) {
+                DD(i, j) = (double)(i + j);
+            } else {
+                double best;
+                SC(i, j) = sub_cost(ctx, a->items[i - 1], b->items[j - 1]);
+                best = DD(i - 1, j - 1) + SC(i, j);
+                if (DD(i - 1, j) + 1.0 < best) {
+                    best = DD(i - 1, j) + 1.0;
+                }
+                if (DD(i, j - 1) + 1.0 < best) {
+                    best = DD(i, j - 1) + 1.0;
+                }
+                DD(i, j) = best;
+            }
+        }
+    }
+    /* backtrack; img[i] = the shortest prefix of b aligned with a's first i */
+    for (i = 0; i <= n; i++) {
+        img[i] = m;
+    }
+    i = n;
+    j = m;
+    while (i > 0 || j > 0) {
+        if (i > 0 && j > 0 && DD(i, j) + eps >= DD(i - 1, j - 1) + SC(i, j) && DD(i, j) - eps <= DD(i - 1, j - 1) + SC(i, j)) {
+            i--;
+            j--;
+        } else if (j > 0 && (i == 0 || (DD(i, j) - eps <= DD(i, j - 1) + 1.0 && DD(i, j) + eps >= DD(i, j - 1) + 1.0))) {
+            j--;
+        } else {
+            i--;
+        }
+        if (j < img[i]) {
+            img[i] = j;
+        }
+    }
+#undef DD
+#undef SC
+    out->count = 0;
+    k = 0;
+    for (j = 0; j <= m && st == AP_OK; j++) {
+        while (k < nplus && img[at[k]] == j && st == AP_OK) {
+            st = api_segbuf_push(out, plus);
+            k++;
+        }
+        if (j < m) {
+            st = api_segbuf_push(out, b->items[j]);
+        }
+    }
+    free(d);
+    free(sc);
+    free(img);
+    return st;
+}
+
+static ap_status apply_law_raw(ap_context *ctx, const api_law *law, const form_t *in, form_t *out);
+
+static ap_seg first_plus(const ap_context *ctx, const form_t *f)
+{
+    size_t i;
+    for (i = 0; i < f->count; i++) {
+        if (is_plus(ctx, f->items[i])) {
+            return f->items[i];
+        }
+    }
+    return AP_SEG_BOUNDARY;
+}
+
 static ap_status apply_law(ap_context *ctx, const api_law *law, const form_t *in, form_t *out)
+{
+    size_t np = law->juncture ? 0 : plus_count(ctx, in);
+    form_t bare = { NULL, 0, 0 }, done = { NULL, 0, 0 };
+    size_t *at;
+    ap_status st;
+
+    if (np == 0) {
+        return apply_law_raw(ctx, law, in, out);
+    }
+    at = (size_t *)malloc(np * sizeof(size_t));
+    if (at == NULL) {
+        return AP_ERR_OOM;
+    }
+    st = strip_plus(ctx, in, &bare, at);
+    if (st == AP_OK) {
+        st = apply_law_raw(ctx, law, &bare, &done);
+    }
+    if (st == AP_OK) {
+        st = unstrip_plus(ctx, &bare, &done, at, np, first_plus(ctx, in), out);
+    }
+    free(at);
+    api_segbuf_free(&bare);
+    api_segbuf_free(&done);
+    return st;
+}
+
+static ap_status apply_law_raw(ap_context *ctx, const api_law *law, const form_t *in, form_t *out)
 {
     ap_seg *buf = NULL;
     size_t cap = in->count + 8, written = 0;
@@ -616,7 +966,8 @@ void ap_derivation_free(ap_derivation *d)
 }
 
 /* derive from an already normalised form */
-static ap_status derive_form(ap_context *ctx, const ap_cascade *c, const form_t *start, ap_derivation **out)
+static ap_status derive_form(
+    ap_context *ctx, const ap_cascade *c, const form_t *start, const tagset *tags, ap_derivation **out)
 {
     ap_derivation *d;
     ap_status st;
@@ -635,7 +986,11 @@ static ap_status derive_form(ap_context *ctx, const ap_cascade *c, const form_t 
     d->ctx = ctx;
     st = form_copy(start, &d->stages[0]);
     for (i = 0; i < c->count && st == AP_OK; i++) {
-        st = apply_law(ctx, &c->laws[i], &d->stages[i], &d->stages[i + 1]);
+        if (law_applies(&c->laws[i], tags)) {
+            st = apply_law(ctx, &c->laws[i], &d->stages[i], &d->stages[i + 1]);
+        } else {
+            st = form_copy(&d->stages[i], &d->stages[i + 1]);
+        }
     }
     if (st != AP_OK) {
         ap_derivation_free(d);
@@ -647,11 +1002,20 @@ static ap_status derive_form(ap_context *ctx, const ap_cascade *c, const form_t 
 
 ap_status ap_cascade_derive(ap_context *ctx, const ap_cascade *c, const ap_seg *form, size_t length, ap_derivation **out)
 {
+    return ap_cascade_derive_tagged(ctx, c, form, length, NULL, 0, out);
+}
+
+ap_status ap_cascade_derive_tagged(
+    ap_context *ctx, const ap_cascade *c, const ap_seg *form, size_t length,
+    const char *const *tags, size_t tag_count, ap_derivation **out)
+{
+    tagset ts = { tags, tag_count };
     form_t start = { NULL, 0, 0 };
     size_t inner = 0;
     ap_status st;
 
-    if (ctx == NULL || c == NULL || out == NULL || (form == NULL && length > 0)) {
+    if (ctx == NULL || c == NULL || out == NULL || (form == NULL && length > 0)
+        || (tags == NULL && tag_count > 0)) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     *out = NULL;
@@ -660,7 +1024,7 @@ ap_status ap_cascade_derive(ap_context *ctx, const ap_cascade *c, const ap_seg *
         st = AP_ERR_INVALID_ARGUMENT; /* a form needs at least one segment */
     }
     if (st == AP_OK) {
-        st = derive_form(ctx, c, &start, out);
+        st = derive_form(ctx, c, &start, &ts, out);
     }
     api_segbuf_free(&start);
     return st;
@@ -776,7 +1140,45 @@ static void set_sort(const ap_context *ctx, form_set *s)
  * One rule: ap_backward's proposals. A simultaneous group: each rule is
  * undone in turn on everything proposed so far (the form included), so a
  * form changed at several places by different rules is reached. */
+static ap_status law_proposals_raw(ap_context *ctx, const api_law *law, const form_t *form, form_set *pool);
+
+/* backward through a law that does not see "+": proposals for the form
+ * without its boundaries, each given them back (verified forward later) */
 static ap_status law_proposals(ap_context *ctx, const api_law *law, const form_t *form, form_set *pool)
+{
+    size_t np = law->juncture ? 0 : plus_count(ctx, form), i;
+    form_t bare = { NULL, 0, 0 }, back = { NULL, 0, 0 };
+    form_set raw;
+    size_t *at;
+    int added;
+    ap_status st;
+
+    if (np == 0) {
+        return law_proposals_raw(ctx, law, form, pool);
+    }
+    at = (size_t *)malloc(np * sizeof(size_t));
+    if (at == NULL) {
+        return AP_ERR_OOM;
+    }
+    memset(&raw, 0, sizeof(raw));
+    st = strip_plus(ctx, form, &bare, at);
+    if (st == AP_OK) {
+        st = law_proposals_raw(ctx, law, &bare, &raw);
+    }
+    for (i = 0; st == AP_OK && i < raw.count; i++) {
+        st = unstrip_plus(ctx, &bare, &raw.items[i], at, np, first_plus(ctx, form), &back);
+        if (st == AP_OK) {
+            st = set_add(ctx, pool, &back, &added);
+        }
+    }
+    set_free(&raw);
+    free(at);
+    api_segbuf_free(&bare);
+    api_segbuf_free(&back);
+    return st;
+}
+
+static ap_status law_proposals_raw(ap_context *ctx, const api_law *law, const form_t *form, form_set *pool)
 {
     size_t ri, j, i;
     int added;
@@ -812,6 +1214,15 @@ ap_status ap_cascade_antecedents(
     ap_context *ctx, const ap_cascade *c, const ap_seg *reflex, size_t length, size_t limit,
     ap_candidates **out, int *complete)
 {
+    return ap_cascade_antecedents_tagged(ctx, c, reflex, length, NULL, 0, limit, out, complete);
+}
+
+ap_status ap_cascade_antecedents_tagged(
+    ap_context *ctx, const ap_cascade *c, const ap_seg *reflex, size_t length,
+    const char *const *tags, size_t tag_count, size_t limit,
+    ap_candidates **out, int *complete)
+{
+    tagset ts = { tags, tag_count };
     form_t target = { NULL, 0, 0 }, cand = { NULL, 0, 0 }, back = { NULL, 0, 0 };
     form_set frontier, next;
     ap_candidates *res = NULL;
@@ -820,7 +1231,7 @@ ap_status ap_cascade_antecedents(
     ap_status st;
 
     if (ctx == NULL || c == NULL || out == NULL || complete == NULL || limit == 0
-        || (reflex == NULL && length > 0)) {
+        || (reflex == NULL && length > 0) || (tags == NULL && tag_count > 0)) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     *out = NULL;
@@ -836,6 +1247,9 @@ ap_status ap_cascade_antecedents(
     }
     for (li = c->count; li-- > 0 && st == AP_OK;) {
         const api_law *law = &c->laws[li];
+        if (!law_applies(law, &ts)) {
+            continue; /* the law did not apply to forms with these tags */
+        }
         set_sort(ctx, &frontier);
         for (fi = 0; fi < frontier.count && st == AP_OK; fi++) {
             form_set pool;
@@ -880,7 +1294,7 @@ ap_status ap_cascade_antecedents(
     }
     for (fi = 0; st == AP_OK && fi < frontier.count; fi++) {
         ap_derivation *d = NULL;
-        st = derive_form(ctx, c, &frontier.items[fi], &d);
+        st = derive_form(ctx, c, &frontier.items[fi], &ts, &d);
         if (st == AP_OK && form_equal(ctx, &d->stages[d->count - 1], &target)) {
             size_t n = inner_count(&frontier.items[fi]);
             ap_seg *copy = (ap_seg *)malloc((n + 1) * sizeof(ap_seg));
@@ -939,6 +1353,14 @@ ap_status ap_cascade_check(
     ap_context *ctx, const ap_cascade *c, const ap_seg *proto, size_t plen,
     const ap_seg *attested, size_t alen, double gap, ap_check **out)
 {
+    return ap_cascade_check_tagged(ctx, c, proto, plen, attested, alen, NULL, 0, gap, out);
+}
+
+ap_status ap_cascade_check_tagged(
+    ap_context *ctx, const ap_cascade *c, const ap_seg *proto, size_t plen,
+    const ap_seg *attested, size_t alen, const char *const *tags, size_t tag_count,
+    double gap, ap_check **out)
+{
     ap_check *ch;
     const ap_seg *a, *b;
     size_t n, m, i, j, k, steps = 0, pos = 0, inner = 0;
@@ -955,7 +1377,7 @@ ap_status ap_cascade_check(
     if (ch == NULL) {
         return AP_ERR_OOM;
     }
-    st = ap_cascade_derive(ctx, c, proto, plen, &ch->derivation);
+    st = ap_cascade_derive_tagged(ctx, c, proto, plen, tags, tag_count, &ch->derivation);
     if (st == AP_OK) {
         st = normalize(ctx, attested, alen, &ch->attested, &inner);
         if (st == AP_OK && inner == 0) {

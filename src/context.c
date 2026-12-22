@@ -590,12 +590,13 @@ static size_t utf8_put(char *p, uint32_t cp)
 /* Marks a feature lookup may set aside when the full grapheme is unknown.
  * Level 1: accents and tone written on a vowel (acute, grave, circumflex,
  * macron, breve, double acute and grave, caron, inverted breve), index digits
- * (subscript or ASCII, as in the laryngeals h₁ h₂ h₃), stress marks and
- * tone letters. Level 2: every combining mark. */
+ * (subscript or ASCII, as in the laryngeals h₁ h₂ h₃), stress marks, tone
+ * letters and superscript tone digits (a³¹, N3). Level 2: every combining mark. */
 static int is_index_mark(uint32_t cp, int level)
 {
     if ((cp >= 0x2080 && cp <= 0x2089) || (cp >= '0' && cp <= '9') || cp == 0x02C8 || cp == 0x02CC
-        || (cp >= 0x02E5 && cp <= 0x02E9)) {
+        || (cp >= 0x02E5 && cp <= 0x02E9) || cp == 0x00B9 || cp == 0x00B2 || cp == 0x00B3
+        || (cp >= 0x2074 && cp <= 0x2079) || cp == 0x2070) {
         return 1;
     }
     if (level >= 2) {
@@ -761,6 +762,11 @@ ap_status api_make_sound(ap_context *ctx, const char *atom, ap_seg *out)
     }
     if (!found) {
         memset(&labels, 0, sizeof(labels));
+    } else {
+        st = api_prosody_read(ctx, atom, &labels);
+        if (st != AP_OK) {
+            return st;
+        }
     }
     return api_intern_seg(ctx, atom, &labels, 0, out);
 }
@@ -828,7 +834,16 @@ ap_status api_modifier_parse(ap_context *ctx, const char *text, api_modifier **o
                 st = AP_ERR_OOM;
                 break;
             }
-            if (add) {
+            if (api_prosody_name(item)) {
+                st = api_prosody_label(ctx, item, &id);
+                if (st == AP_OK) {
+                    if (add) {
+                        m->adds[m->add_count++] = id;
+                    } else {
+                        m->subs[m->sub_count++] = id;
+                    }
+                }
+            } else if (add) {
                 st = api_context_label(ctx, api_resolve_alias(ctx, item), &id);
                 if (st == AP_OK) {
                     m->adds[m->add_count++] = id;
@@ -845,7 +860,8 @@ ap_status api_modifier_parse(ap_context *ctx, const char *text, api_modifier **o
                 st = AP_ERR_OOM;
                 break;
             }
-            st = api_context_label(ctx, api_resolve_alias(ctx, item), &id);
+            st = api_prosody_name(item) ? api_prosody_label(ctx, item, &id)
+                                        : api_context_label(ctx, api_resolve_alias(ctx, item), &id);
             if (st == AP_OK) {
                 m->adds[m->add_count++] = id;
             }
@@ -940,6 +956,64 @@ ap_status api_modifier_invert(ap_context *ctx, const api_modifier *m, api_modifi
     return st;
 }
 
+/* A sound for a label set that a modifier produced: 1.x features_to_grapheme
+ * (normalized for output) or, failing that, the old grapheme (normalized if
+ * normalize_old: 1.x backward does, forward does not). With stress or
+ * tone (N3) the rest is rendered so and the marks are written back. */
+ap_status api_render_labels(
+    ap_context *ctx, const char *old, const ap_labels *labels, int partial, int normalize_old, ap_seg *out)
+{
+    const char *g = NULL;
+    char *norm = NULL;
+    char *base;
+    ap_status st;
+    int pros = api_prosody_has(ctx, labels);
+    ap_labels bare;
+
+    if (pros) {
+        api_prosody_strip(ctx, labels, &bare);
+    } else {
+        bare = *labels;
+    }
+    st = api_reverse(ctx, &bare, &g);
+    if (st != AP_OK) {
+        return st;
+    }
+    base = api_strdup(g != NULL ? g : old);
+    if (base == NULL) {
+        return AP_ERR_OOM;
+    }
+    if (g != NULL || pros || normalize_old) {
+        st = api_normalize_output(base, &norm);
+        free(base);
+        if (st != AP_OK) {
+            return st;
+        }
+        base = norm;
+    }
+    if (pros) {
+        st = api_prosody_compose(ctx, base, old, labels, &norm);
+        free(base);
+        if (st != AP_OK) {
+            return st;
+        }
+        base = norm;
+    }
+    st = api_intern_seg(ctx, base, labels, partial, out);
+    free(base);
+    return st;
+}
+
+ap_status api_modify_labels(ap_context *ctx, const api_modifier *m, const ap_labels *in, ap_labels *out)
+{
+    ctx->prosody_hint = 0;
+    api_apply_modifier(ctx, m, in, out);
+    if (!api_labels_empty(out) && ctx->lab_vowel >= 0 && api_labels_has(out, (uint32_t)ctx->lab_vowel)) {
+        return api_prosody_after_modifier(ctx, m, out);
+    }
+    return AP_OK;
+}
+
 ap_status api_apply_backref_modifier(ap_context *ctx, ap_seg elem, const api_modifier *m, ap_seg *out)
 {
     /* 1.x forward: a modifier applies to a Sound with features; the result's
@@ -947,8 +1021,7 @@ ap_status api_apply_backref_modifier(ap_context *ctx, ap_seg elem, const api_mod
      * that, the old grapheme, and its features are the new set either way. */
     const ap_segment *s;
     ap_labels labels;
-    const char *g = NULL;
-    char *norm = NULL;
+    char *old;
     ap_status st;
 
     *out = elem;
@@ -959,28 +1032,16 @@ ap_status api_apply_backref_modifier(ap_context *ctx, ap_seg elem, const api_mod
     if (api_labels_empty(&s->labels)) {
         return AP_OK;
     }
-    api_apply_modifier(ctx, m, &s->labels, &labels);
-    st = api_reverse(ctx, &labels, &g);
+    st = api_modify_labels(ctx, m, &s->labels, &labels);
     if (st != AP_OK) {
         return st;
     }
-    if (g != NULL) {
-        st = api_normalize_output(g, &norm);
-        if (st != AP_OK) {
-            return st;
-        }
-        st = api_intern_seg(ctx, norm, &labels, 0, out);
-        free(norm);
-        return st;
+    old = api_strdup(api_seg(ctx, elem)->grapheme);
+    if (old == NULL) {
+        return AP_ERR_OOM;
     }
-    {
-        char *old = api_strdup(api_seg(ctx, elem)->grapheme);
-        if (old == NULL) {
-            return AP_ERR_OOM;
-        }
-        st = api_intern_seg(ctx, old, &labels, 0, out);
-        free(old);
-    }
+    st = api_render_labels(ctx, old, &labels, 0, 0, out);
+    free(old);
     return st;
 }
 
@@ -1033,6 +1094,11 @@ static ap_status context_init(ap_context *ctx)
             if (!api_strmap_get(&ctx->label_index, tones[i], &ctx->tone_label[i])) {
                 return AP_ERR_INVALID_ARGUMENT;
             }
+        }
+        ctx->cat_stress = ctx->cat_contour = -1;
+        st = api_prosody_init(ctx);
+        if (st != AP_OK) {
+            return st;
         }
     }
     ctx->alias_from = (char **)calloc(ap1_alias_count + 1, sizeof(char *));

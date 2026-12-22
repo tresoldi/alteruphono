@@ -96,6 +96,11 @@ struct ap_context {
     int lab_vowel, lab_consonant, lab_voiced, lab_voiceless, lab_devoiced, lab_revoiced;
     int lab_with_frication;
     int cat_height, cat_backness, cat_roundedness;
+    /* prosody (src/prosody.c): categories, -1 until api_prosody_init */
+    int cat_stress, cat_contour;
+    uint32_t lab_stress, lab_stress2;
+    uint32_t lab_tone_derived[6]; /* tone, H, M, L, rising, falling */
+    int prosody_hint;             /* how the last modifier wrote a tone: 0 not, 1 by name, 2 by number */
 
     /* classes */
     api_class *classes;
@@ -127,6 +132,21 @@ ap_status api_lookup(ap_context *ctx, const char *grapheme, ap_labels *out, int 
 ap_status api_reverse(ap_context *ctx, const ap_labels *labels, const char **out);
 /* 1.x features.sound(): class, then exact lookup, then the normalized form. */
 ap_status api_make_sound(ap_context *ctx, const char *atom, ap_seg *out);
+
+/* prosody (src/prosody.c) */
+int api_prosody_name(const char *name);
+ap_status api_prosody_label(ap_context *ctx, const char *name, uint32_t *out);
+ap_status api_prosody_init(ap_context *ctx);
+int api_prosody_has(const ap_context *ctx, const ap_labels *labels);
+ap_status api_prosody_read(ap_context *ctx, const char *atom, ap_labels *labels);
+struct api_modifier;
+ap_status api_prosody_after_modifier(ap_context *ctx, const struct api_modifier *m, ap_labels *labels);
+void api_prosody_strip(const ap_context *ctx, const ap_labels *in, ap_labels *out);
+ap_status api_prosody_compose(
+    ap_context *ctx, const char *base, const char *style_from, const ap_labels *labels, char **out);
+ap_status api_render_labels(
+    ap_context *ctx, const char *old, const ap_labels *labels, int partial, int normalize_old, ap_seg *out);
+ap_status api_modify_labels(ap_context *ctx, const struct api_modifier *m, const ap_labels *in, ap_labels *out);
 ap_status api_intern_seg(
     ap_context *ctx, const char *grapheme, const ap_labels *labels, int partial, ap_seg *out);
 const ap_segment *api_seg(const ap_context *ctx, ap_seg id);

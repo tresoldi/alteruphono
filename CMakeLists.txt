@@ -78,6 +78,7 @@ add_library(alteruphono
     src/backward.c
     src/model.c
     src/derivation.c
+    src/prosody.c
     src/generated/compat1x.c
 )
 add_library(alteruphono::alteruphono ALIAS alteruphono)

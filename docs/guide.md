@@ -154,6 +154,9 @@ AlteruPhono accepts rules in several equivalent formats:
 | `_.nucleus` | The focus, in a syllable nucleus (2.0) | |
 | `_.coda` | The focus, in a syllable coda (2.0) | `C > :null: / V _.coda` |
 | `[-voice]`, `C[+long]` | A feature bundle as a pattern (2.0) | `a > ʌ / _ C[-voice]` |
+| `ˈa`, `V[+stress]` | Stress, written on the vowel and matched as a feature (2.0) | `f > v / V[-stress] _` |
+| `á`, `a˥˩`, `a³¹`, `V[H]`, `V[tone_51]` | Tone, a feature of the vowel (2.0) | `V > @1[tone_35] / _ ʔ` |
+| `+` | Morpheme boundary in a form; laws that do not write it see through it (2.0) | `t > d / _ +` |
 | `!V` | Negation (anything but a vowel) | `!V` matches consonants |
 | `!p\|b` | Negation of choice | Matches anything except p or b |
 
@@ -272,11 +275,87 @@ still an onset whatever the limit.
 
 **Graphemes the feature system does not know.** 1.x gave them no features,
 so no class matched them. Now, in order: `ɚ` and `ɝ` are read as `ə˞` and
-`ɜ˞`; combining accents, index digits (`h₃`), stress marks and tone letters
-are set aside (`á` is classed as `a`, `h₃` as `h`); a sequence of vowels
+`ɜ˞`; combining accents, index digits (`h₃`), stress marks, tone letters and
+superscript tone digits are set aside to find the segment (`h₃` is classed
+as `h`, `a³¹` as a vowel, whose tone is then read as below); a sequence of vowels
 (`aɪ`, `ai`) is a vowel, with the features its parts share. A grapheme none
 of these resolves (`H`) still has no features. The grapheme itself is kept
 as written.
+
+**Stress and tone (N3).** Both are features of the vowel that carries them.
+merkmal describes segments and leaves stress out on purpose (it is a property
+of the syllable), and the 1.x projection keeps only five tone contours, so
+alteruphono reads both from the written marks:
+
+- stress: `ˈ` (primary) or `ˌ` (secondary) written before the vowel, `ˈa`;
+  the features are `stress` and `secondary_stress`. The mark goes on the
+  vowel, not before the onset: `p ˈa t a`. A mark on a consonant (`ˈka`) is
+  not read, as in 1.x;
+- tone: the Chao contour, `tone_NN` or `tone_NNN` (`tone_44`, `tone_51`,
+  `tone_214`), read from IPA diacritics as merkmal reads them (`á` 44, `à`
+  22, `ā` 33, `a̋` 55, `ȁ` 11, `â` 42, `ǎ` 24), from Chao letters (`a˥˩`) or
+  from superscript digits (`a³¹`). A level tone is written twice (`tone_44`,
+  not `tone_4`), and runs are collapsed (`a˥˥˩` is 51). From the contour come
+  `tone` (any tone), `H` (level 4 or 5), `M` (3), `L` (1 or 2), `rising` and
+  `falling`, and 1.x's names (`with_high_tone` and the others) where the
+  contour is one of 1.x's five. Tone is read on vowels only: `ś` is a
+  consonant.
+
+Classes use them like any feature, and back-references change them:
+
+```text
+f > v / V[-stress] _                 a f ˈa  →  a v ˈa      (Verner's environment)
+V[+stress] > @1[-stress]             p ˈa    →  p a
+V > @1[+stress] / # C+ _             p a t a →  p ˈa t a
+V > @1[H] / _ ʔ                      t a ʔ   →  t á ʔ       (tonogenesis)
+V[-tone] ʔ > @1[tone_35] :null:      m a ʔ   →  m a˧˥
+V[tone_51] > @1[tone_53]             m a˥˩   →  m a˥˧
+V[H] > @1[+close]                    p á     →  p í         (tone kept)
+```
+
+A back-reference that changes a vowel keeps its stress and tone, and a
+modifier that sets a tone replaces the old one. The tone is written as the
+form wrote it (diacritic, Chao letters or digits). On a vowel without tone,
+a tone given by number (`tone_35`) is written in Chao letters, and one given
+by name (`H`, `falling`) with one of the seven diacritics above where one
+fits. A literal atom matches its grapheme, as in 1.x: `a > e` does not apply
+to `á` or `ˈa`; write `V[...]` or the marked grapheme (`ˈaː > ˈoː`).
+
+**Morphological conditioning (N3).** A law can be restricted to forms with
+given morphological tags. `only` lists tags of which a form needs one (all
+forms if empty), `unless` tags of which it may have none:
+
+```python
+c = Cascade("Hausa", max_onset=1)
+c.add("V > :null: / V C _ C V #", id="syncope", only="sg")
+c.add("t > r / _.coda", id="Klingenheben")
+c.derive("f a t a k e", tags="sg").output    # f a r k e   (fàrkē, singular)
+c.derive("f a t a k e", tags="pl").output    # f a t a k e (fatàkē, plural)
+```
+
+The tags are names, which alteruphono does not interpret; they reach
+`derive`, `antecedents` and `check`, and a form given none has none. In C:
+`ap_cascade_set_law_tags`, and `ap_cascade_derive_tagged`,
+`ap_cascade_antecedents_tagged`, `ap_cascade_check_tagged`.
+
+**The morpheme boundary (N3).** `+` in a form is a morpheme boundary. A law
+that writes `+` in its rule sees it as a segment (`t > d / _ +`); every other
+law applies as if it were not there, and the boundary is put back after the
+segments of the morpheme before it:
+
+```text
+t > d / V _ V          k a t + a        →  k a d + a
+t > d / _ +            k a t + a        →  k a d + a
+:null: > ə / t _ a     k a t + a        →  k a t + ə a   (an insertion at the boundary follows it)
+V > :null: / C _ C V   k a t + a + t a  →  k t + + t a   (a deleted morpheme leaves its boundaries)
+```
+
+The boundary is put back by aligning the form before and after the law, a
+changed segment with what it most resembles (merkmal's distance); where a law
+fuses segments across a boundary, the boundary goes on one side of the
+result. This is the cascade's behaviour (`Cascade`, `Law.apply`, the
+`ap_cascade_*` calls); 1.x's `forward` and `backward` keep reading `+` as a
+segment.
 
 **Copying place.** This was already notation: a back-reference with a
 modifier keeps the features it does not change, so a prestop copies the
