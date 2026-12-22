@@ -304,6 +304,11 @@ static int qm_rec(qmatch *q, int forward_phase, long ti, size_t edge)
                 return r;
             }
         }
+        if (tok->quantifier == '*') { /* greedy, then none (N4) */
+            q->tok_count[ti] = 0;
+            q->tok_start[ti] = edge;
+            return qm_rec(q, forward_phase, forward_phase ? ti + 1 : ti - 1, edge);
+        }
         return 0;
     }
     if (avail == 0) {

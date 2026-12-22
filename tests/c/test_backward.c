@@ -7,6 +7,7 @@ int main(void)
     ap_context *ctx = test_context();
 
     CHECK_BWD(ctx, "p > b / V _ V", "# a b a #", "# a b a # || # a p a #");
+    CHECK_BWD(ctx, "a > e / # C* _", "# t e #", "# t a # || # t e #"); /* N4 */
     /* 3fdb52b: every alternative of an unresolved choice is restored */
     CHECK_BWD(ctx, "x|h > :null: / a _ k", "# a k #", "# a h k # || # a k # || # a x k #");
     /* 1.x inverts "+voiced" to "-voiced", which removes voicing without

@@ -29,6 +29,10 @@ int main(void)
     CHECK_FWD(ctx, "C? p > @1 b / V _", "# a p a p a #", "# a b a b a #");
     CHECK_FWD(ctx, "t > :null: / t+ _", "# a t t t a #", "# a t a #");
     CHECK_FWD(ctx, "C+ > :null: / _ #", "# a s t #", "# a #");
+    /* N4: "*" is zero or more */
+    CHECK_FWD(ctx, "a > e / # C* _", "# a t a #", "# e t a #");
+    CHECK_FWD(ctx, "a > e / # C* _", "# s t r a #", "# s t r e #");
+    CHECK_FWD(ctx, "C* > :null: / V _ #", "# p a n t #", "# p a #");
     CHECK_FWD(ctx, "V+ > @1 / _ #", "# p a e i #", "# p i #");
 
     /* back-references */

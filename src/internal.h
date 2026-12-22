@@ -205,7 +205,7 @@ typedef struct api_tok {
     long index;                 /* BACKREF: 0-based, may be negative (1.x "@0");
                                  * BOUNDARY: 1 for "##", a pause (the form's edges only) */
     api_modifier *modifier;     /* BACKREF, or NULL */
-    char quantifier;            /* QUANT: '+' or '?' */
+    char quantifier;            /* QUANT: '+', '*' (zero or more, N4) or '?' */
     api_role role;              /* SYLLABLE */
     struct api_tok *children;   /* CHOICE, SET: n children; QUANT, NEGATION: 1 */
     size_t child_count;

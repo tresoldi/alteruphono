@@ -681,10 +681,14 @@ result = forward(seq, rule)
 # V? matches zero or one vowel
 rule = parse_rule("V? C > :null: @1")
 # Optionally matches a vowel before a consonant
+
+# C* matches zero or more consonants (greedy); the Latin accent on a long
+# penult, whatever the consonants around it
+rule = parse_rule("V[+long] > @1[+stress] / _ C* V C* #")
 ```
 
-The matching engine uses recursive backtracking: `+` is greedy (tries most
-matches first), `?` tries skip-first (0 matches, then 1).
+The matching engine uses recursive backtracking: `+` and `*` are greedy (try
+most matches first; `*` tries none last), `?` tries skip-first (0 matches, then 1).
 
 ### 5.5 Syllable Conditions
 
