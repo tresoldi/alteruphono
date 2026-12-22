@@ -1,7 +1,8 @@
 /* Law induction from residue (ROADMAP C3; docs/v2/INDUCTION-PLAN.md I0a).
  *
  * The C port of alteruphono.induction.induce_laws, written against the
- * public ABI only. Its output is byte-identical to the Python reference
+ * public ABI, except the feature bundles (I2), which read segment labels
+ * and the grapheme universe through internal.h. Its output is byte-identical to the Python reference
  * (tests/induction_reference.py) on the same split: every ordering below
  * mirrors a Python sort, and every form handed back to the engine goes
  * through its graphemes, as the reference's tuples of strings do.
@@ -16,6 +17,8 @@
 #include <string.h>
 
 #include "alteruphono.h"
+#include "internal.h"
+#include "generated/compat1x.h"
 
 #define GAP 0.55 /* derivation.GAP */
 
@@ -319,6 +322,7 @@ void ap_induce_options_init(ap_induce_options *o)
     o->held_out_fraction = 0.3;
     o->seed = 0;
     o->kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION;
+    o->environments = AP_INDUCE_ENV_CLASSES;
 }
 
 /* the kind of a correspondence */
@@ -338,10 +342,18 @@ typedef struct score {
     size_t removed, created;
 } score;
 
+typedef struct member_gain {
+    const char *derived, *attested;
+    size_t train_gained, held_gained;
+} member_gain;
+
 typedef struct cand {
     ap_induce_candidate pub;
     strvec support; /* shared with the pattern; not owned */
     score train, held;
+    unsigned kind;
+    member_gain *mem; /* merged: one per member */
+    size_t nmem;
 } cand;
 
 typedef struct occurrence {
@@ -353,6 +365,11 @@ typedef struct ipattern {
     occurrence *occ;
     size_t nocc;
     strvec support;
+    strvec held;          /* held-out sets showing it (with merged laws asked for) */
+    int merged;           /* I2: a group of substitutions with one feature change */
+    const char *ante, *post;
+    size_t *members;      /* merged: the member patterns */
+    size_t nmembers;
 } ipattern;
 
 typedef struct uninduced {
@@ -387,11 +404,14 @@ void ap_induction_free(ap_induction *ind)
     for (i = 0; i < ind->ncands; i++) {
         score_free(&ind->cands[i].train);
         score_free(&ind->cands[i].held);
+        free(ind->cands[i].mem);
     }
     free(ind->cands);
     for (i = 0; i < ind->npatterns; i++) {
         free(ind->patterns[i].occ);
         sv_free(&ind->patterns[i].support);
+        sv_free(&ind->patterns[i].held);
+        free(ind->patterns[i].members);
     }
     free(ind->patterns);
     free(ind->unind);
@@ -626,8 +646,307 @@ static int opt_add(option **opts, size_t *n, size_t *cap, const char *text, size
     return 1;
 }
 
-static ap_status spec_options(pool *p, const char *const *observed, size_t nobs, const ap_class_pack *classes,
-                              option **out, size_t *nout)
+/* ---- feature bundles (I2) ------------------------------------------------ */
+
+/* bundle text -> the number of universe graphemes it admits, per induction */
+typedef struct bcache {
+    const char **text;
+    size_t *gen;
+    size_t n, cap;
+    int has_stress; /* the table's forms carry stress (N3), so V[-stress] can say something */
+} bcache;
+
+static void bcache_free(bcache *bc)
+{
+    free(bc->text);
+    free(bc->gen);
+    memset(bc, 0, sizeof(*bc));
+}
+
+static int seg_admits(const ap_segment *p, const ap_labels *l)
+{
+    return !api_labels_empty(l) && api_labels_subset(&p->positive, l) && !api_labels_intersect(&p->negative, l);
+}
+
+static ap_status bundle_generality(ap_context *ctx, bcache *bc, const char *text, ap_seg seg, size_t *out)
+{
+    size_t i, count = 0;
+    const ap_segment *p;
+    for (i = 0; i < bc->n; i++) {
+        if (strcmp(bc->text[i], text) == 0) {
+            *out = bc->gen[i];
+            return AP_OK;
+        }
+    }
+    for (i = 0; i < ap1_universe_count; i++) {
+        ap_labels l;
+        int found = 0;
+        ap_status st = api_lookup(ctx, ap1_universe[i], &l, &found);
+        if (st != AP_OK) {
+            return st;
+        }
+        p = api_seg(ctx, seg); /* the lookup may grow the segment table */
+        if (found && seg_admits(p, &l)) {
+            count++;
+        }
+    }
+    if (count == 0) {
+        count = 1; /* a bundle the universe lacks (a stressed vowel) still admits its observed */
+    }
+    if (bc->n == bc->cap) {
+        size_t c = bc->cap ? bc->cap * 2 : 64;
+        const char **t = (const char **)realloc((void *)bc->text, c * sizeof(char *));
+        size_t *g;
+        if (t == NULL) {
+            return AP_ERR_OOM;
+        }
+        bc->text = t;
+        g = (size_t *)realloc(bc->gen, c * sizeof(size_t));
+        if (g == NULL) {
+            return AP_ERR_OOM;
+        }
+        bc->gen = g;
+        bc->cap = c;
+    }
+    bc->text[bc->n] = text; /* pooled by the caller */
+    bc->gen[bc->n++] = count;
+    *out = count;
+    return AP_OK;
+}
+
+static int cmp_name_ptr(const void *a, const void *b)
+{
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+/* The bundle prefix[+names[j] for keep[j]], pooled, with its generality;
+ * *valid is 0 when the parser reads it otherwise or an observed neighbour
+ * falls outside it, or nothing is kept and there is no prefix. */
+static ap_status make_bundle(ap_context *ctx, pool *p, bcache *bc, const char *prefix, const char *const *names,
+                             size_t nnames, const int *keep, const ap_seg *obs, size_t nobs, const char **out,
+                             size_t *gen, int *valid)
+{
+    size_t len = strlen(prefix) + 3, kept = 0, j;
+    char *text, *w;
+    ap_seg seg;
+    ap_status st;
+    int ok = 1;
+    *valid = 0;
+    for (j = 0; j < nnames; j++) {
+        len += strlen(names[j]) + 2;
+    }
+    text = (char *)malloc(len);
+    if (text == NULL) {
+        return AP_ERR_OOM;
+    }
+    w = text + sprintf(text, "%s[", prefix);
+    for (j = 0; j < nnames; j++) {
+        if (keep[j]) {
+            w += sprintf(w, "%s%s%s", kept ? "," : "", names[j][0] == '-' ? "" : "+", names[j]);
+            kept++;
+        }
+    }
+    sprintf(w, "]");
+    if (kept == 0) { /* nothing beyond the prefix's class: the class itself */
+        if (prefix[0] == '\0') {
+            free(text);
+            return AP_OK;
+        }
+        text[strlen(prefix)] = '\0';
+        st = ap_intern(ctx, text, &seg);
+    } else {
+        st = api_parse_bundle(ctx, text, &seg);
+    }
+    if (st == AP_ERR_OOM) {
+        free(text);
+        return st;
+    }
+    for (j = 0; st == AP_OK && j < nobs && ok; j++) {
+        ok = seg_admits(api_seg(ctx, seg), &api_seg(ctx, obs[j])->labels);
+    }
+    if (st != AP_OK || !ok) { /* a name the parser reads otherwise: not offered */
+        free(text);
+        return AP_OK;
+    }
+    *out = pool_dup(p, text);
+    free(text);
+    if (*out == NULL) {
+        return AP_ERR_OOM;
+    }
+    st = bundle_generality(ctx, bc, *out, seg, gen);
+    if (st == AP_OK) {
+        *valid = 1;
+    }
+    return st;
+}
+
+#define BUNDLE_MAX 32
+
+/* What the segments segs (plain graphemes) share: the C or V prefix whose
+ * class labels they all carry, and the writable features beyond it, sorted.
+ * *ok is 0 when a segment has no features, or nothing is shared. */
+typedef struct bundle_base {
+    const char *prefix;
+    const char *names[BUNDLE_MAX];
+    size_t nnames;
+    ap_seg obs[16];
+    size_t nobs;
+} bundle_base;
+
+static ap_status bundle_shared(ap_context *ctx, const strvec *segs, int has_stress, bundle_base *b, int *ok)
+{
+    ap_labels shared;
+    const ap_labels *base = NULL;
+    size_t i, j;
+    uint32_t id, cls;
+    static const char *const cv[] = { "C", "V" };
+
+    *ok = 0;
+    b->prefix = "";
+    b->nnames = 0;
+    b->nobs = 0;
+    memset(&shared, 0, sizeof(shared));
+    if (segs->n == 0 || segs->n > 16) {
+        return AP_OK;
+    }
+    for (i = 0; i < segs->n; i++) {
+        const ap_segment *e;
+        ap_status st = ap_intern(ctx, segs->items[i], &b->obs[b->nobs]);
+        if (st != AP_OK) {
+            return st == AP_ERR_OOM ? st : AP_OK;
+        }
+        e = api_seg(ctx, b->obs[b->nobs]);
+        if (e->partial || api_labels_empty(&e->labels)) {
+            return AP_OK;
+        }
+        if (b->nobs == 0) {
+            shared = e->labels;
+        } else {
+            for (j = 0; j < AP_LABEL_WORDS; j++) {
+                shared.w[j] &= e->labels.w[j];
+            }
+        }
+        b->nobs++;
+    }
+    if (api_labels_empty(&shared)) {
+        return AP_OK;
+    }
+    for (i = 0; i < 2; i++) {
+        if (api_strmap_get(&ctx->class_index, cv[i], &cls) && !api_labels_empty(&ctx->classes[cls].labels)
+            && api_labels_subset(&ctx->classes[cls].labels, &shared)) {
+            b->prefix = cv[i];
+            base = &ctx->classes[cls].labels;
+            break;
+        }
+    }
+    for (id = 0; id < (uint32_t)ctx->label_count && b->nnames < BUNDLE_MAX; id++) {
+        const char *name = ctx->label_names[id];
+        if (!api_labels_has(&shared, id) || (base != NULL && api_labels_has(base, id)) || name[0] == '-') {
+            continue;
+        }
+        if (id < ctx->vocabulary_count || api_prosody_name(name)) {
+            b->names[b->nnames++] = name;
+        }
+    }
+    if (b->nnames > 1) {
+        qsort((void *)b->names, b->nnames, sizeof(char *), cmp_name_ptr);
+    }
+    /* a feature no neighbour has, written "-f", only for stress (N3): the
+     * grapheme universe has no stressed vowels, so an unstressed environment
+     * can be told from V only by saying so, as V[-stress] */
+    if (has_stress && strcmp(b->prefix, "V") == 0 && !api_labels_has(&shared, ctx->lab_stress)
+        && b->nnames < BUNDLE_MAX) {
+        int any = 0;
+        for (i = 0; i < b->nobs; i++) {
+            any |= api_labels_has(&api_seg(ctx, b->obs[i])->labels, ctx->lab_stress);
+        }
+        if (!any) {
+            b->names[b->nnames++] = "-stress";
+        }
+    }
+    if (b->nnames == 0 && b->prefix[0] == '\0') {
+        return AP_OK;
+    }
+    *ok = 1;
+    return AP_OK;
+}
+
+/* The minimal bundle: each feature whose removal leaves the universe
+ * extension unchanged is dropped (nasals are all voiced: C[+nasal], not
+ * C[+nasal,+voiced]). keep[] says which names remain; *valid as make_bundle. */
+static ap_status bundle_minimal(ap_context *ctx, pool *p, bcache *bc, const bundle_base *b, int *keep,
+                                const char **text, size_t *gen, int *valid)
+{
+    size_t j, g2;
+    ap_status st;
+    for (j = 0; j < b->nnames; j++) {
+        keep[j] = 1;
+    }
+    st = make_bundle(ctx, p, bc, b->prefix, b->names, b->nnames, keep, b->obs, b->nobs, text, gen, valid);
+    if (st != AP_OK || !*valid) {
+        return st;
+    }
+    for (j = 0; j < b->nnames; j++) {
+        const char *t2;
+        int v2;
+        if (b->names[j][0] == '-') {
+            continue; /* the universe cannot tell it adds nothing */
+        }
+        keep[j] = 0;
+        st = make_bundle(ctx, p, bc, b->prefix, b->names, b->nnames, keep, b->obs, b->nobs, &t2, &g2, &v2);
+        if (st != AP_OK) {
+            return st;
+        }
+        if (v2 && g2 == *gen) {
+            *text = t2; /* the feature adds nothing */
+        } else {
+            keep[j] = 1;
+        }
+    }
+    return AP_OK;
+}
+
+/* The minimal bundle of the observed neighbours, segs (plain, unique), and
+ * each relaxation of it by one feature, as slot options. Nothing is added
+ * when a neighbour has no features, or none is shared. */
+static ap_status bundle_options(ap_context *ctx, pool *p, bcache *bc, const strvec *segs, option **out,
+                                size_t *nout, size_t *cap)
+{
+    bundle_base b;
+    int keep[BUNDLE_MAX];
+    const char *text;
+    size_t gen, drop;
+    int ok, valid;
+    ap_status st = bundle_shared(ctx, segs, bc->has_stress, &b, &ok);
+    if (st != AP_OK || !ok) {
+        return st;
+    }
+    st = bundle_minimal(ctx, p, bc, &b, keep, &text, &gen, &valid);
+    if (st != AP_OK || !valid) {
+        return st;
+    }
+    if (!opt_add(out, nout, cap, text, gen)) {
+        return AP_ERR_OOM;
+    }
+    for (drop = 0; drop < b.nnames; drop++) {
+        if (!keep[drop]) {
+            continue;
+        }
+        keep[drop] = 0;
+        st = make_bundle(ctx, p, bc, b.prefix, b.names, b.nnames, keep, b.obs, b.nobs, &text, &gen, &valid);
+        keep[drop] = 1;
+        if (st != AP_OK) {
+            return st;
+        }
+        if (valid && !opt_add(out, nout, cap, text, gen)) {
+            return AP_ERR_OOM;
+        }
+    }
+    return AP_OK;
+}
+
+static ap_status spec_options(ap_context *ctx, pool *p, bcache *bc, unsigned envs, const char *const *observed,
+                              size_t nobs, const ap_class_pack *classes, option **out, size_t *nout)
 {
     strvec segs = {0};
     size_t i, k, cap = 0;
@@ -696,7 +1015,10 @@ static ap_status spec_options(pool *p, const char *const *observed, size_t nobs,
             }
         }
     }
-    for (k = 0; st == AP_OK && k < classes->n; k++) {
+    if (st == AP_OK && (envs & AP_INDUCE_ENV_BUNDLES) && all_plain) {
+        st = bundle_options(ctx, p, bc, &segs, out, nout, &cap);
+    }
+    for (k = 0; st == AP_OK && (envs & AP_INDUCE_ENV_CLASSES) && k < classes->n; k++) {
         const sclass *c = &classes->items[k];
         for (i = 0; i < segs.n; i++) {
             if (class_has(c, segs.items[i])) {
@@ -756,7 +1078,11 @@ static uint64_t splitmix64(uint64_t *state)
 
 static size_t index_of(const char *const *ids, size_t n, const char *id)
 {
-    const char *const *hit = (const char *const *)bsearch(&id, ids, n, sizeof(char *), cmp_str);
+    const char *const *hit;
+    if (n == 0) { /* ids may then be NULL, which bsearch must not see */
+        return (size_t)-1;
+    }
+    hit = (const char *const *)bsearch(&id, ids, n, sizeof(char *), cmp_str);
     return hit == NULL ? (size_t)-1 : (size_t)(hit - ids);
 }
 
@@ -937,6 +1263,386 @@ static ap_status candidate_cascade(ap_context *ctx, const char *rule, const char
     return st;
 }
 
+/* ---- merged laws (I2) ----------------------------------------------------- */
+
+/* the label change x > y: labels lost and gained; *ok is 0 when either has no
+ * features, either is a class, or the two carry the same labels */
+static ap_status label_change(ap_context *ctx, const char *x, const char *y, ap_labels *lost, ap_labels *gained,
+                              int *ok)
+{
+    ap_seg sx, sy;
+    const ap_segment *ex, *ey;
+    size_t j;
+    ap_status st;
+    *ok = 0;
+    if (strchr(x, '|') != NULL || strchr(y, '|') != NULL) {
+        return AP_OK;
+    }
+    if ((st = ap_intern(ctx, x, &sx)) != AP_OK || (st = ap_intern(ctx, y, &sy)) != AP_OK) {
+        return st == AP_ERR_OOM ? st : AP_OK;
+    }
+    ex = api_seg(ctx, sx);
+    ey = api_seg(ctx, sy);
+    if (ex->partial || ey->partial || api_labels_empty(&ex->labels) || api_labels_empty(&ey->labels)) {
+        return AP_OK;
+    }
+    for (j = 0; j < AP_LABEL_WORDS; j++) {
+        lost->w[j] = ex->labels.w[j] & ~ey->labels.w[j];
+        gained->w[j] = ey->labels.w[j] & ~ex->labels.w[j];
+    }
+    *ok = !api_labels_empty(lost) || !api_labels_empty(gained);
+    return AP_OK;
+}
+
+/* "+g1,+g2" (gained), then ",-l1" (lost) when with_lost; NULL when a label is
+ * not writable; malloc'd */
+static char *modifier_text(const ap_context *ctx, const ap_labels *lost, const ap_labels *gained, int with_lost)
+{
+    size_t len = 3, id, n = 0;
+    char *t, *w;
+    for (id = 0; id < ctx->label_count; id++) {
+        if (api_labels_has(gained, (uint32_t)id) || (with_lost && api_labels_has(lost, (uint32_t)id))) {
+            const char *name = ctx->label_names[id];
+            if (name[0] == '-' || !(id < ctx->vocabulary_count || api_prosody_name(name))) {
+                return NULL;
+            }
+            len += strlen(name) + 2;
+        }
+    }
+    t = (char *)malloc(len);
+    if (t == NULL) {
+        return NULL;
+    }
+    w = t;
+    *w = '\0';
+    for (id = 0; id < ctx->label_count; id++) {
+        if (api_labels_has(gained, (uint32_t)id)) {
+            w += sprintf(w, "%s+%s", n++ ? "," : "", ctx->label_names[id]);
+        }
+    }
+    for (id = 0; with_lost && id < ctx->label_count; id++) {
+        if (api_labels_has(lost, (uint32_t)id)) {
+            w += sprintf(w, "%s-%s", n++ ? "," : "", ctx->label_names[id]);
+        }
+    }
+    if (n == 0) {
+        free(t);
+        return NULL;
+    }
+    return t;
+}
+
+/* whether the law, applied alone, turns each member's x into its y */
+static ap_status law_maps(ap_context *ctx, const char *rule, const ipattern *pats, const size_t *members, size_t n,
+                          int *ok)
+{
+    ap_cascade *cc = NULL;
+    size_t i;
+    ap_status st = candidate_cascade(ctx, rule, "merged", &cc);
+    *ok = 0;
+    if (st != AP_OK) {
+        return st == AP_ERR_OOM ? st : AP_OK;
+    }
+    *ok = 1;
+    for (i = 0; i < n && *ok; i++) {
+        ap_seg in[4];
+        size_t len = 0, outlen = 0, stages;
+        const ap_seg *outf;
+        const char *g;
+        ap_derivation *d = NULL;
+        st = ap_parse_sequence(ctx, pats[members[i]].derived, in, 4, &len, NULL);
+        if (st == AP_OK) {
+            st = ap_cascade_derive(ctx, cc, in, len, &d);
+        }
+        if (st == AP_OK && (stages = ap_derivation_stage_count(d)) > 0) {
+            st = ap_derivation_stage(d, stages - 1, &outf, &outlen);
+            if (strcmp(pats[members[i]].attested, "-") == 0) { /* a deletion: nothing is left */
+                *ok = st == AP_OK && outlen == 0;
+            } else {
+                *ok = st == AP_OK && outlen == 1 && ap_seg_grapheme(ctx, outf[0], &g) == AP_OK
+                    && strcmp(g, pats[members[i]].attested) == 0;
+            }
+        } else {
+            *ok = 0;
+        }
+        ap_derivation_free(d);
+        if (st == AP_ERR_OOM) {
+            break;
+        }
+        st = AP_OK;
+    }
+    ap_cascade_free(cc);
+    return st;
+}
+
+static const ipattern *g_sort_pats; /* qsort has no context argument in C99 */
+
+static int cmp_member_derived(const void *a, const void *b)
+{
+    const ipattern *p = &g_sort_pats[*(const size_t *)a], *q = &g_sort_pats[*(const size_t *)b];
+    int c = strcmp(p->derived, q->derived);
+    return c ? c : strcmp(p->attested, q->attested);
+}
+
+/* "a|b|c" of the members' derived or attested texts, pooled */
+static const char *joined(pool *p, const ipattern *pats, const size_t *members, size_t n, int attested)
+{
+    size_t len = 1, i;
+    char *t, *w;
+    const char *out;
+    for (i = 0; i < n; i++) {
+        len += strlen(attested ? pats[members[i]].attested : pats[members[i]].derived) + 1;
+    }
+    t = (char *)malloc(len);
+    if (t == NULL) {
+        return NULL;
+    }
+    w = t;
+    for (i = 0; i < n; i++) {
+        w += sprintf(w, "%s%s", i ? "|" : "", attested ? pats[members[i]].attested : pats[members[i]].derived);
+    }
+    out = pool_dup(p, t);
+    free(t);
+    return out;
+}
+
+/* Try one group of member patterns (sorted here): its focus the members'
+ * minimal bundle, then each output in posts until the law X > post maps every
+ * member; append it as a merged pattern if one does. */
+static ap_status try_group(ap_context *ctx, ap_induction *ind, bcache *bc, size_t *mem, size_t nm,
+                           const char *const *posts, size_t nposts)
+{
+    strvec xs = {0};
+    bundle_base b;
+    int keep[BUNDLE_MAX], ok = 0, valid, mapped = 0;
+    const char *ante = NULL, *post = NULL;
+    size_t gen, a, k, w;
+    ap_status st = AP_OK;
+    ipattern *g, *np;
+    size_t *owned, total = 0;
+
+    if (nm < 2) {
+        return AP_OK;
+    }
+    g_sort_pats = ind->patterns;
+    qsort(mem, nm, sizeof(size_t), cmp_member_derived);
+    for (a = 0; a < nm; a++) {
+        if (!sv_push(&xs, ind->patterns[mem[a]].derived)) {
+            st = AP_ERR_OOM;
+        }
+    }
+    if (st == AP_OK) {
+        st = bundle_shared(ctx, &xs, bc->has_stress, &b, &ok);
+    }
+    sv_free(&xs);
+    if (st == AP_OK && ok) {
+        st = bundle_minimal(ctx, &ind->strings, bc, &b, keep, &ante, &gen, &valid);
+        ok = valid;
+    }
+    for (w = 0; st == AP_OK && ok && w < nposts && !mapped; w++) {
+        char *rule;
+        if (posts[w] == NULL) {
+            continue;
+        }
+        rule = (char *)malloc(strlen(ante) + strlen(posts[w]) + 4);
+        if (rule == NULL) {
+            return AP_ERR_OOM;
+        }
+        sprintf(rule, "%s > %s", ante, posts[w]);
+        st = law_maps(ctx, rule, ind->patterns, mem, nm, &mapped);
+        free(rule);
+        if (st == AP_OK && mapped && (post = pool_dup(&ind->strings, posts[w])) == NULL) {
+            st = AP_ERR_OOM;
+        }
+    }
+    if (st != AP_OK || !ok || !mapped) {
+        return st;
+    }
+    owned = (size_t *)malloc(nm * sizeof(size_t));
+    g = (ipattern *)realloc(ind->patterns, (ind->npatterns + 1) * sizeof(ipattern));
+    if (g == NULL || owned == NULL) {
+        free(owned);
+        return AP_ERR_OOM;
+    }
+    memcpy(owned, mem, nm * sizeof(size_t));
+    ind->patterns = g;
+    np = &ind->patterns[ind->npatterns];
+    memset(np, 0, sizeof(*np));
+    ind->npatterns++;
+    np->merged = 1;
+    np->ante = ante;
+    np->post = post;
+    np->members = owned;
+    np->nmembers = nm;
+    np->derived = joined(&ind->strings, ind->patterns, owned, nm, 0);
+    np->attested = joined(&ind->strings, ind->patterns, owned, nm, 1);
+    for (a = 0; a < nm; a++) {
+        total += ind->patterns[owned[a]].nocc;
+    }
+    np->occ = (occurrence *)malloc((total ? total : 1) * sizeof(occurrence));
+    if (np->derived == NULL || np->attested == NULL || np->occ == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (a = 0; a < nm; a++) {
+        const ipattern *m = &ind->patterns[owned[a]];
+        memcpy(np->occ + np->nocc, m->occ, m->nocc * sizeof(occurrence));
+        np->nocc += m->nocc;
+        for (k = 0; k < m->support.n; k++) {
+            if (!sv_push(&np->support, m->support.items[k])) {
+                return AP_ERR_OOM;
+            }
+        }
+    }
+    if (np->support.n > 1) { /* the union, sorted */
+        qsort((void *)np->support.items, np->support.n, sizeof(char *), cmp_str);
+        for (a = 1, k = 1; a < np->support.n; a++) {
+            if (strcmp(np->support.items[a], np->support.items[k - 1]) != 0) {
+                np->support.items[k++] = np->support.items[a];
+            }
+        }
+        np->support.n = k;
+    }
+    return AP_OK;
+}
+
+/* 1 consonant, 2 vowel, 0 neither (the C or V class labels) */
+static int cv_of(ap_context *ctx, const char *g)
+{
+    ap_seg s;
+    const ap_segment *e;
+    if (strchr(g, '|') != NULL || ap_intern(ctx, g, &s) != AP_OK) {
+        return 0;
+    }
+    e = api_seg(ctx, s);
+    if (e->partial) {
+        return 0;
+    }
+    if (ctx->lab_consonant >= 0 && api_labels_has(&e->labels, (uint32_t)ctx->lab_consonant)) {
+        return 1;
+    }
+    if (ctx->lab_vowel >= 0 && api_labels_has(&e->labels, (uint32_t)ctx->lab_vowel)) {
+        return 2;
+    }
+    return 0;
+}
+
+/* Merged laws: correspondences grouped into one law over the members'
+ * minimal bundle, proposed beside them. Three groupings:
+ *   - the same label change (p:b, t:d, k:g): X[...] > @1[...] (INDUCTION-PLAN.md §4);
+ *   - deletions of consonants, or of vowels: X[...] > :null:;
+ *   - substitutions with one target, x's all consonants or all vowels: X[...] > y.
+ * The last two go beyond the plan's text: they are the shapes of the
+ * benchmark's merged laws (class deletions, neutralisations). A group is kept
+ * only if its law, applied alone, maps every member. */
+static ap_status merge_patterns(ap_context *ctx, ap_induction *ind, bcache *bc)
+{
+    size_t n0 = ind->npatterns, i, j, nm;
+    ap_labels *lost, *gained;
+    int *okc, *done, *cv;
+    size_t *mem;
+    unsigned *kind;
+    ap_status st = AP_OK;
+    if (n0 < 2) {
+        return AP_OK;
+    }
+    lost = (ap_labels *)calloc(n0, sizeof(ap_labels));
+    gained = (ap_labels *)calloc(n0, sizeof(ap_labels));
+    okc = (int *)calloc(n0, sizeof(int));
+    done = (int *)calloc(n0, sizeof(int));
+    cv = (int *)calloc(n0, sizeof(int));
+    kind = (unsigned *)calloc(n0, sizeof(unsigned));
+    mem = (size_t *)malloc(n0 * sizeof(size_t));
+    if (lost == NULL || gained == NULL || okc == NULL || done == NULL || cv == NULL || kind == NULL || mem == NULL) {
+        st = AP_ERR_OOM;
+        goto out;
+    }
+    for (i = 0; st == AP_OK && i < n0; i++) {
+        const ipattern *pt = &ind->patterns[i];
+        kind[i] = pattern_kind(pt->derived, pt->attested);
+        if (kind[i] != AP_INDUCE_INSERTION) {
+            cv[i] = cv_of(ctx, pt->derived);
+        }
+        if (kind[i] == AP_INDUCE_SUBSTITUTION) {
+            st = label_change(ctx, pt->derived, pt->attested, &lost[i], &gained[i], &okc[i]);
+        }
+    }
+    /* the same label change */
+    for (i = 0; st == AP_OK && i < n0; i++) {
+        char *posts[2];
+        if (!okc[i] || done[i]) {
+            continue;
+        }
+        for (j = i, nm = 0; j < n0; j++) {
+            if (okc[j] && !done[j] && api_labels_equal(&lost[j], &lost[i]) && api_labels_equal(&gained[j], &gained[i])) {
+                mem[nm++] = j;
+                done[j] = 1;
+            }
+        }
+        if (nm < 2) {
+            continue;
+        }
+        posts[0] = modifier_text(ctx, &lost[i], &gained[i], 0);
+        posts[1] = modifier_text(ctx, &lost[i], &gained[i], 1);
+        for (j = 0; j < 2; j++) { /* "+g" -> "@1[+g]" */
+            if (posts[j] != NULL) {
+                char *t = (char *)malloc(strlen(posts[j]) + 6);
+                if (t != NULL) {
+                    sprintf(t, "@1[%s]", posts[j]);
+                }
+                free(posts[j]);
+                posts[j] = t;
+            }
+        }
+        {
+            const char *cp[2];
+            cp[0] = posts[0];
+            cp[1] = posts[1];
+            st = try_group(ctx, ind, bc, mem, nm, cp, 2);
+        }
+        free(posts[0]);
+        free(posts[1]);
+    }
+    /* deletions, consonants and vowels apart */
+    for (i = 1; st == AP_OK && i <= 2; i++) {
+        const char *post = ":null:";
+        for (j = 0, nm = 0; j < n0; j++) {
+            if (kind[j] == AP_INDUCE_DELETION && cv[j] == (int)i) {
+                mem[nm++] = j;
+            }
+        }
+        st = try_group(ctx, ind, bc, mem, nm, &post, 1);
+    }
+    /* one target */
+    memset(done, 0, n0 * sizeof(int));
+    for (i = 0; st == AP_OK && i < n0; i++) {
+        const char *post;
+        int c;
+        if (kind[i] != AP_INDUCE_SUBSTITUTION || done[i] || cv[i] == 0 || strchr(ind->patterns[i].attested, '|')) {
+            continue;
+        }
+        for (c = 1; st == AP_OK && c <= 2; c++) {
+            for (j = i, nm = 0; j < n0; j++) {
+                if (kind[j] == AP_INDUCE_SUBSTITUTION && cv[j] == c
+                    && strcmp(ind->patterns[j].attested, ind->patterns[i].attested) == 0) {
+                    mem[nm++] = j;
+                    done[j] = 1;
+                }
+            }
+            post = ind->patterns[i].attested;
+            st = try_group(ctx, ind, bc, mem, nm, &post, 1);
+        }
+    }
+out:
+    free(lost);
+    free(gained);
+    free(okc);
+    free(done);
+    free(cv);
+    free(kind);
+    free(mem);
+    return st;
+}
+
 ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_table *t,
                     const char *const *held_out, size_t held_out_count, const ap_class_pack *classes,
                     const ap_induce_options *opt, ap_induction **out)
@@ -947,7 +1653,9 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     char *is_test = NULL;
     size_t n, i, j, k, ntrain_rows = 0, ntest_rows = 0, nocc = 0, capocc = 0, dummy;
     row *train_rows = NULL, *test_rows = NULL;
-    raw_occ *occ = NULL;
+    raw_occ *occ = NULL, *hocc = NULL;
+    size_t nhocc = 0, caphocc = 0;
+    bcache bc = {0};
     ap_status st = AP_OK;
 
     if (ctx == NULL || cascade == NULL || t == NULL || classes == NULL || out == NULL
@@ -966,7 +1674,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     }
     n = t->n;
     if (n == 0 || o.min_support < 1 || o.top < 1 || o.kinds == 0
-        || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION)) != 0) {
+        || (o.kinds & ~(AP_INDUCE_SUBSTITUTION | AP_INDUCE_DELETION | AP_INDUCE_INSERTION | AP_INDUCE_MERGED)) != 0
+        || o.environments == 0 || (o.environments & ~(AP_INDUCE_ENV_CLASSES | AP_INDUCE_ENV_BUNDLES)) != 0) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     if (held_out == NULL && !(o.held_out_fraction >= 0.0 && o.held_out_fraction < 1.0)) {
@@ -1044,11 +1753,22 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     st = make_rows(ctx, cascade, t, &ind->train, &ind->strings, &train_rows, &occ, &nocc, &capocc,
                    &ind->train_regular);
     if (st == AP_OK) {
-        st = make_rows(ctx, cascade, t, &ind->held, &ind->strings, &test_rows, NULL, NULL, &dummy,
-                       &ind->held_regular);
+        int merged = (o.kinds & AP_INDUCE_MERGED) != 0;
+        st = make_rows(ctx, cascade, t, &ind->held, &ind->strings, &test_rows, merged ? &hocc : NULL,
+                       merged ? &nhocc : NULL, merged ? &caphocc : &dummy, &ind->held_regular);
     }
     if (st != AP_OK) {
         goto done;
+    }
+
+    /* bundles may say V[-stress] only where the forms carry stress */
+    if ((o.environments & AP_INDUCE_ENV_BUNDLES) && ctx->cat_stress >= 0) {
+        for (i = 0; i < ntrain_rows && !bc.has_stress; i++) {
+            for (k = 0; k < train_rows[i].out_len && !bc.has_stress; k++) {
+                bc.has_stress = train_rows[i].out_ids[k] != AP_SEG_BOUNDARY
+                    && api_labels_has(&api_seg(ctx, train_rows[i].out_ids[k])->labels, ctx->lab_stress);
+            }
+        }
     }
 
     /* group the occurrences into patterns */
@@ -1096,6 +1816,26 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     if (ind->npatterns) {
         qsort(ind->patterns, ind->npatterns, sizeof(ipattern), cmp_pattern);
     }
+    if (o.kinds & AP_INDUCE_MERGED) {
+        /* each pattern's held-out sets, for the merged laws' per-member gains */
+        for (i = 0; i < nhocc; i++) {
+            for (k = 0; k < ind->npatterns; k++) {
+                ipattern *pt = &ind->patterns[k];
+                if (strcmp(pt->derived, hocc[i].x) == 0 && strcmp(pt->attested, hocc[i].y) == 0) {
+                    if ((pt->held.n == 0 || strcmp(pt->held.items[pt->held.n - 1], hocc[i].set) != 0)
+                        && !sv_push(&pt->held, hocc[i].set)) {
+                        st = AP_ERR_OOM;
+                        goto done;
+                    }
+                    break;
+                }
+            }
+        }
+        st = merge_patterns(ctx, ind, &bc);
+        if (st != AP_OK) {
+            goto done;
+        }
+    }
 
     for (k = 0; k < ind->npatterns; k++) {
         ipattern *pt = &ind->patterns[k];
@@ -1108,7 +1848,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         if (pt->support.n < o.min_support) {
             continue;
         }
-        kind = pattern_kind(pt->derived, pt->attested);
+        kind = pt->merged ? AP_INDUCE_MERGED : pattern_kind(pt->derived, pt->attested);
         if (!(o.kinds & kind)) {
             uninduced *u = (uninduced *)realloc(ind->unind, (ind->nunind + 1) * sizeof(uninduced));
             if (u == NULL) {
@@ -1128,7 +1868,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             }
         }
         if (st == AP_OK) {
-            st = spec_options(&ind->strings, obs.items, obs.n, classes, &lefts, &nl);
+            st = spec_options(ctx, &ind->strings, &bc, o.environments, obs.items, obs.n, classes, &lefts, &nl);
         }
         obs.n = 0;
         for (a = 0; st == AP_OK && a < pt->nocc; a++) {
@@ -1137,7 +1877,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             }
         }
         if (st == AP_OK) {
-            st = spec_options(&ind->strings, obs.items, obs.n, classes, &rights, &nr);
+            st = spec_options(ctx, &ind->strings, &bc, o.environments, obs.items, obs.n, classes, &rights, &nr);
         }
         sv_free(&obs);
         id = (char *)malloc(strlen(pt->derived) + strlen(pt->attested) + 16);
@@ -1159,7 +1899,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
                 if (kind == AP_INDUCE_INSERTION && lefts[a].text[0] == '\0' && rights[b].text[0] == '\0') {
                     continue;
                 }
-                rule = rule_text(pt->derived, pt->attested, lefts[a].text, rights[b].text);
+                rule = pt->merged ? rule_text(pt->ante, pt->post, lefts[a].text, rights[b].text)
+                                  : rule_text(pt->derived, pt->attested, lefts[a].text, rights[b].text);
                 if (rule == NULL) {
                     st = AP_ERR_OOM;
                     break;
@@ -1236,6 +1977,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             c->pub.generality = sc[a].generality;
             c->pub.tied = tied;
             c->pub.pattern = k;
+            c->kind = kind;
             c->support = pt->support;
             c->train = sc[a].sc;
             memset(&sc[a].sc, 0, sizeof(score)); /* moved */
@@ -1267,6 +2009,28 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     }
     for (i = 0; i < ind->ncands; i++) {
         cand *c = &ind->cands[i];
+        const ipattern *pt = &ind->patterns[c->pub.pattern];
+        if (pt->merged) {
+            c->mem = (member_gain *)calloc(pt->nmembers, sizeof(member_gain));
+            if (c->mem == NULL) {
+                st = AP_ERR_OOM;
+                goto done;
+            }
+            c->nmem = pt->nmembers;
+            for (j = 0; j < pt->nmembers; j++) {
+                const ipattern *m = &ind->patterns[pt->members[j]];
+                c->mem[j].derived = m->derived;
+                c->mem[j].attested = m->attested;
+                for (k = 0; k < c->train.gained.n; k++) {
+                    c->mem[j].train_gained += index_of(m->support.items, m->support.n, c->train.gained.items[k])
+                                              != (size_t)-1;
+                }
+                for (k = 0; k < c->held.gained.n; k++) {
+                    c->mem[j].held_gained += index_of(m->held.items, m->held.n, c->held.gained.items[k])
+                                             != (size_t)-1;
+                }
+            }
+        }
         c->pub.train.sets = c->train.sets;
         c->pub.train.gained = c->train.gained.n;
         c->pub.train.broken = c->train.broken.n;
@@ -1280,9 +2044,11 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
     }
 
 done:
+    bcache_free(&bc);
     rows_free(train_rows, ntrain_rows);
     rows_free(test_rows, ntest_rows);
     free(occ);
+    free(hocc);
     free((void *)sids);
     free(is_test);
     if (st != AP_OK) {
@@ -1406,5 +2172,31 @@ ap_status ap_induction_occurrence(const ap_induction *ind, size_t pattern, size_
     *set_id = o->set;
     *left = o->left;
     *right = o->right;
+    return AP_OK;
+}
+
+unsigned ap_induction_candidate_kind(const ap_induction *ind, size_t index)
+{
+    return ind == NULL || index >= ind->ncands ? 0 : ind->cands[index].kind;
+}
+
+size_t ap_induction_candidate_member_count(const ap_induction *ind, size_t index)
+{
+    return ind == NULL || index >= ind->ncands ? 0 : ind->cands[index].nmem;
+}
+
+ap_status ap_induction_candidate_member(const ap_induction *ind, size_t index, size_t member, const char **derived,
+                                        const char **attested, size_t *train_gained, size_t *held_out_gained)
+{
+    const member_gain *m;
+    if (ind == NULL || index >= ind->ncands || member >= ind->cands[index].nmem || derived == NULL
+        || attested == NULL || train_gained == NULL || held_out_gained == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    m = &ind->cands[index].mem[member];
+    *derived = m->derived;
+    *attested = m->attested;
+    *train_gained = m->train_gained;
+    *held_out_gained = m->held_gained;
     return AP_OK;
 }

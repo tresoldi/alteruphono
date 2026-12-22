@@ -207,6 +207,22 @@ static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n,
     return api_intern_seg(ctx, atom, &labels, 1, &out->seg);
 }
 
+ap_status api_parse_bundle(ap_context *ctx, const char *text, ap_seg *out)
+{
+    api_tok tok;
+    size_t n = strlen(text);
+    ap_status st;
+    if (n <= 2 || text[n - 1] != ']' || text[0] == '@' || strchr(text, '[') == NULL) {
+        return AP_ERR_PARSE;
+    }
+    memset(&tok, 0, sizeof(tok));
+    st = parse_feature_atom(ctx, text, n, &tok);
+    if (st == AP_OK) {
+        *out = tok.seg;
+    }
+    return st;
+}
+
 static ap_status parse_alternatives(ap_context *ctx, const char *text, size_t n, api_tok *out)
 {
     /* 1.x: str.split("|"), then each part is an atom (stripped) */

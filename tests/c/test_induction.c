@@ -133,6 +133,79 @@ int main(void)
     ap_induction_free(ind);
     ind = NULL;
 
+    /* I2: bundles alone. The left neighbours are all vowels and share no
+     * feature beyond the vowel class, so the bundle is V itself; and no
+     * class of the pack is offered */
+    ap_induce_options_init(&o);
+    CHECK(o.environments == AP_INDUCE_ENV_CLASSES);
+    o.environments = AP_INDUCE_ENV_BUNDLES;
+    CHECK(ap_induce(ctx, given, t, held, 4, pack, &o, &ind) == AP_OK);
+    CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
+    CHECK(strcmp(c.derived, "p") == 0 && strcmp(c.left, "V") == 0);
+    for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+        CHECK(ap_induction_candidate(ind, i, &c) == AP_OK);
+        CHECK(strcmp(c.left, "C") != 0 && strcmp(c.right, "C") != 0);
+    }
+    ap_induction_free(ind);
+    ind = NULL;
+    o.environments = 0;
+    CHECK(ap_induce(ctx, given, t, held, 4, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    o.environments = 4;
+    CHECK(ap_induce(ctx, given, t, held, 4, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+    /* a struct ending before environments keeps the classes */
+    o.environments = 0;
+    o.struct_size = offsetof(ap_induce_options, environments);
+    CHECK(ap_induce(ctx, given, t, held, 4, pack, &o, &ind) == AP_OK);
+    ap_induction_free(ind);
+    ind = NULL;
+
+    /* I2: a merged law, X[...] > @1[...], beside its parts, with each
+     * member's gains */
+    {
+        ap_reflex_table *t3 = NULL;
+        ap_cascade *none = NULL;
+        int merged = 0;
+        const char *md, *ma;
+        size_t mt, mh;
+        CHECK(ap_cascade_new("M", &none) == AP_OK);
+        CHECK(ap_reflex_table_new(&t3) == AP_OK);
+        add(ctx, t3, "m0", "a p a", "a b a");
+        add(ctx, t3, "m1", "o t e", "o d e");
+        add(ctx, t3, "m2", "u k i", "u ɡ i");
+        add(ctx, t3, "m3", "e p o", "e b o");
+        add(ctx, t3, "m4", "i t a", "i d a");
+        add(ctx, t3, "m5", "o k u", "o ɡ u");
+        add(ctx, t3, "m6", "p a t", "p a t");
+        add(ctx, t3, "m7", "k u p", "k u p");
+        ap_induce_options_init(&o);
+        o.held_out_fraction = 0.0;
+        o.kinds = AP_INDUCE_SUBSTITUTION | AP_INDUCE_MERGED;
+        CHECK(ap_induce(ctx, none, t3, NULL, 0, pack, &o, &ind) == AP_OK);
+        for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+            CHECK(ap_induction_candidate(ind, i, &c) == AP_OK);
+            if (ap_induction_candidate_kind(ind, i) == AP_INDUCE_MERGED) {
+                CHECK(ap_induction_candidate_member_count(ind, i) == 3);
+                CHECK(strcmp(c.derived, "k|p|t") == 0 && strcmp(c.attested, "ɡ|b|d") == 0);
+                CHECK(strstr(c.rule, "> @1[+voiced]") != NULL);
+                CHECK(ap_induction_candidate_member(ind, i, 1, &md, &ma, &mt, &mh) == AP_OK);
+                CHECK(strcmp(md, "p") == 0 && strcmp(ma, "b") == 0 && mh == 0);
+                CHECK(ap_induction_candidate_member(ind, i, 3, &md, &ma, &mt, &mh) == AP_ERR_INVALID_ARGUMENT);
+                merged |= c.train.gained == 6 && c.train.broken == 0 && mt == 2;
+            } else {
+                CHECK(ap_induction_candidate_member_count(ind, i) == 0);
+                CHECK(ap_induction_candidate_kind(ind, i) == AP_INDUCE_SUBSTITUTION);
+            }
+        }
+        CHECK(merged);
+        CHECK(ap_induction_candidate_kind(ind, 999) == 0);
+        ap_induction_free(ind);
+        ind = NULL;
+        o.kinds = 16;
+        CHECK(ap_induce(ctx, none, t3, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
+        ap_reflex_table_free(t3);
+        ap_cascade_free(none);
+    }
+
     /* deletions are induced, insertions listed */
     CHECK(ap_cascade_new("D", &empty) == AP_OK);
     CHECK(ap_reflex_table_new(&t2) == AP_OK);
@@ -183,7 +256,7 @@ int main(void)
     ind = NULL;
     o.kinds = 0;
     CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
-    o.kinds = 8;
+    o.kinds = 16;
     CHECK(ap_induce(ctx, empty, t2, NULL, 0, pack, &o, &ind) == AP_ERR_INVALID_ARGUMENT);
     /* a caller's struct from before kinds existed gets the default */
     o.kinds = 0;

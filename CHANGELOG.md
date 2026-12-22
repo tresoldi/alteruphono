@@ -4,6 +4,31 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Feature bundles and merged laws in law induction (docs/v2/INDUCTION-PLAN.md, I2)
+- `induce_laws(..., environments=...)` and `ap_induce_options.environments`
+  (`AP_INDUCE_ENV_CLASSES`, the default, and `AP_INDUCE_ENV_BUNDLES`): with bundles, a
+  slot is also offered the features all observed neighbours share (`C[+nasal]`), and
+  each one-feature relaxation; features that change nothing in the universe are
+  dropped, and `V[-stress]` is offered where the forms carry stress. Generality is the
+  number of universe graphemes a bundle admits.
+- The `"merged"` kind (`AP_INDUCE_MERGED`) groups correspondences into one law over the
+  members' minimal bundle, proposed beside them: the same feature change
+  (`@1[+voiced]`), deletions of a class, or substitutions with one target. A group is
+  kept only if its law alone maps every member. `Candidate.members` (C:
+  `ap_induction_candidate_member`) gives each member's training and held-out gains;
+  `ap_induction_candidate_kind` gives a candidate's kind.
+- The defaults reproduce C3 and I1 (2000 random tables identical; the I1 benchmark arm
+  identical). `latin_spanish.py --environments`; `run.py` counts merged candidates
+  whose held-out gain comes from one member or none.
+- Benchmark (`docs/v2/bench/induction-I2.md`): merged knock-outs go from 0% to 55–56%
+  fully recovered at 3; bundles alone cost a few insertion recoveries and much exact
+  recovery, since bundle relaxations tie with the literal statement. Latin > Spanish,
+  derived pairs: 6 of 19 laws, from 4.
+- Not reached: merges whose members change place too (Grimm's voiceless stops), which
+  no modifier states.
+- Fixed: a member with no held-out sets passed a null array to `bsearch` (found by
+  `fuzz_induce`).
+
 ### Insertions in law induction (docs/v2/INDUCTION-PLAN.md, I1)
 - `induce_laws(..., kinds=...)` and `ap_induce_options.kinds` (`AP_INDUCE_SUBSTITUTION`,
   `AP_INDUCE_DELETION`, `AP_INDUCE_INSERTION`) choose the kinds of law proposed. The

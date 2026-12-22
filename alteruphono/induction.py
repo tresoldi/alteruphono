@@ -31,7 +31,11 @@ keeps fitting and testing apart:
 
 ``kinds`` says which kinds of law are proposed: ``"substitution"``
 (``x > y``), ``"deletion"`` (``x > :null:``) and ``"insertion"`` (a segment
-attested where nothing was derived, ``:null: > y / L _ R``). The default is
+attested where nothing was derived, ``:null: > y / L _ R``) and ``"merged"``
+(I2: substitutions sharing one feature change, such as p:b, t:d and k:g,
+as one law ``X[...] > @1[...]``, its focus the members' minimal bundle,
+proposed beside its parts; ``Candidate.members`` gives each member's gains,
+so a merged law carried by one member shows as such). The default is
 substitutions and deletions, as before insertions were added
 (docs/v2/INDUCTION-PLAN.md, I1). An insertion's environment is its two
 neighbours, and at least one slot is conditioned: with both unconditioned
@@ -40,6 +44,14 @@ is listed in ``uninduced``. Candidates of different kinds are ranked by the
 same training score but are rivals side by side: an insertion and a
 substitution can explain the same residue, and nothing here prefers one
 kind to the other (``Induction.best(kind)``).
+
+``environments`` says which options an environment slot has beside no
+condition, ``#`` and the observed neighbours: ``"classes"`` (the sound
+classes holding an observed neighbour, the default) and ``"bundles"`` (I2:
+the features all observed neighbours share, written ``C[...]``, ``V[...]``
+or ``[...]``, and each relaxation of it by one feature). A bundle's
+generality is the number of graphemes of the universe it admits, as a
+class's is its members, so the two compete on the same scale.
 
 A ``model`` (a ``alteruphono.model.pack.ChangeModel`` or anything with its
 ``logprob`` method) adds the change model's view of direction, reported
@@ -67,8 +79,10 @@ from alteruphono.derivation import Cascade, Law, _ids, _split
 from alteruphono.resources import load_graphemes, sound_class_graphemes
 
 ANY = ""  # an unconditioned slot
-KINDS = {"substitution": 1, "deletion": 2, "insertion": 4}  # the C engine's AP_INDUCE_* bits
+KINDS = {"substitution": 1, "deletion": 2, "insertion": 4, "merged": 8}  # the C engine's AP_INDUCE_* bits
 DEFAULT_KINDS = ("substitution", "deletion")
+ENVIRONMENTS = {"classes": 1, "bundles": 2}  # AP_INDUCE_ENV_* bits
+DEFAULT_ENVIRONMENTS = ("classes",)
 
 
 @dataclass(frozen=True)
@@ -91,6 +105,16 @@ class Score:
 
 
 @dataclass(frozen=True)
+class Member:
+    """One correspondence of a merged law, and what the law does for it: the
+    sets it gains among the training and held-out sets showing this member."""
+
+    pattern: tuple[str, str]
+    train_gained: int
+    held_out_gained: int
+
+
+@dataclass(frozen=True)
 class Candidate:
     law: Law
     pattern: tuple[str, str]  # (derived, attested); "-" for a deletion or an insertion
@@ -102,10 +126,13 @@ class Candidate:
     held_out: Score | None
     direction: tuple[float, float] | None = None  # (log P(x>y), log P(y>x)), change model
     tied: int = 1  # environments for this correspondence with the same training score as the best
+    members: tuple[Member, ...] = ()  # a merged law's correspondences (I2); () otherwise
 
     @property
     def kind(self) -> str:
-        """substitution, deletion or insertion."""
+        """substitution, deletion, insertion or merged."""
+        if self.members:
+            return "merged"
         if self.pattern[0] == "-":
             return "insertion"
         return "deletion" if self.pattern[1] == "-" else "substitution"
@@ -179,6 +206,7 @@ def induce_laws(
     top: int = 3,
     model=None,
     kinds: Iterable[str] = DEFAULT_KINDS,
+    environments: Iterable[str] = DEFAULT_ENVIRONMENTS,
 ) -> Induction:
     """Propose laws for what ``cascade`` leaves unexplained in one daughter.
 
@@ -187,13 +215,20 @@ def induce_laws(
     ``held_out`` is the fraction of sets held out (seeded by ``seed``) or the
     held-out set ids themselves; 0 holds out nothing and leaves every
     ``held_out`` score None. ``kinds`` are the kinds of law proposed
-    (``KINDS``; default substitutions and deletions).
+    (``KINDS``; default substitutions and deletions), and ``environments``
+    the slot options (``ENVIRONMENTS``; default classes).
     """
     kinds = tuple(kinds)
     unknown_kinds = set(kinds) - set(KINDS)
     if unknown_kinds or not kinds:
         raise ValueError(f"kinds must be a non-empty subset of {sorted(KINDS)}: {sorted(unknown_kinds)}")
     mask = sum(KINDS[k] for k in set(kinds))
+    environments = tuple(environments)
+    unknown_envs = set(environments) - set(ENVIRONMENTS)
+    if unknown_envs or not environments:
+        raise ValueError(
+            f"environments must be a non-empty subset of {sorted(ENVIRONMENTS)}: {sorted(unknown_envs)}")
+    envmask = sum(ENVIRONMENTS[e] for e in set(environments))
     sids = sorted(s for s in protos if reflexes.get(s) is not None
                   and not (isinstance(reflexes[s], str) and not reflexes[s].strip()))
     if not sids:
@@ -219,15 +254,20 @@ def induce_laws(
     rows = [(s, _ids(_split(protos[s])), _ids(_split(reflexes[s]))) for s in sids]
     pack = _class_pack()
     trains, tests, train_regular, test_regular, examined, cands, uninduced = _core._native.induce(
-        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask)
+        _core.context(), cascade._native(), rows, test_ids, pack, len(_universe()), min_support, top, mask, envmask)
     result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
     directions: dict[tuple[str, str], tuple[float, float] | None] = {}
-    for rule, x, y, left, right, gen, tied, support, train, held, envs in cands:
-        if (x, y) not in directions:
-            directions[(x, y)] = _direction(model, x, y, envs)
+    for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems in cands:
+        if mems:  # the change model scores one segment pair, not a merged law
+            direction = None
+        else:
+            if (x, y) not in directions:
+                directions[(x, y)] = _direction(model, x, y, envs)
+            direction = directions[(x, y)]
         result.candidates.append(Candidate(
             Law(rule, id=f"induced:{x}>{y}"), (x, y), left, right, gen, support, Score(*train),
-            None if held is None else Score(*held), directions[(x, y)], tied))
+            None if held is None else Score(*held), direction, tied,
+            tuple(Member((d, a), t, h) for d, a, t, h in mems)))
     result.uninduced = [((x, y), support) for x, y, support in uninduced]
     return result
 
@@ -242,4 +282,5 @@ def _universe() -> frozenset[str]:
     return frozenset(load_graphemes())
 
 
-__all__ = ["DEFAULT_KINDS", "KINDS", "Candidate", "Induction", "Score", "induce_laws"]
+__all__ = ["DEFAULT_ENVIRONMENTS", "DEFAULT_KINDS", "ENVIRONMENTS", "KINDS", "Candidate", "Induction", "Member", "Score",
+           "induce_laws"]

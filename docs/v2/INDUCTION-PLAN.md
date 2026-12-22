@@ -417,6 +417,36 @@ slot. Merging is per group of correspondences, not per pair.
 **Known shapes:** the casebook's `grimms-law` and `verner` (with N3
 stress), and synthetic voicing.
 
+### I2 done (2026-12-22)
+
+Built as planned, with three departures:
+
+- Bundles drop a feature that changes nothing in the universe extension
+  (nasals are all voiced: `C[+nasal]`), and `V[-stress]` is offered only
+  where the forms carry stress. The grapheme universe has no stressed
+  vowels, so "unstressed" can only be said, not found as a shared feature.
+- Merged laws group in three ways, not one: the same feature change, as
+  planned; deletions of consonants or of vowels; and substitutions with
+  one target. The last two are the shapes of the benchmark's merged laws,
+  which are mostly class deletions and neutralisations.
+- A group whose members change place and manner (Grimm's p, t, k to f, θ,
+  x) is not offered: no modifier maps all three in this feature model.
+  A set law over the members would state it. **Question for Tiago:**
+  should merging fall back to a set law (`{p|t|k} > {f|θ|x}`) when no
+  modifier fits?
+
+Results (`docs/v2/bench/induction-I2.md`; development numbers):
+
+- merged knock-outs: 0% to 55% (dev) and 56% (eval) fully recovered at 3;
+- the negative result asked for: of 38 merged candidates, 5 have their
+  held-out gain from one member only and 15 from none; members are
+  reported each;
+- bundles alone: no gain on these families and a cost: insertion exact@3
+  29 to 10 (dev), since every bundle relaxation fits an insertion's one
+  conditioned slot equally;
+- Latin > Spanish, the 47 derived pairs: 6 of 19 laws, from 4 (velar
+  palatalisation and the sibilant affrication); all 108 pairs: 2, as before.
+
 ## 5. I3: multi-segment targets
 
 **Runs.** Adjacent residue positions of one set's alignment form a run.

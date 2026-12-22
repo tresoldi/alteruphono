@@ -83,6 +83,17 @@ def main() -> None:
                   f"- candidate laws examined per induction: {args.baseline} "
                   f"{statistics.mean(r['examined'] for r in base):.0f}, {args.candidate} "
                   f"{statistics.mean(r['examined'] for r in cand):.0f}", ""]
+        merged = [(lab, rows) for lab, rows in ((args.baseline, base), (args.candidate, cand))
+                  if rows and "merged" in rows[0]]
+        if merged:
+            lines += ["### Merged candidates (best per correspondence)", ""]
+            for lab, rows in merged:
+                n = sum(r["merged"] for r in rows)
+                one = sum(r["merged_one"] for r in rows)
+                none = sum(r["merged_none"] for r in rows)
+                lines.append(f"- {lab}: {n} proposed; held-out gain from one member only: {one}; "
+                             f"from no member: {none}")
+            lines.append("")
     text = "\n".join(lines)
     if args.report:
         Path(args.report).write_text(text, encoding="utf-8")

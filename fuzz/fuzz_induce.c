@@ -72,6 +72,12 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     if (flags & 64) {
         o.kinds |= AP_INDUCE_INSERTION;
     }
+    if ((flags & 192) == 192) { /* I2: merged laws, with insertions and bundles */
+        o.kinds |= AP_INDUCE_MERGED;
+    }
+    if (flags & 128) { /* I2: bundles, beside the classes or (with bit 3) alone */
+        o.environments = (flags & 8) ? AP_INDUCE_ENV_BUNDLES : AP_INDUCE_ENV_CLASSES | AP_INDUCE_ENV_BUNDLES;
+    }
     first = "s00";
     if (ap_induce(ctx, c, t, (flags & 8) ? &first : NULL, (flags & 8) ? 1 : 0, pack, &o, &ind) == AP_OK) {
         size_t i, n = ap_induction_candidate_count(ind);

@@ -227,6 +227,8 @@ struct ap_rule {
 void api_tok_free_children(api_tok *tok);
 ap_status api_tok_copy(const api_tok *src, api_tok *dst);
 ap_status api_modifier_parse(ap_context *ctx, const char *text, api_modifier **out);
+/* A feature bundle, "[f,g]" or "CLASS[f,g]", as the rule parser reads it (I2). */
+ap_status api_parse_bundle(ap_context *ctx, const char *text, ap_seg *out);
 void api_modifier_free(api_modifier *m);
 /* 1.x apply_modifiers over the context's categories. */
 void api_apply_modifier(const ap_context *ctx, const api_modifier *m, const ap_labels *in, ap_labels *out);
