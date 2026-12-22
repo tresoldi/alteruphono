@@ -4,6 +4,22 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Placing induced laws in the chronology (docs/v2/INDUCTION-PLAN.md, I4)
+- `induce_laws(..., place=True)` and `ap_induce_options.place`: every candidate is tried
+  before each law of the cascade, and candidates are ranked by their best placed score.
+  `Candidate.placement` (`ap_induction_candidate_placement`) gives the best position (the
+  latest of those tying), every tying position, the scores there, and the feeding,
+  bleeding and counter-relations with the laws on either side.
+- `reorder=k` (`reorder_top`), `max_reorder` (8): for the first k candidates, the laws in
+  the candidate's interaction closure are permuted exhaustively with it, the others
+  keeping their slots; `Placement.reordering` gives the best order and whether it beats
+  the placement. A proposal; the cascade is never changed.
+- Benchmark (`docs/v2/bench/induction-I4.md`): full@3 255 to 311 of 346 (dev), 251 to
+  309 of 347 (eval), none lost; misordered cascades (`run.py --swap`): re-ordering
+  repairs 7 and 12 that placement cannot. Latin > Spanish (`--place`), derived pairs:
+  10 of 19 laws, from 7.
+- Defaults unchanged (2000 random tables identical).
+
 ### Multi-segment targets in law induction (docs/v2/INDUCTION-PLAN.md, I3)
 - The `"multi-segment"` kind (`AP_INDUCE_MULTI`): adjacent residue of one form is read
   as one change, a run, proposed beside its one-segment parts: two to two, fusion
