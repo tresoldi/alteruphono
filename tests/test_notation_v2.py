@@ -134,9 +134,9 @@ def test_law_rules_and_apply():
     assert Law("p > b / V _ V").rules == ("p > b / V _ V",)
 
 
-def test_simultaneous_law_refuses_quantifiers():
-    with pytest.raises(ValueError):
-        Law("C+ > :null: / _ # ; a > e")
+def test_simultaneous_law_takes_quantifiers():
+    # N5: refused before; see test_notation_n5.py
+    assert Law("C+ > :null: / _ # ; a > e").apply(("p", "a", "s", "t")) == ("p", "e")
 
 
 # ---- graphemes outside the feature system ---------------------------------------

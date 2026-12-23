@@ -657,3 +657,109 @@ ap_status api_prosody_compose(
     *out = buf;
     return AP_OK;
 }
+
+/* ---- fusion: the prosody of the vowels a rewrite removes --------------- */
+
+/* Height rank of a vowel, open highest, 0 if unknown. */
+static int vowel_openness(const ap_context *ctx, const ap_labels *l)
+{
+    static const char *const heights[] = {"close", "near-close", "close-mid", "mid", "open-mid", "near-open", "open"};
+    size_t i;
+    for (i = 0; i < sizeof heights / sizeof heights[0]; i++) {
+        uint32_t id;
+        if (api_strmap_get(&ctx->label_index, heights[i], &id) && api_labels_has(l, id)) {
+            return (int)i + 1;
+        }
+    }
+    return 0;
+}
+
+int api_prosody_vowel(const ap_context *ctx, ap_seg seg, int *has_prosody)
+{
+    const ap_segment *s;
+    *has_prosody = 0;
+    if (seg == AP_SEG_BOUNDARY || ctx->cat_contour < 0 || ctx->lab_vowel < 0) {
+        return 0;
+    }
+    s = api_seg(ctx, seg);
+    if (s->partial || !api_labels_has(&s->labels, (uint32_t)ctx->lab_vowel)) {
+        return 0;
+    }
+    *has_prosody = api_prosody_has(ctx, &s->labels);
+    return 1;
+}
+
+/* The target vowel (written by the rule, without stress or tone) given the
+ * stress and tone of the source vowels (removed by the rule): the strongest
+ * stress among them, and the tone of the nucleus among the toned ones, which
+ * is the stressed one (primary before secondary), else the most open, else
+ * the first. The tone is written in the nucleus's style. */
+ap_status api_prosody_carry(ap_context *ctx, ap_seg target, const ap_seg *src, size_t nsrc, ap_seg *out)
+{
+    ap_labels l;
+    const ap_segment *nucleus = NULL;
+    int best = -1;
+    int stress = 0;
+    size_t i;
+    char contour[8];
+    char *g = NULL;
+    char *base;
+    ap_status st;
+
+    *out = target;
+    for (i = 0; i < nsrc; i++) {
+        const ap_segment *s = api_seg(ctx, src[i]);
+        int rank;
+        char c[8];
+        int st_here = api_labels_has(&s->labels, ctx->lab_stress) ? 2
+            : api_labels_has(&s->labels, ctx->lab_stress2) ? 1 : 0;
+        if (st_here > stress) {
+            stress = st_here;
+        }
+        contour_of(ctx, &s->labels, c);
+        if (c[0] == '\0') {
+            continue;
+        }
+        rank = st_here * 16 + vowel_openness(ctx, &s->labels);
+        if (rank > best) {
+            best = rank;
+            nucleus = s;
+        }
+    }
+    if (stress == 0 && nucleus == NULL) {
+        return AP_OK;
+    }
+    l = api_seg(ctx, target)->labels;
+    if (stress == 2) {
+        api_labels_set(&l, ctx->lab_stress);
+    } else if (stress == 1) {
+        api_labels_set(&l, ctx->lab_stress2);
+    }
+    if (nucleus != NULL) {
+        contour_of(ctx, &nucleus->labels, contour);
+        if ((st = set_tone(ctx, &l, contour)) != AP_OK) {
+            return st;
+        }
+    }
+    base = api_strdup(api_seg(ctx, target)->grapheme);
+    if (base == NULL) {
+        return AP_ERR_OOM;
+    }
+    {
+        char *style = nucleus != NULL ? api_strdup(nucleus->grapheme) : NULL;
+        if (nucleus != NULL && style == NULL) {
+            free(base);
+            return AP_ERR_OOM;
+        }
+        ctx->prosody_hint = 0;
+        st = api_prosody_compose(ctx, base, style, &l, &g);
+        free(style);
+    }
+    free(base);
+    if (st != AP_OK) {
+        return st;
+    }
+    st = api_intern_seg(ctx, g, &l, 0, out);
+    free(g);
+    return st;
+}

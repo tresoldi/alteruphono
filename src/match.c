@@ -19,6 +19,9 @@ static int match_segment(const ap_context *ctx, ap_seg elem, ap_seg pattern)
         return elem == pattern || strcmp(e->grapheme, p->grapheme) == 0;
     }
     if (api_labels_empty(&p->labels) || api_labels_empty(&e->labels)) {
+        if (ctx->flog != NULL && !e->partial && api_labels_empty(&e->labels) && !api_labels_empty(&p->labels)) {
+            api_featureless_note(ctx, elem);
+        }
         return 0;
     }
     return api_labels_subset(&p->positive, &e->labels) && !api_labels_intersect(&p->negative, &e->labels);

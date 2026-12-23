@@ -609,12 +609,54 @@ static int is_index_mark(uint32_t cp, int level)
 /* v2 extension: features for a grapheme the feature system does not know.
  * 1.x gave such a sound no features at all, so no class (V, C, ...) ever
  * matched it. In order:
+ *   0. tʂ, tʂʰ, dʐ (t or d before ʂ ʐ) are read as ʈʂ, ʈʂʰ, ɖʐ;
  *   1. ɚ and ɝ are read as ə˞ and ɜ˞;
  *   2. the grapheme without accents, tone and index marks (h₃ is h);
  *   3. the grapheme without any diacritic;
  *   4. a sequence of vowels (a diphthong written aɪ, ai, au): the features
  *      the vowels share, with "vowel" always among them.
  * A grapheme none of these resolves keeps no features, as before. */
+static ap_status fallback_features(ap_context *ctx, const char *atom, ap_labels *labels, int *found);
+
+/* The Sinological spelling of the retroflex affricates: t or d before ʂ or ʐ
+ * (with or without a tie), as tʂ tʂʰ dʐ, is the retroflex stop there, ʈʂ
+ * ʈʂʰ ɖʐ. Every other stop + fricative pair of the same place and voicing
+ * is in the table under its tie-less spelling (ts tʃ tɕ tθ tɬ pf kx qχ and
+ * their voiced pairs), and the retroflex ones are only spelled ʈʂ there. A
+ * pair whose voicing differs (tʐ) is not an affricate and is not read as
+ * one. *out is owned, or NULL when the spelling is not one of these. */
+static ap_status retroflex_spelling(const char *nfd, char **out)
+{
+    size_t n = strlen(nfd);
+    size_t k = 1; /* t and d are one byte */
+    uint32_t cp;
+    char *alt;
+
+    *out = NULL;
+    if (n < 3 || (nfd[0] != 't' && nfd[0] != 'd')) {
+        return AP_OK;
+    }
+    k += api_utf8_decode((const unsigned char *)nfd + 1, n - 1, &cp);
+    if (cp == 0x0361 || cp == 0x035C) { /* a tie above or below */
+        if (k >= n) {
+            return AP_OK;
+        }
+        k += api_utf8_decode((const unsigned char *)nfd + k, n - k, &cp);
+    }
+    if (cp != 0x0282 && cp != 0x0290) { /* ʂ ʐ */
+        return AP_OK;
+    }
+    alt = (char *)malloc(n + 4);
+    if (alt == NULL) {
+        return AP_ERR_OOM;
+    }
+    /* ʈ U+0288, ɖ U+0256 */
+    memcpy(alt, nfd[0] == 't' ? "\xca\x88" : "\xc9\x96", 2);
+    memcpy(alt + 2, nfd + 1, n); /* the rest, with its NUL */
+    *out = alt;
+    return AP_OK;
+}
+
 static ap_status fallback_features(ap_context *ctx, const char *atom, ap_labels *labels, int *found)
 {
     char *nfd = NULL;
@@ -634,6 +676,25 @@ static ap_status fallback_features(ap_context *ctx, const char *atom, ap_labels 
     ms = mk_unicode_normalize(atom, MK_NFD, &nfd);
     if (ms != MK_OK) {
         return ms == MK_ERR_OOM ? AP_ERR_OOM : AP_ERR_MERKMAL;
+    }
+    {
+        /* 0. tʂ, tʂʰ, dʐ as ʈʂ, ʈʂʰ, ɖʐ: looked up, then given the steps
+         * below, so that tʂʰ́ or t͡ʂʷ resolve as their ʈʂ spellings do */
+        char *alt = NULL;
+        st = retroflex_spelling(nfd, &alt);
+        if (st != AP_OK) {
+            mk_string_free(nfd);
+            return st;
+        }
+        if (alt != NULL) {
+            mk_string_free(nfd);
+            st = api_lookup(ctx, alt, labels, found);
+            if (st == AP_OK && !*found) {
+                st = fallback_features(ctx, alt, labels, found);
+            }
+            free(alt);
+            return st;
+        }
     }
     len = strlen(nfd);
     buf = (char *)malloc(len * 2 + 8);
@@ -1045,6 +1106,82 @@ ap_status api_apply_backref_modifier(ap_context *ctx, ap_seg elem, const api_mod
     return st;
 }
 
+/* ---- featureless sounds tested by a pattern ----------------------------- */
+
+static void flog_free(api_flog *f)
+{
+    if (f != NULL) {
+        free(f->seen);
+        free(f->list);
+        free(f);
+    }
+}
+
+void api_featureless_note(const ap_context *ctx, ap_seg seg)
+{
+    api_flog *f = ctx->flog;
+    if (f == NULL || seg == AP_SEG_BOUNDARY) {
+        return;
+    }
+    if (seg >= f->seen_cap) {
+        size_t cap = f->seen_cap == 0 ? 256 : f->seen_cap;
+        unsigned char *grown;
+        while (cap <= seg) {
+            cap *= 2;
+        }
+        grown = (unsigned char *)realloc(f->seen, cap);
+        if (grown == NULL) {
+            return;
+        }
+        memset(grown + f->seen_cap, 0, cap - f->seen_cap);
+        f->seen = grown;
+        f->seen_cap = cap;
+    }
+    if (f->seen[seg]) {
+        return;
+    }
+    if (f->count == f->cap) {
+        size_t cap = f->cap == 0 ? 16 : f->cap * 2;
+        ap_seg *grown = (ap_seg *)realloc(f->list, cap * sizeof(ap_seg));
+        if (grown == NULL) {
+            return;
+        }
+        f->list = grown;
+        f->cap = cap;
+    }
+    f->seen[seg] = 1;
+    f->list[f->count++] = seg;
+}
+
+ap_status ap_context_watch_featureless(ap_context *ctx, int on)
+{
+    if (ctx == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    if (!on) {
+        flog_free(ctx->flog);
+        ctx->flog = NULL;
+        return AP_OK;
+    }
+    if (ctx->flog == NULL) {
+        ctx->flog = (api_flog *)calloc(1, sizeof(api_flog));
+        if (ctx->flog == NULL) {
+            return AP_ERR_OOM;
+        }
+    }
+    return AP_OK;
+}
+
+ap_status ap_context_featureless_tested(const ap_context *ctx, const ap_seg **segs, size_t *count)
+{
+    if (ctx == NULL || segs == NULL || count == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *segs = ctx->flog != NULL ? ctx->flog->list : NULL;
+    *count = ctx->flog != NULL ? ctx->flog->count : 0;
+    return AP_OK;
+}
+
 /* ---- context lifecycle -------------------------------------------------- */
 
 static ap_status context_init(ap_context *ctx)
@@ -1218,6 +1355,7 @@ void ap_context_free(ap_context *ctx)
     free(ctx->reverse_table);
     free(ctx->dist_keys);
     free(ctx->dist_vals);
+    flog_free(ctx->flog);
     free(ctx);
 }
 
@@ -1308,6 +1446,7 @@ ap_status ap_context_clone(const ap_context *src, ap_context **out)
     memset(&ctx->universe_index, 0, sizeof(ctx->universe_index));
     ctx->universe = NULL;
     ctx->reverse_table = NULL;
+    ctx->flog = NULL; /* a clone is not watched */
     ctx->label_count = 0;
     ctx->category_count = 0;
     ctx->alias_count = 0;

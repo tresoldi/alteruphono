@@ -11,8 +11,11 @@ Not thread-safe: the context is used under the GIL by one thread at a time.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
+import warnings
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from alteruphono import _native
@@ -163,3 +166,52 @@ def backward(sequence, rule: Rule) -> list[tuple[Element, ...]]:
     if res is None:
         res = _native.backward(ctx, handle, [seg_id(e) for e in sequence])
     return [c if isinstance(c, tuple) else tuple(element(i) for i in c) for c in res]
+
+
+# ---- featureless sounds tested by a feature pattern -------------------------
+
+
+class FeaturelessWarning(UserWarning):
+    """A feature pattern (a class such as V, a bundle such as [voiceless])
+    was tested against a sound whose grapheme the feature system does not
+    resolve. Such a test never matches, so the rule did nothing there."""
+
+
+@dataclass
+class FeaturelessReport:
+    """The graphemes noted by ``watch_featureless``, in the order first noted;
+    filled when the block ends."""
+
+    graphemes: tuple[str, ...] = ()
+
+
+_watch_depth = 0
+
+
+@contextlib.contextmanager
+def watch_featureless(warn: bool = True):
+    """Note every featureless sound a feature pattern is tested against inside
+    the block (off by default; matching is the same watched or not). On
+    leaving, the report holds the graphemes, and with ``warn`` one
+    ``FeaturelessWarning`` is issued per grapheme. A nested block reports
+    everything noted since the outermost one began."""
+    global _watch_depth  # noqa: PLW0603
+    report = FeaturelessReport()
+    if _watch_depth == 0:
+        _native.watch_featureless(context(), True)
+    _watch_depth += 1
+    try:
+        yield report
+    finally:
+        ids = _native.featureless_tested(context())
+        _watch_depth -= 1
+        if _watch_depth == 0:
+            _native.watch_featureless(context(), False)
+        report.graphemes = tuple(dict.fromkeys(element(i).grapheme for i in ids))
+        if warn:
+            for g in report.graphemes:
+                warnings.warn(
+                    f"no features for {g!r}: a feature pattern tested against it never matches",
+                    FeaturelessWarning,
+                    stacklevel=3,
+                )

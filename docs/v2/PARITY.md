@@ -329,3 +329,26 @@ The two remaining grapheme differences against 1.x are the N1 causes listed abov
 - The five fuzzers ran 45 s each with no failure. `fuzz_derivation` now conditions a law on a tag and derives with it when the first byte is odd; seeds `fuzz/corpus/n3_*`.
 - The Python suite passes: 361 tests (334 before, plus 27 for N3 in `tests/test_notation_n3.py`).
 - histling's casebook: 0 errors, 425 examples, 193 executed and 1 contrast (a tagged form derived with other tags).
+
+## N5: fusion prosody, retroflex affricate spellings, quantified simultaneous laws (2026-12-23)
+
+N5 (guide §2.5) fixes three silent failures that histling's Sinitic cascade met: a fusion dropped the tone of the vowels it removed; `tʂ`, `tʂʰ`, `dʐ` had no features; a simultaneous law refused quantified rules. It also adds an opt-in record of featureless sounds tested by a feature pattern, which changes no output.
+
+The N5 engine was run against the engine it was built on (`5c74d47`) through the CLI, on the harness's streams (random seed 20261113):
+
+| stream | cases | differences |
+|---|---|---|
+| catalogue | 1,602 | **0** |
+| regression | 5 | **0** |
+| blindrec: gate G1's rule stream | 50,000 | **0** |
+| random | 200,000 | **0** |
+
+None of these streams has a rule that N5 changes: the random grammar writes no `tʂ`-type spelling and no `;`, and no case fuses a vowel that has stress or tone into a vowel the rule writes as a literal. The N5 outputs are pinned by their own tests instead (below). C3 induction on 3,000 random tables (seed 7) gives results identical to the base engine's, and the C engine still agrees with the Python reference induction on 10,000 tables (seeds 7 and 20261113).
+
+### Checks
+
+- The C tests (8 suites) pass under gcc and clang with `-Werror` (gcc Release builds with `-Werror` stop, before and after N5, on `-Wmaybe-uninitialized` warnings in `src/induction.c`; N5 does not touch that file), and under gcc with ASan and UBSan. test_forward covers fusion (16 cases) and quantified rules in groups (4); test_context covers the six spellings, two pairs that are not affricates, and the watch (clones are not watched).
+- The five fuzzers ran 15 s each with no failure.
+- The Python suite passes: 614 tests (the refusal test of quantified simultaneous laws now checks that they apply; 40 new in `tests/test_notation_n5.py`).
+- histling's casebook gives the same report as on the base engine: 0 errors, 425 examples, 193 executed and 1 contrast. histling's Sinitic cascade (`tools/sinitic_cascade.py --check`) reproduces unchanged: it states its fusions with back-references and its affricates as `ʈʂ`, the workarounds these fixes make unnecessary.
+

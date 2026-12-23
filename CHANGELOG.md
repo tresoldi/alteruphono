@@ -4,6 +4,31 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### N5: three silent failures found by a Sinitic cascade (docs/guide.md 2.5)
+- Fusion keeps stress and tone. When a focus of two or more segments is rewritten as
+  fewer, the stress and tone of the focus vowels that no back-reference continues pass
+  to the one vowel the rule writes without its own (the fusion of `j V` into `y` on
+  `k j u˥` gives `k y˥`, where it gave `k y`). The stress is the strongest; the tone is the nucleus's (the
+  stressed toned vowel, else the most open, else the first), in its style. Nothing
+  passes when the rule writes no vowel or several; a rewrite of the same length is
+  applied as written, as in 1.x. Length is not passed on. C and Python share the
+  engine; backward does not undo the carry, and `engine.gradient` below strength 1
+  (1.x's Python matcher) does not do it.
+- The spellings `tʂ`, `tʂʰ`, `dʐ` (and `t͡ʂ`, `tʂʷ`, ...) have the features of `ʈʂ`,
+  `ʈʂʰ`, `ɖʐ`, so `[voiceless]` matches them; before, they had none and every feature
+  pattern silently failed on them. Mixed voicing (`tʐ`) or place (`kʂ`) is not read as
+  an affricate.
+- `watch_featureless()` (C: `ap_context_watch_featureless`,
+  `ap_context_featureless_tested`): an opt-in record of the featureless sounds a
+  feature pattern was tested against, with one `FeaturelessWarning` per grapheme.
+  Matching is the same watched or not.
+- A simultaneous law takes quantified rules (`C*`, `C+`, `V?`), which it refused: at
+  each position the first rule that matches rewrites, a quantified focus as long as it
+  matched there (`ap_forward_group`, `Law`, `Cascade`).
+- Parity: the base and N5 engines agree on every case of the parity streams
+  (catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000), and induction
+  gives identical results on 3,000 random tables (docs/v2/PARITY.md, N5).
+
 ### Reconstruction by correspondence sets (alteruphono.comparative.correspondence)
 - `reconstruct_by_correspondences(form_groups, tree, costs)`: the comparative method's
   steps on groups of forms the caller supplies. Each group is aligned along the stated

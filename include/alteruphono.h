@@ -110,6 +110,16 @@ AP_API ap_status ap_context_new(
     ap_diagnosis *diagnosis
 );
 AP_API ap_status ap_context_clone(const ap_context *context, ap_context **out);
+/* A diagnostic, off by default: while watched, every featureless sound (a
+ * grapheme the feature system does not resolve, docs/guide.md 2.5) that a
+ * feature pattern (a class such as V, a bundle such as [voiceless]) is tested
+ * against is noted once. Such a test never matches, so a rule that relies on
+ * it silently does nothing. ap_context_featureless_tested gives the sounds in
+ * the order first noted (borrowed, valid until the next call on the context);
+ * turning the watch off discards them. A clone is not watched. Matching is
+ * the same watched or not. */
+AP_API ap_status ap_context_watch_featureless(ap_context *context, int on);
+AP_API ap_status ap_context_featureless_tested(const ap_context *context, const ap_seg **segs, size_t *count);
 AP_API void ap_context_free(ap_context *context);
 
 /* Segments. ap_intern is 1.x's features.sound(): the grapheme exactly as
@@ -175,10 +185,11 @@ AP_API ap_status ap_forward(
     ap_context *context, const ap_rule *rule,
     const ap_seg *input, size_t length,
     ap_seg *output, size_t capacity, size_t *written);
-/* Several fixed-length rules applied simultaneously, as one change: at each
- * position the first rule (in the order given) that matches rewrites, and
- * every rule reads the input, never another rule's output. One rule is
- * ap_forward. A quantified rule in a group of two or more is AP_ERR_RULE. */
+/* Several rules applied simultaneously, as one change: at each position the
+ * first rule (in the order given) that matches rewrites, every rule reads the
+ * input, never another rule's output, and the rewritten focus is skipped. A
+ * quantified rule (C+, C*, V?) takes part like any other: its focus is as
+ * long as what it matched at that position. One rule is ap_forward. */
 AP_API ap_status ap_forward_group(
     ap_context *context, const ap_rule *const *rules, size_t count,
     const ap_seg *input, size_t length,
