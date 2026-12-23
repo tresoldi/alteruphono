@@ -30,11 +30,17 @@ Three declared steps sit outside the laws:
 * comparison: stress marks are removed from the derived form (IE-CoR's
   Spanish is unmarked).
 
+With ``--collatinus PATH`` (the Collatinus lemma file, bin/data/lemmes.la),
+the morphology step is the fuller one of ``latin_morphology``: Penny's
+etyma, the -ir verb class, and third-declension oblique stems. Collatinus
+is GPL and stays local; the report counts the forms built from it but does
+not print them.
+
 IE-CoR is CC BY 4.0 (Heggarty et al. 2023); its forms may be quoted with
 attribution. Index Diachronica is not used here.
 
     PYTHONPATH=. python scripts/bench/induction/latin_spanish.py \
-        [--iecor /home/user/data/iecor/cldf] [--report docs/v2/bench/induction-I0c.md]
+        [--iecor /home/user/data/iecor/cldf] [--collatinus lemmes.la] [--report docs/v2/bench/induction-I0c.md]
 """
 
 from __future__ import annotations
@@ -48,6 +54,11 @@ from pathlib import Path
 
 from alteruphono.derivation import Cascade, Law
 from alteruphono.induction import DEFAULT_ENVIRONMENTS, DEFAULT_KINDS, induce_laws
+
+try:
+    import latin_morphology
+except ImportError:  # run as a module path
+    from scripts.bench.induction import latin_morphology
 
 LATIN, SPANISH = "112", "68"
 OUT = Path("bench/induction/out")
@@ -155,7 +166,7 @@ def _spanish(segs: list[str]) -> str:
     return " ".join(out)
 
 
-def pairs(iecor: Path) -> list[dict]:
+def pairs(iecor: Path, lex=None) -> list[dict]:
     cog: dict[str, set[str]] = {}
     with open(iecor / "cognates.csv", encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -173,11 +184,22 @@ def pairs(iecor: Path) -> list[dict]:
     for r in forms[SPANISH]:
         for c in sorted(cog.get(r["ID"], ())):
             for lat in latin.get(c, []):
-                segs, morph = _morphology(_latin(lat["Phonemic_Segments"].split()))
+                segs = _latin(lat["Phonemic_Segments"].split())
+                citation = list(segs)
+                step, local, guessed = None, False, 0
+                if lex is not None:
+                    segs, step, info = latin_morphology.continued_form(lat["Form"], segs, lex)
+                    local = step is not None and step.startswith("oblique")
+                    guessed = info.get("guessed", 0)
+                if step is None or step.startswith("Penny"):
+                    segs, morph = _morphology(segs)
+                    step = step or morph
+                    if step and morph and step != morph:
+                        step = f"{step}, {morph}"
                 out.append({
                     "id": f"{lat['Parameter_ID']}:{c}", "concept": lat["Parameter_ID"],
-                    "latin": lat["Form"], "spanish": r["Form"], "morph": morph,
-                    "proto": " ".join(segs), "reflex": _spanish(r["Phonemic_Segments"].split()),
+                    "latin": lat["Form"], "spanish": r["Form"], "morph": step, "local": local,
+                    "guessed": guessed, "citation": citation, "proto": " ".join(segs), "reflex": _spanish(r["Phonemic_Segments"].split()),
                 })
     return sorted(out, key=lambda p: p["id"])
 
@@ -295,7 +317,10 @@ def report(ps, m, rows, kinds=DEFAULT_KINDS, environments=DEFAULT_ENVIRONMENTS) 
     for p in ps:
         if p["id"] not in m["good"]:
             dv = m["derived"][p["id"]]
-            lines.append(f"| {p['latin']} | {p['proto']} | {dv} | {p['reflex']} | {_cause(p, dv)} |")
+            if p.get("local"):  # built from Collatinus: not printed (GPL, local input)
+                lines.append(f"| {p['latin']} | (oblique, local) | (local) | {p['reflex']} | {_cause(p, dv)} |")
+            else:
+                lines.append(f"| {p['latin']} | {p['proto']} | {dv} | {p['reflex']} | {_cause(p, dv)} |")
     lines += ["", "</details>"]
     lines += ["", "## Laws the data can test", "",
               f"A law is testable when removing it breaks at least {MIN_SUPPORT} pairs",
@@ -335,6 +360,27 @@ def report(ps, m, rows, kinds=DEFAULT_KINDS, environments=DEFAULT_ENVIRONMENTS) 
     return "\n".join(lines) + "\n"
 
 
+def morphology_section(ps, m, lex) -> str:
+    """What the morphology step changed (counts only for the Collatinus forms)."""
+    by = Counter((p["morph"] or "citation form").split(" (")[0] for p in ps)
+    good_by = Counter((p["morph"] or "citation form").split(" (")[0] for p in ps if p["id"] in m["good"])
+    check = latin_morphology.converter_check(lex, sorted({(p["latin"], tuple(p["citation"])) for p in ps}))
+    lines = ["# Morphology step (latin_morphology.py)", "",
+             "The form Spanish continues, in place of IE-CoR's citation form: Penny's etymon where",
+             f"he cites one (p. and quote in `PENNY`); the -ir class (p. {latin_morphology.VERB_RULE[0]});",
+             f"third-declension oblique stems from Collatinus (p. {latin_morphology.NOUN_RULE[0]}; -men",
+             f"neuters p. {latin_morphology.NEUTER_MEN[0]}); else I0c's three substitutions.", "",
+             "| step | pairs | derived |", "|---|---|---|"]
+    lines += [f"| {k} | {v} | {good_by.get(k, 0)} |" for k, v in by.most_common()]
+    lines += ["", f"Closed-syllable vowels with no IE-CoR vowel to take quantity from: "
+                  f"{sum(p.get('guessed', 0) for p in ps)}.", "",
+              f"The converter, on the {check['citations']} distinct citation forms: {check['in_collatinus']} are in",
+              f"Collatinus; for {check['same_segments']} the converted Collatinus nominative gives IE-CoR's segments",
+              f"(lengths aside), and for {check['same_with_length']} with lengths too (Collatinus also marks",
+              "length by position, which is why closed syllables take IE-CoR's).", "", ""]
+    return "\n".join(lines)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--iecor", type=Path, default=Path("/home/user/data/iecor/cldf"))
@@ -346,10 +392,12 @@ def main() -> None:
                     help="environment slot options (I2 adds bundles)")
     ap.add_argument("--place", action="store_true", help="I4: place each candidate in the cascade")
     ap.add_argument("--only", help="one law id (timing)")
+    ap.add_argument("--collatinus", type=Path, help="Collatinus lemmes.la: the fuller morphology step")
     args = ap.parse_args()
     kinds = tuple(args.kinds.split(","))
     environments = tuple(args.environments.split(","))
-    ps = pairs(args.iecor)
+    lex = latin_morphology.lemmas(args.collatinus) if args.collatinus else None
+    ps = pairs(args.iecor, lex)
     m = measure(ps)
     rows = [] if args.no_knockouts else [
         (f"All {len(ps)} pairs", knockouts(ps, m, kinds=kinds, environments=environments, place=args.place,
@@ -357,11 +405,12 @@ def main() -> None:
         (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True, kinds=kinds, environments=environments,
                                                                place=args.place, only=args.only))]
     OUT.mkdir(parents=True, exist_ok=True)
-    with open(OUT / "latin-spanish.jsonl", "w", encoding="utf-8") as f:
+    tag = "-morph" if lex is not None else ""
+    with open(OUT / f"latin-spanish{tag}.jsonl", "w", encoding="utf-8") as f:
         for p in ps:
             f.write(json.dumps({**p, "derived": m["derived"][p["id"]],
                                 "regular": p["id"] in m["good"]}, ensure_ascii=False) + "\n")
-    suffix = "" if kinds == DEFAULT_KINDS else "-" + "-".join(sorted(kinds))
+    suffix = tag + ("" if kinds == DEFAULT_KINDS else "-" + "-".join(sorted(kinds)))
     suffix += "" if environments == DEFAULT_ENVIRONMENTS else "-" + "-".join(sorted(environments))
     suffix += "-placed" if args.place else ""
     suffix += f"-{args.only}" if args.only else ""
@@ -370,6 +419,8 @@ def main() -> None:
             for r in rs:
                 f.write(json.dumps({"table": title, **r}, ensure_ascii=False) + "\n")
     text = report(ps, m, rows, kinds, environments)
+    if lex is not None:
+        text = morphology_section(ps, m, lex) + text
     print(text)
     if args.report:
         args.report.write_text(text, encoding="utf-8")
