@@ -131,7 +131,7 @@ the full cascade derives.
 | jt | p. 69, §2.5.2.4 | 2 | 0 |
 | kt | p. 69, §2.5.2.4 (/kt/) | 2 | 0 |
 | ll-nn | p. 71, §2.5.2.5 | 2 | 0 |
-| sibilant-prepalatal | p. 98, §2.6.2 (2)-(3) | 2 | 0 |
+| sibilant-prepalatal | p. 101, §2.6.2 (2)-(3); corrected from p. 98, 2026-12-23 | 2 | 0 |
 | yeismo | p. 106, §2.6.6 | 2 | 0 |
 | ʎ-early | p. 63, §2.5.2.2(2); p. 71 (§2.5.2.5) | 2 | 0 |
 | ae (untestable) | p. 54, §2.4.2.6 (ae) | 1 | 0 |
