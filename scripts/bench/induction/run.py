@@ -141,7 +141,7 @@ def _restores_order(given: Cascade, law: Law, order, protos: dict, reflexes: dic
     return sum(" ".join(c.derive(protos[s]).output) == reflexes[s] for s in protos)
 
 
-def _placed(given, cands, k, protos, reflexes):
+def _placed(given, cands, k, protos, reflexes, truth=""):
     """I4: restoring with each candidate at its placement (and re-ordered,
     when it was); whether the true position is in the tie set of the first
     candidate that the placement restores fully."""
@@ -164,6 +164,16 @@ def _placed(given, cands, k, protos, reflexes):
         "interacting@1": None if r0 is None else r0.interacting,
         "relation@1": {k2: v for side in (cands[0].placement.earlier, cands[0].placement.later)
                        for k2, v in side.items() if v},
+        # the output read at an earlier stage: alternatives reported beside the
+        # first three candidates, whether one is the true law, and whether the
+        # true position is among its tying positions; outputs taken (end_rule)
+        "alt@3": sum(c.placement.alt_rule is not None for c in cands[:3]),
+        "alt_exact@3": any(c.placement.alt_rule is not None and _norm(c.placement.alt_rule) == _norm(truth)
+                           for c in cands[:3]),
+        "alt_pos_in_tie": next((k in c.placement.alt_tied for c in cands[:3]
+                                if c.placement.alt_rule is not None and _norm(c.placement.alt_rule) == _norm(truth)),
+                               None),
+        "end_rule@3": sum(c.placement.end_rule is not None for c in cands[:3]),
     }
 
 
@@ -227,7 +237,7 @@ def knockouts(family, options, mix=0.0, swap=False):
         }
         if swapped is not None:
             row["swap_matters"] = swap_matters
-        row.update(_placed(given, cands, k, protos, reflexes))
+        row.update(_placed(given, cands, k, protos, reflexes, law.rule))
         rows.append(row)
     return rows, len(laws)
 

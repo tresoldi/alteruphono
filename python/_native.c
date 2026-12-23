@@ -1257,7 +1257,7 @@ static PyObject *placement_tuple(const ap_induction *ind, size_t k)
 {
     ap_induce_placement pl;
     ap_induce_reordering ro;
-    PyObject *tied, *ro_obj, *held;
+    PyObject *tied, *ro_obj, *held, *alt;
     size_t j;
     if (ap_induction_candidate_placement(ind, k, &pl) != AP_OK) {
         Py_RETURN_NONE;
@@ -1305,16 +1305,24 @@ static PyObject *placement_tuple(const ap_induction *ind, size_t k)
         Py_INCREF(Py_None);
         held = Py_None;
     }
-    if (tied == NULL || ro_obj == NULL) {
+    alt = PyTuple_New((Py_ssize_t)pl.alt_tied);
+    for (j = 0; alt != NULL && j < pl.alt_tied; j++) {
+        size_t pos = 0;
+        ap_induction_candidate_alt_tied_position(ind, k, j, &pos);
+        PyTuple_SetItem(alt, (Py_ssize_t)j, PyLong_FromSize_t(pos));
+    }
+    if (tied == NULL || ro_obj == NULL || alt == NULL) {
         Py_XDECREF(tied);
         Py_XDECREF(ro_obj);
         Py_XDECREF(held);
+        Py_XDECREF(alt);
         return NULL;
     }
-    return Py_BuildValue("(nNNN(nnnn)(nnnn)Nz)", (Py_ssize_t)pl.position, tied, score5(&pl.train), held,
+    return Py_BuildValue("(nNNN(nnnn)(nnnn)NzzN)", (Py_ssize_t)pl.position, tied, score5(&pl.train), held,
                          (Py_ssize_t)pl.earlier[0], (Py_ssize_t)pl.earlier[1], (Py_ssize_t)pl.earlier[2],
                          (Py_ssize_t)pl.earlier[3], (Py_ssize_t)pl.later[0], (Py_ssize_t)pl.later[1],
-                         (Py_ssize_t)pl.later[2], (Py_ssize_t)pl.later[3], ro_obj, pl.end_rule);
+                         (Py_ssize_t)pl.later[2], (Py_ssize_t)pl.later[3], ro_obj, pl.end_rule, pl.alt_rule,
+                         alt);
 }
 
 static PyObject *induce(PyObject *self, PyObject *args)

@@ -308,6 +308,7 @@ int main(void)
         ap_reflex_table *t6 = NULL;
         ap_cascade *g6 = NULL;
         ap_induce_placement pl;
+        size_t pos6 = 0;
         CHECK(ap_cascade_new("G", &g6) == AP_OK);
         CHECK(ap_cascade_add(g6, ctx, "C[+long] > @1[-long]", "degem", NULL, NULL, NULL, NULL) == AP_OK);
         CHECK(ap_reflex_table_new(&t6) == AP_OK);
@@ -331,7 +332,7 @@ int main(void)
         CHECK(c.train.gained == 0); /* no lː is left after the last law */
         CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
         CHECK(pl.position == 0 && pl.train.broken == 0 && pl.train.gained == 3);
-        CHECK(pl.end_rule == NULL); /* no later law changes the output */
+        CHECK(pl.end_rule == NULL && pl.alt_rule == NULL && pl.alt_tied == 0); /* no later law changes the output */
         ap_induction_free(ind);
         ind = NULL;
         /* with ʎ > j after the degemination, the output is read where it
@@ -348,9 +349,12 @@ int main(void)
             add(ctx, t7, "r5", "k a pː a", "k a p a");
             CHECK(ap_induce(ctx, g6, t7, NULL, 0, pack, &o, &ind) == AP_OK);
             CHECK(ap_induction_candidate(ind, 0, &c) == AP_OK);
-            CHECK(strcmp(c.rule, "lː > ʎ") == 0);
+            CHECK(strcmp(c.rule, "lː > j") == 0); /* both fit: the end reading is kept */
             CHECK(ap_induction_candidate_placement(ind, 0, &pl) == AP_OK);
-            CHECK(pl.end_rule != NULL && strcmp(pl.end_rule, "lː > j") == 0);
+            CHECK(pl.end_rule == NULL && pl.alt_rule != NULL && strcmp(pl.alt_rule, "lː > ʎ") == 0);
+            CHECK(pl.alt_tied == 1 && ap_induction_candidate_alt_tied_position(ind, 0, 0, &pos6) == AP_OK
+                  && pos6 == 0);
+            CHECK(ap_induction_candidate_alt_tied_position(ind, 0, 1, &pos6) == AP_ERR_INVALID_ARGUMENT);
             CHECK(pl.position == 0 && pl.train.broken == 0 && pl.train.gained == 3);
             ap_induction_free(ind);
             ind = NULL;

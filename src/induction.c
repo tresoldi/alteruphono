@@ -379,6 +379,9 @@ typedef struct cand {
     member_gain *mem; /* merged: one per member */
     size_t nmem;
     const char *end_rule; /* I4: the rule as read after the last law, if the output was changed */
+    const char *alt_rule; /* I4: an output read at an earlier stage that fits as well (not taken) */
+    size_t *alt_tied;     /* its tying positions, ascending */
+    size_t alt_ntied;
 } cand;
 
 typedef struct occurrence {
@@ -432,6 +435,7 @@ void ap_induction_free(ap_induction *ind)
         score_free(&ind->cands[i].train);
         score_free(&ind->cands[i].held);
         free(ind->cands[i].mem);
+        free(ind->cands[i].alt_tied);
         if (ind->cands[i].pl != NULL) {
             free(ind->cands[i].pl->tied);
             free(ind->cands[i].pl->order);
@@ -2450,7 +2454,7 @@ static ap_status stage_patterns(ap_induction *ind, const raw_occ *snb, size_t ns
 /* the candidate's placed scores: best position (the latest), best score,
  * tying positions and the earliest of them */
 static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const char *rule, const row *rows, size_t nr,
-                               size_t *pos, cscore *best, size_t *ties, size_t *first)
+                               size_t *pos, cscore *best, size_t *ties, size_t *first, size_t **tied)
 {
     size_t n = ap_cascade_count(given), k;
     ap_cascade *cc = NULL, *empty = NULL;
@@ -2476,6 +2480,18 @@ static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const c
         if (cscore_equal(&scs[k], best)) {
             (*ties)++;
             *first = k;
+        }
+    }
+    if (st == AP_OK && tied != NULL) {
+        size_t t = 0;
+        *tied = (size_t *)malloc((*ties ? *ties : 1) * sizeof(size_t));
+        if (*tied == NULL) {
+            st = AP_ERR_OOM;
+        }
+        for (k = 0; st == AP_OK && k <= n; k++) {
+            if (cscore_equal(&scs[k], best)) {
+                (*tied)[t++] = k;
+            }
         }
     }
     ap_cascade_free(cc);
@@ -2551,10 +2567,12 @@ static char *rule_with(const char *pre, char **mem, size_t nm, int set, const ch
  * later laws turn its output into the attested segment, tried at the
  * earliest position the candidate ties at), and, placed at every position,
  * it scores at least as well as the candidate. It is taken only if it is
- * the one best-scoring such segment: the data and the cascade then fix the
- * earlier output. With several (a chain of later laws, or a coincidence)
- * the output stays as read after the last law; how many positions a
- * variant ties at does not decide, since that follows from the output. */
+ * the one best-scoring such segment (with several, a chain of later laws or
+ * a coincidence, nothing is reported; how many positions a variant ties at
+ * does not decide, since that follows from the output). A variant that
+ * scores better replaces the candidate's output, the end reading kept as
+ * end_rule; one that scores as well is only reported, as alt_rule with its
+ * tying positions, since the data do not choose between the two. */
 static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_induction *ind, cand *c,
                                 const row *rows, size_t nr, const strvec *inventory)
 {
@@ -2562,7 +2580,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     size_t n = ap_cascade_count(given), olen, nm = 0, m, v, g, bpos, bties, bfirst = 0;
     char *mem[16], *pre = NULL, *post = NULL, *cur = NULL;
     int set, changed = 0;
-    cscore bbest, gbase;
+    cscore bbest, gbase, obest;
     ap_cascade *empty = NULL;
     step *buf = NULL;
     ap_status st = AP_OK;
@@ -2606,7 +2624,8 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     strcpy(post, out + olen);
     memcpy(pre, rule, (size_t)(out - rule));
     pre[out - rule] = '\0';
-    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties, &bfirst);
+    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties, &bfirst, NULL);
+    obest = bbest;
     if (st != AP_OK || bbest.removed == 0) {
         goto out;
     }
@@ -2646,7 +2665,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
             }
             st = row_score(ctx, given, vr, empty, &rows[g], bfirst, buf, &vrow);
             if (st == AP_OK && cscore_cmp(&vrow, &gbase) <= 0) {
-                st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties, &vfirst);
+                st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties, &vfirst, NULL);
                 if (st == AP_OK && vbest.removed > 0 && cscore_cmp(&vbest, &bbest) <= 0) {
                     /* judged on the score alone: fitting fewer positions is a
                      * consequence of the output, not evidence for it */
@@ -2688,7 +2707,22 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
         }
         free(win);
     }
-    if (st == AP_OK && changed) {
+    if (st == AP_OK && changed && cscore_cmp(&bbest, &obest) == 0) {
+        /* as well, not better: the data do not prefer the earlier output to
+         * the end reading (both fit; a detour through a later law's input
+         * differs only where an intervening law acts on it, which the score
+         * would show). Reported as an alternative reading, not taken. */
+        const char *kept = pool_dup(&ind->strings, cur);
+        size_t p2, t2, f2;
+        cscore b2;
+        if (kept == NULL) {
+            st = AP_ERR_OOM;
+        } else {
+            c->alt_rule = kept;
+            st = placed_scores(ctx, given, kept, rows, nr, &p2, &b2, &t2, &f2, &c->alt_tied);
+            c->alt_ntied = st == AP_OK ? t2 : 0;
+        }
+    } else if (st == AP_OK && changed) {
         ap_cascade *cc = NULL;
         const char *kept = pool_dup(&ind->strings, cur);
         if (kept == NULL) {
@@ -3980,6 +4014,8 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
                                  i < o.reorder_top, o.max_reorder);
             if (st == AP_OK && ind->cands[i].pl != NULL) {
                 ind->cands[i].pl->pub.end_rule = ind->cands[i].end_rule;
+                ind->cands[i].pl->pub.alt_rule = ind->cands[i].alt_rule;
+                ind->cands[i].pl->pub.alt_tied = ind->cands[i].alt_ntied;
             }
         }
         ap_cascade_free(empty);
@@ -4166,6 +4202,17 @@ ap_status ap_induction_candidate_tied_position(const ap_induction *ind, size_t i
         return AP_ERR_INVALID_ARGUMENT;
     }
     *position = ind->cands[index].pl->tied[tie];
+    return AP_OK;
+}
+
+ap_status ap_induction_candidate_alt_tied_position(const ap_induction *ind, size_t index, size_t tie,
+                                                  size_t *position)
+{
+    if (ind == NULL || position == NULL || index >= ind->ncands || ind->cands[index].alt_tied == NULL
+        || tie >= ind->cands[index].alt_ntied) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *position = ind->cands[index].alt_tied[tie];
     return AP_OK;
 }
 

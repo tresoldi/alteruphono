@@ -69,10 +69,12 @@ where a residue segment was another segment at an earlier stage, the
 change is also proposed on that segment (``lː > ʎ`` before a
 degemination). A candidate is kept if it removes residue at its best
 position. Its output is read at an earlier stage too: where the laws after
-its position turn another segment into the attested one, and the law with
-that segment scores as well at fewer positions (or better), it is stated
-with it (``{lː|nː} > {ʎ|ɲ}`` before the delateralisation), and
-``Placement.end_rule`` keeps the rule as read after the last law. With ``reorder`` > 0, the first
+its position turn exactly one other segment into the attested one, the
+law with that segment is tried. If it scores better it replaces the
+output (``Placement.end_rule`` keeps the rule as read after the last
+law); if it scores as well it is reported as ``Placement.alt_rule`` with
+its tying positions (``{lː|nː} > {ʎ|ɲ}``, before the delateralisation,
+beside ``{lː|nː} > {j|ɲ}``): the data do not choose between them. With ``reorder`` > 0, the first
 ``reorder`` candidates are also re-ordered: the laws interacting with the
 candidate at its best position, the laws interacting with those, and so on
 (the transitive closure), are permuted together with it, exhaustively up to
@@ -193,9 +195,14 @@ class Placement:
     earlier: dict[str, int]  # relations with law position-1, sets per kind
     later: dict[str, int]  # relations with law position
     reordering: Reordering | None = None
-    # the rule as read after the last law, where the output was read at an
-    # earlier stage: the later laws turn the law's output into the attested one
+    # the rule as read after the last law, where an output read at an earlier
+    # stage scored better and was taken
     end_rule: str | None = None
+    # an output read at an earlier stage that scores as well, which the data
+    # do not decide against (the later laws turn it into the attested one),
+    # and the positions it ties at
+    alt_rule: str | None = None
+    alt_tied: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -372,7 +379,7 @@ def induce_laws(
 def _placement(p, labels: list[str]) -> Placement | None:
     if p is None:
         return None
-    pos, tied, train, held, earlier, later, ro, end_rule = p
+    pos, tied, train, held, earlier, later, ro, end_rule, alt_rule, alt_tied = p
     reordering = None
     if ro is not None:
         ev, ninter, orders, rtied, improves, rtrain, rheld, order, direct = ro
@@ -381,7 +388,8 @@ def _placement(p, labels: list[str]) -> Placement | None:
         reordering = Reordering(bool(ev), ninter, orders, rtied, bool(improves), Counts(*rtrain),
                                 None if rheld is None else Counts(*rheld), names, direct)
     return Placement(pos, tuple(tied), Counts(*train), None if held is None else Counts(*held),
-                     dict(zip(RELATIONS, earlier)), dict(zip(RELATIONS, later)), reordering, end_rule)
+                     dict(zip(RELATIONS, earlier)), dict(zip(RELATIONS, later)), reordering, end_rule, alt_rule,
+                     tuple(alt_tied))
 
 
 @cache
