@@ -235,8 +235,23 @@ simultaneous law of one rule per alternative:
 ```
 
 Sets of sequences in one rule must have the same number of alternatives.
-Neither form takes a quantified rule (`C+`, `V?`). `ap_rule_parse` (and
-`parse_rule`) still read one rule: the `;` and set expansion belong to laws.
+`ap_rule_parse` (and `parse_rule`) still read one rule: the `;` and set
+expansion belong to laws.
+
+A simultaneous law may contain quantified rules (`C+`, `C*`, `V?`; N5; before
+N5 it was refused). Nothing changes in the semantics: at each position the
+first rule that matches there rewrites, and a quantified rule's focus is as
+long as what it matched at that position. A focus that matched nothing (`C*`
+taking none) rewrites nothing; its output is written before the sound there,
+as for an insertion. So the order of the rules decides where two of them
+could match at the same position, as for fixed-length rules:
+
+```text
+C* a > ã ; t > ð            t a t  →  ã ð       (C* a takes "t a")
+t > ð ; C* a > ã            t a t  →  ð ã ð     (the t goes first; C* a then matches a alone)
+C+ > :null: / _ # ; a > ã / _ #
+                            p a s t  →  p a     (in sequence: p ã)
+```
 
 **Boundaries inside a form.** A `Cascade` keeps a `#` inside a form (a word
 or morpheme boundary), so sandhi can be stated: `k > g / m # _` gives
@@ -282,6 +297,32 @@ as `h`, `a³¹` as a vowel, whose tone is then read as below); a sequence of vow
 of these resolves (`H`) still has no features. The grapheme itself is kept
 as written.
 
+Before all of these (N5), the Sinological spellings of the retroflex
+affricates, `t` or `d` before `ʂ` or `ʐ` with or without a tie (`tʂ`, `tʂʰ`,
+`dʐ`, `t͡ʂ`), are read as `ʈʂ`, `ʈʂʰ`, `ɖʐ`, whose features they then have
+(modifier letters and length included: `tʂʷ` as `ʈʂʷ`). Every other stop and
+fricative of one place and voicing is already found under its tie-less
+spelling (`ts`, `tʃ`, `tɕ`, `tθ`, `tɬ`, `pf`, `kx`, `qχ` and their voiced
+pairs). A pair whose voicing differs (`tʐ`) or whose places differ (`kʂ`) is
+not read as an affricate. A modifier applied to such a sound writes the
+feature system's spelling: `@1[-aspirated]` on `tʂʰ` gives `ʈʂ`.
+
+A feature pattern (a class such as `V`, a bundle such as `[voiceless]`) never
+matches a sound without features, so a rule that relies on one silently does
+nothing there. To find such sounds, watch them (N5; off by default, and
+matching is the same either way):
+
+```python
+from alteruphono import watch_featureless
+
+with watch_featureless() as seen:          # warn=False to collect silently
+    cascade.derive("Hq a")
+seen.graphemes                             # ("Hq",), one FeaturelessWarning each
+```
+
+A literal atom (`Hq > x`) is not a feature test and is not noted. In C:
+`ap_context_watch_featureless` and `ap_context_featureless_tested`.
+
 **Stress and tone (N3).** Both are features of the vowel that carries them.
 merkmal describes segments and leaves stress out on purpose (it is a property
 of the syllable), and the 1.x projection keeps only five tone contours, so
@@ -320,6 +361,41 @@ a tone given by number (`tone_35`) is written in Chao letters, and one given
 by name (`H`, `falling`) with one of the seven diacritics above where one
 fits. A literal atom matches its grapheme, as in 1.x: `a > e` does not apply
 to `á` or `ˈa`; write `V[...]` or the marked grapheme (`ˈaː > ˈoː`).
+
+**Fusion keeps stress and tone (N5).** Stress and tone belong to the
+syllable, and a rule that fuses segments says nothing about them, so they
+are not lost with the segments it removes. When the focus of two or more
+segments is rewritten as fewer, the stress and tone of the focus vowels that
+no back-reference continues pass to the vowel the rule writes, provided it
+writes exactly one vowel and that vowel has no stress or tone of its own:
+
+```text
+j V > y                  k j u˥   →  k y˥       (before N5: k y)
+j V[close,back,rounded] > y      k j u˥˩  →  k y˥˩
+V V > e                  p ˈa i   →  p ˈe
+V C > o                  p á n    →  p ó
+```
+
+- The stress passed on is the strongest of the removed vowels (primary
+  before secondary). The tone is the nucleus's: the stressed vowel among
+  the toned ones, else the most open, else the first (`á ì` gives `é`,
+  `á ˈì` gives `ˈè`). The tone is written in the nucleus's style
+  (diacritic, Chao letters or digits).
+- A vowel the rule writes with its own tone (`j V > ý`) keeps it, and a
+  back-reference (`j V > @2[front]`) keeps its own as before.
+- Nothing passes when the rule writes no vowel (`j V > w`) or more than one
+  (`V V > e o`): which vowel would carry it is not stated.
+- A rewrite of the same length is aligned position by position and is
+  applied as written, as in 1.x: `V > e` on `á` gives `e`. To keep the tone
+  there, write `@1[...]`.
+- Length is a feature of the segment (merkmal's `long`), not of the
+  syllable, and is not passed on: `j V > y` on `uː` gives `y`; write `yː`.
+- Backward does not undo the carry: the written vowel is a literal and
+  matches only its own grapheme. `Cascade.antecedents` verifies every
+  candidate forward, so it proposes nothing false, but it does not find
+  `k j u˥` from `k y˥`.
+- Gradient application below strength 1 (`engine.gradient`) runs 1.x's
+  Python matcher, which knows neither N3's prosody nor this.
 
 **Morphological conditioning (N3).** A law can be restricted to forms with
 given morphological tags. `only` lists tags of which a form needs one (all

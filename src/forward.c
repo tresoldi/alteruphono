@@ -24,7 +24,23 @@ typedef struct fwd {
     const api_role *roles;
     size_t roles_len;
     api_segbuf *out;
+    /* while a focus's output is emitted: the vowels written by the rule
+     * (segments and set choices) without stress or tone, for the fusion
+     * carry; lit_at is the output index of the first */
+    size_t lit_count;
+    size_t lit_at;
 } fwd;
+
+static ap_status push_literal(fwd *f, ap_seg seg)
+{
+    int pros;
+    if (api_prosody_vowel(f->ctx, seg, &pros) && !pros) {
+        if (f->lit_count++ == 0) {
+            f->lit_at = f->out->count;
+        }
+    }
+    return api_segbuf_push(f->out, seg);
+}
 
 static ap_status emit_post_token(
     fwd *f, const api_tok *tok, const ap_seg *elem_for_index /* NULL = absent */, size_t *set_cursor,
@@ -36,7 +52,7 @@ static ap_status emit_post_token(
     case API_TOK_EMPTY:
         return AP_OK;
     case API_TOK_SEGMENT:
-        return api_segbuf_push(f->out, tok->seg);
+        return push_literal(f, tok->seg);
     case API_TOK_SET: {
         size_t idx;
         const api_tok *choice;
@@ -49,7 +65,7 @@ static ap_status emit_post_token(
         }
         choice = &tok->children[idx];
         if (choice->kind == API_TOK_SEGMENT) {
-            return api_segbuf_push(f->out, choice->seg);
+            return push_literal(f, choice->seg);
         }
         return AP_OK;
     }
@@ -101,6 +117,52 @@ static int backref_matches(fwd *f, const api_tok *tok, size_t start, size_t i)
     return ref == here || strcmp(api_seg(f->ctx, ref)->grapheme, api_seg(f->ctx, here)->grapheme) == 0;
 }
 
+/* Fusion (docs/guide.md 2.5, "Fusion keeps stress and tone"): when a focus of
+ * two or more segments is rewritten as fewer, the stress and tone of the
+ * focus vowels that no back-reference continues pass to the one vowel the
+ * rule writes without stress or tone. A rewrite of equal length is aligned
+ * position by position and is left as written (1.x): a written vowel there
+ * replaces the sound it stands for. focus[] are the focus's elements,
+ * kept[] whether a back-reference of the post continues each, out_from
+ * where the focus's output starts. */
+static ap_status fusion_carry(fwd *f, const ap_seg *focus, const unsigned char *kept, size_t nfocus, size_t out_from)
+{
+    ap_seg src[8];
+    size_t nsrc = 0;
+    size_t n_in = 0;
+    size_t n_out = 0;
+    size_t i;
+    ap_seg carried;
+    ap_status st;
+
+    if (f->lit_count != 1) {
+        return AP_OK;
+    }
+    for (i = 0; i < nfocus; i++) {
+        int pros;
+        if (focus[i] == AP_SEG_BOUNDARY) {
+            continue;
+        }
+        n_in++;
+        if (!kept[i] && api_prosody_vowel(f->ctx, focus[i], &pros) && pros && nsrc < sizeof src / sizeof src[0]) {
+            src[nsrc++] = focus[i];
+        }
+    }
+    for (i = out_from; i < f->out->count; i++) {
+        if (f->out->items[i] != AP_SEG_BOUNDARY) {
+            n_out++;
+        }
+    }
+    if (nsrc == 0 || n_in < 2 || n_out >= n_in) {
+        return AP_OK;
+    }
+    st = api_prosody_carry(f->ctx, f->out->items[f->lit_at], src, nsrc, &carried);
+    if (st == AP_OK) {
+        f->out->items[f->lit_at] = carried;
+    }
+    return st;
+}
+
 /* Tries the fixed-length rule f->rule with its focus at idx. On a match the
  * focus's output is emitted and *matched set; *advance is the focus length
  * (0 for an insertion, whose position is then copied by the caller). */
@@ -114,6 +176,7 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
     size_t i;
     size_t nsets = 0;
     size_t cursor = 0;
+    size_t out_from;
     ap_status st = AP_OK;
 
     *matched = 0;
@@ -151,6 +214,8 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
             cursor++;
         }
     }
+    out_from = f->out->count;
+    f->lit_count = 0;
     for (i = left; i + right < r->post_count && st == AP_OK; i++) {
         const api_tok *t = &r->post[i];
         long k = t->index;
@@ -171,57 +236,35 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
         }
         st = emit_post_token(f, t, &elem, &cursor, sets, nsets, present);
     }
+    if (st == AP_OK && f->lit_count == 1 && len_rule - left - right >= 2) {
+        size_t nfocus = len_rule - left - right;
+        unsigned char kept_small[32];
+        unsigned char *kept = nfocus <= sizeof kept_small ? kept_small : (unsigned char *)calloc(nfocus, 1);
+        if (kept == NULL) {
+            return AP_ERR_OOM;
+        }
+        memset(kept, 0, nfocus);
+        for (i = left; i + right < r->post_count; i++) {
+            long k = r->post[i].index;
+            if (r->post[i].kind != API_TOK_BACKREF) {
+                continue;
+            }
+            if (k < 0) {
+                k += (long)len_rule;
+            }
+            if (k >= (long)left && (size_t)k < len_rule - right) {
+                kept[(size_t)k - left] = 1;
+            }
+        }
+        st = fusion_carry(f, f->seq + start + left, kept, nfocus, out_from);
+        if (kept != kept_small) {
+            free(kept);
+        }
+    }
     if (st == AP_OK) {
         *matched = 1;
         *advance = len_rule - left - right;
     }
-    return st;
-}
-
-/* Fixed-length rules, one or several applied simultaneously: at each
- * position the first rule (in order) that matches rewrites, every context
- * is read against the input, and a rewritten focus is skipped. One rule is
- * exactly 1.x forward. */
-static ap_status forward_fixed_group(fwd *f, const ap_rule *const *rules, size_t nrules)
-{
-    size_t idx = 0;
-    size_t maxlen = 1;
-    size_t k;
-    api_binding *b;
-    size_t *sets;
-    ap_status st = AP_OK;
-
-    for (k = 0; k < nrules; k++) {
-        if (rules[k]->ante_count > maxlen) {
-            maxlen = rules[k]->ante_count;
-        }
-    }
-    b = (api_binding *)malloc((maxlen + 1) * sizeof(api_binding));
-    sets = (size_t *)malloc((maxlen + 1) * sizeof(size_t));
-    if (b == NULL || sets == NULL) {
-        free(b);
-        free(sets);
-        return AP_ERR_OOM;
-    }
-    while (idx < f->n && st == AP_OK) {
-        int matched = 0;
-        size_t advance = 0;
-        for (k = 0; k < nrules && !matched && st == AP_OK; k++) {
-            f->rule = rules[k];
-            st = fixed_try(f, idx, b, sets, &matched, &advance);
-        }
-        if (st != AP_OK) {
-            break;
-        }
-        if (matched && advance > 0) {
-            idx += advance;
-            continue;
-        }
-        st = api_segbuf_push(f->out, f->seq[idx]);
-        idx++;
-    }
-    free(b);
-    free(sets);
     return st;
 }
 
@@ -325,84 +368,178 @@ static int qm_rec(qmatch *q, int forward_phase, long ti, size_t edge)
     }
 }
 
-static ap_status forward_quantified(fwd *f)
+static void qm_free(qmatch *q)
+{
+    free(q->tok_start);
+    free(q->tok_count);
+    free(q->elem_b);
+    q->tok_start = NULL;
+    q->tok_count = NULL;
+    q->elem_b = NULL;
+}
+
+static ap_status qm_init(qmatch *q, fwd *f, const ap_rule *r)
+{
+    memset(q, 0, sizeof(*q));
+    q->f = f;
+    q->total = r->ante_count;
+    q->left = r->left_len;
+    q->tok_start = (size_t *)calloc(q->total + 1, sizeof(size_t));
+    q->tok_count = (size_t *)calloc(q->total + 1, sizeof(size_t));
+    q->elem_b = (api_binding *)calloc(f->n + 1, sizeof(api_binding));
+    if (q->tok_start == NULL || q->tok_count == NULL || q->elem_b == NULL) {
+        qm_free(q);
+        return AP_ERR_OOM;
+    }
+    return AP_OK;
+}
+
+/* Tries the quantified rule f->rule with its focus at idx, as fixed_try:
+ * *advance is the number of elements the focus matched (0 when it matched
+ * none, whose position is then copied by the caller). sets has room for
+ * f->n entries. */
+static ap_status quant_try(fwd *f, qmatch *q, size_t idx, size_t *sets, int *matched, size_t *advance)
 {
     const ap_rule *r = f->rule;
-    qmatch q;
-    size_t idx = 0;
-    size_t *sets = NULL;
+    size_t focus_count = 0;
+    size_t nsets = 0;
+    size_t cursor = 0;
+    size_t out_from;
+    size_t t;
+    size_t i;
+    int m;
     ap_status st = AP_OK;
 
-    memset(&q, 0, sizeof(q));
-    q.f = f;
-    q.total = r->ante_count;
-    q.left = r->left_len;
-    q.tok_start = (size_t *)calloc(q.total + 1, sizeof(size_t));
-    q.tok_count = (size_t *)calloc(q.total + 1, sizeof(size_t));
-    q.elem_b = (api_binding *)calloc(f->n + 1, sizeof(api_binding));
-    sets = (size_t *)malloc((f->n + 1) * sizeof(size_t));
-    if (q.tok_start == NULL || q.tok_count == NULL || q.elem_b == NULL || sets == NULL) {
-        st = AP_ERR_OOM;
-        goto done;
+    *matched = 0;
+    *advance = 0;
+    q->f = f;
+    q->steps = 0;
+    q->focus = idx;
+    m = qm_rec(q, q->left == 0, q->left == 0 ? 0 : (long)q->left - 1, idx);
+    if (m < 0) {
+        return AP_ERR_LIMIT;
+    }
+    if (m == 0) {
+        return AP_OK;
+    }
+    for (t = q->left; t + r->right_len < q->total; t++) {
+        focus_count += q->tok_count[t];
+    }
+    for (t = 0; t < q->total; t++) {
+        for (i = 0; i < q->tok_count[t]; i++) {
+            const api_binding *b = &q->elem_b[q->tok_start[t] + i];
+            if (b->is_set) {
+                sets[nsets++] = b->set_index;
+                if (t < q->left) {
+                    cursor++; /* left context: not re-emitted (see fixed_try) */
+                }
+            }
+        }
+    }
+    out_from = f->out->count;
+    f->lit_count = 0;
+    for (i = r->left_len; i + r->right_len < r->post_count && st == AP_OK; i++) {
+        const api_tok *tok = &r->post[i];
+        int present = 0;
+        ap_seg elem = AP_SEG_BOUNDARY;
+        if (tok->kind == API_TOK_BACKREF && tok->index >= 0 && (size_t)tok->index < q->total
+            && q->tok_count[tok->index] > 0) {
+            present = 1;
+            elem = f->seq[q->tok_start[tok->index] + q->tok_count[tok->index] - 1];
+        }
+        st = emit_post_token(f, tok, &elem, &cursor, sets, nsets, present);
+    }
+    if (st == AP_OK && f->lit_count == 1 && focus_count >= 2) {
+        /* the focus elements are contiguous from idx; a back-reference to a
+         * quantified token continues the last element it matched */
+        unsigned char *kept = (unsigned char *)calloc(focus_count, 1);
+        if (kept == NULL) {
+            return AP_ERR_OOM;
+        }
+        for (i = r->left_len; i + r->right_len < r->post_count; i++) {
+            const api_tok *tok = &r->post[i];
+            if (tok->kind == API_TOK_BACKREF && tok->index >= (long)q->left
+                && (size_t)tok->index + r->right_len < q->total && q->tok_count[tok->index] > 0) {
+                size_t at = q->tok_start[tok->index] + q->tok_count[tok->index] - 1;
+                if (at >= idx && at < idx + focus_count) {
+                    kept[at - idx] = 1;
+                }
+            }
+        }
+        st = fusion_carry(f, f->seq + idx, kept, focus_count, out_from);
+        free(kept);
+    }
+    if (st == AP_OK) {
+        *matched = 1;
+        *advance = focus_count;
+    }
+    return st;
+}
+
+/* Rules, one or several applied simultaneously: at each position the first
+ * rule (in order) that matches rewrites, every context is read against the
+ * input, and a rewritten focus is skipped. A quantified rule's focus is as
+ * long as what it matched there (a focus that matched nothing rewrites
+ * nothing: its position is copied, as for an insertion). One fixed-length
+ * rule is exactly 1.x forward. */
+static ap_status forward_group(fwd *f, const ap_rule *const *rules, size_t nrules)
+{
+    size_t idx = 0;
+    size_t maxlen = 1;
+    size_t k;
+    api_binding *b;
+    size_t *sets;
+    qmatch *qs;
+    ap_status st = AP_OK;
+
+    for (k = 0; k < nrules; k++) {
+        if (rules[k]->ante_count > maxlen) {
+            maxlen = rules[k]->ante_count;
+        }
+    }
+    if (f->n > maxlen) {
+        maxlen = f->n;
+    }
+    b = (api_binding *)malloc((maxlen + 1) * sizeof(api_binding));
+    sets = (size_t *)malloc((maxlen + 1) * sizeof(size_t));
+    qs = (qmatch *)calloc(nrules, sizeof(qmatch));
+    if (b == NULL || sets == NULL || qs == NULL) {
+        free(b);
+        free(sets);
+        free(qs);
+        return AP_ERR_OOM;
+    }
+    for (k = 0; k < nrules && st == AP_OK; k++) {
+        if (rules[k]->has_quantifiers) {
+            st = qm_init(&qs[k], f, rules[k]);
+        }
     }
     while (idx < f->n && st == AP_OK) {
-        int m;
-        q.steps = 0;
-        q.focus = idx;
-        m = qm_rec(&q, q.left == 0, q.left == 0 ? 0 : (long)q.left - 1, idx);
-        if (m < 0) {
-            st = AP_ERR_LIMIT;
+        int matched = 0;
+        size_t advance = 0;
+        for (k = 0; k < nrules && !matched && st == AP_OK; k++) {
+            f->rule = rules[k];
+            if (rules[k]->has_quantifiers) {
+                st = quant_try(f, &qs[k], idx, sets, &matched, &advance);
+            } else {
+                st = fixed_try(f, idx, b, sets, &matched, &advance);
+            }
+        }
+        if (st != AP_OK) {
             break;
         }
-        if (m == 1) {
-            size_t focus_count = 0;
-            size_t nsets = 0;
-            size_t cursor = 0;
-            size_t t;
-            size_t i;
-            for (t = q.left; t + r->right_len < q.total; t++) {
-                focus_count += q.tok_count[t];
-            }
-            for (t = 0; t < q.total; t++) {
-                for (i = 0; i < q.tok_count[t]; i++) {
-                    const api_binding *b = &q.elem_b[q.tok_start[t] + i];
-                    if (b->is_set) {
-                        sets[nsets++] = b->set_index;
-                        if (t < q.left) {
-                            cursor++; /* left context: not re-emitted (see above) */
-                        }
-                    }
-                }
-            }
-            for (i = r->left_len; i + r->right_len < r->post_count && st == AP_OK; i++) {
-                const api_tok *tok = &r->post[i];
-                int present = 0;
-                ap_seg elem = AP_SEG_BOUNDARY;
-                if (tok->kind == API_TOK_BACKREF && tok->index >= 0 && (size_t)tok->index < q.total
-                    && q.tok_count[tok->index] > 0) {
-                    present = 1;
-                    elem = f->seq[q.tok_start[tok->index] + q.tok_count[tok->index] - 1];
-                }
-                st = emit_post_token(f, tok, &elem, &cursor, sets, nsets, present);
-            }
-            if (st != AP_OK) {
-                break;
-            }
-            if (focus_count > 0) {
-                idx += focus_count;
-            } else {
-                st = api_segbuf_push(f->out, f->seq[idx]);
-                idx++;
-            }
+        if (matched && advance > 0) {
+            idx += advance;
             continue;
         }
         st = api_segbuf_push(f->out, f->seq[idx]);
         idx++;
     }
-done:
-    free(q.tok_start);
-    free(q.tok_count);
-    free(q.elem_b);
+    for (k = 0; k < nrules; k++) {
+        qm_free(&qs[k]);
+    }
+    free(qs);
+    free(b);
     free(sets);
     return st;
 }
@@ -417,7 +554,6 @@ static ap_status forward_rules(
     ap_status st;
     size_t i;
     int syllable = 0;
-    int quantified = 0;
     int any = 0;
 
     if (ctx == NULL || rules == NULL || nrules == 0 || written == NULL || (input == NULL && length > 0)
@@ -430,11 +566,7 @@ static ap_status forward_rules(
             return AP_ERR_INVALID_ARGUMENT;
         }
         syllable |= rules[i]->has_syllable;
-        quantified |= rules[i]->has_quantifiers;
         any |= rules[i]->ante_count > 0;
-    }
-    if (quantified && nrules > 1) {
-        return AP_ERR_RULE; /* a simultaneous group takes fixed-length rules */
     }
     for (i = 0; i < length; i++) {
         if (input[i] >= ctx->seg_count) {
@@ -470,7 +602,9 @@ static ap_status forward_rules(
     f.roles = roles;
     f.roles_len = roles != NULL ? length : 0;
     f.out = &out;
-    st = quantified ? forward_quantified(&f) : forward_fixed_group(&f, rules, nrules);
+    f.lit_count = 0;
+    f.lit_at = 0;
+    st = forward_group(&f, rules, nrules);
     free(roles);
     if (st == AP_OK) {
         if (out.count > capacity) {

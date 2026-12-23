@@ -48,6 +48,62 @@ int main(void)
     CHECK_FWD(ctx, "!V > x / # _", "# t a #", "# x a #");
     CHECK_FWD(ctx, "a > # / _ a", "# a a #", "# # a #");
 
+    /* N5: a fusion keeps stress and tone. A focus of two or more segments
+     * rewritten as fewer passes the stress and tone of the vowels it removes
+     * to the one vowel the rule writes without them. */
+    CHECK_FWD(ctx, "j V > y", "# k j u˥ #", "# k y˥ #");
+    CHECK_FWD(ctx, "j V[close,back,rounded] > y", "# k j u˥˩ #", "# k y˥˩ #");
+    CHECK_FWD(ctx, "j V > y", "# k j ú #", "# k y\xcc\x81 #");          /* in the source's style */
+    CHECK_FWD(ctx, "j V > y", "# k j u³⁵ #", "# k y³⁵ #");
+    CHECK_FWD(ctx, "V V > e", "# p ˈa i #", "# p ˈe #");               /* stress */
+    CHECK_FWD(ctx, "V V > e", "# p á ì #", "# p e\xcc\x81 #");          /* the nucleus: the more open */
+    CHECK_FWD(ctx, "V V > e", "# p á ˈì #", "# p ˈe\xcc\x80 #");         /* the nucleus: the stressed */
+    CHECK_FWD(ctx, "V C > o", "# p á n #", "# p o\xcc\x81 #");
+    CHECK_FWD(ctx, "j V > ý", "# k j u˥˩ #", "# k y\xcc\x81 #");        /* the rule's own tone wins */
+    CHECK_FWD(ctx, "j V > @2[front]", "# k j u˥ #", "# k y˥ #");       /* a back-reference keeps it */
+    CHECK_FWD(ctx, "V > e", "# p á #", "# p e #");                     /* equal length: as written */
+    CHECK_FWD(ctx, "V > y / j _", "# j u˥ #", "# j y #");
+    CHECK_FWD(ctx, "j V > w", "# k j u˥ #", "# k w #");                /* no vowel written: lost */
+    CHECK_FWD(ctx, "V V > e o", "# p á i u #", "# p e o u #");         /* two written vowels: none chosen */
+    CHECK_FWD(ctx, "j V+ > y / _ #", "# k j u˥ #", "# k y˥ #");        /* quantified */
+    CHECK_FWD(ctx, "V V > e", "# p a i #", "# p e #");                 /* nothing to carry */
+
+    /* N5: simultaneous laws take quantified rules; at each position the
+     * first rule that matches rewrites, its focus as long as it matched */
+    {
+        static const char *const cases[][3] = {
+            {"a > e / # C* _ ; o > u", "# s t a o #", "# s t e u #"},
+            {"C+ > :null: / _ # ; a > e", "# p a s t #", "# p e #"},
+            {"V? > :null: / t _ # ; t > d", "# a t a #", "# a d #"},
+            {"a > e ; C+ > x / _ #", "# p a s t #", "# p e x #"},
+        };
+        size_t c;
+        for (c = 0; c < sizeof cases / sizeof cases[0]; c++) {
+            char **parts = NULL;
+            size_t np = 0, i, n = 0, w = 0;
+            ap_rule *rules[4] = {NULL, NULL, NULL, NULL};
+            ap_seg in[32], out[64];
+            char *got = NULL;
+            CHECK(ap_law_split(cases[c][0], &parts, &np) == AP_OK && np <= 4);
+            for (i = 0; i < np && i < 4; i++) {
+                CHECK(ap_rule_parse(ctx, parts[i], &rules[i], NULL) == AP_OK);
+            }
+            CHECK(ap_parse_sequence(ctx, cases[c][1], in, 32, &n, NULL) == AP_OK);
+            CHECK(ap_forward_group(ctx, (const ap_rule *const *)rules, np, in, n, out, 64, &w) == AP_OK);
+            CHECK(ap_render_sequence(ctx, out, w, &got) == AP_OK);
+            if (got == NULL || strcmp(got, cases[c][2]) != 0) {
+                fprintf(stderr, "group %s on %s: got \"%s\", expected \"%s\"\n", cases[c][0], cases[c][1],
+                    got == NULL ? "(null)" : got, cases[c][2]);
+                failures++;
+            }
+            ap_free(got);
+            for (i = 0; i < np && i < 4; i++) {
+                ap_rule_free(rules[i]);
+            }
+            ap_strings_free(parts, np);
+        }
+    }
+
     /* the buffer contract */
     {
         ap_rule *r = NULL;

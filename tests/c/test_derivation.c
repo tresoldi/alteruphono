@@ -179,6 +179,29 @@ int main(void)
         CHECK(r.derived == AP_SEG_GAP && r.position == 4 && r.right == AP_SEG_BOUNDARY);
     }
     ap_check_free(ch);
+
+    /* a clone has its own distance cache: the base's cache is filled above,
+     * the clone's check grows its own, and both are then freed */
+    {
+        ap_context *copy = NULL;
+        ap_check *cc = NULL;
+        size_t k;
+        CHECK(ap_context_clone(ctx, &copy) == AP_OK);
+        for (k = 0; k < 40 && copy != NULL; k++) {
+            static const char *const words[] = {"k u p p a", "l u b o s", "p a t a k", "m i r o n"};
+            static const char *const att[] = {"k o p a", "l u p u", "b a d a ɡ", "n e l u m"};
+            size_t a = form(copy, words[k % 4], in, 64);
+            size_t b = form(copy, att[(k / 4) % 4], at, 64);
+            CHECK(ap_cascade_check(copy, c, in, a, at, b, 0.55, &cc) == AP_OK);
+            ap_check_free(cc);
+            cc = NULL;
+        }
+        ap_context_free(copy);
+        n = form(ctx, "k u p p a", in, 64);
+        m = form(ctx, "k o p a", at, 64);
+        CHECK(ap_cascade_check(ctx, c, in, n, at, m, 0.55, &cc) == AP_OK && ap_check_residue_count(cc) == 1);
+        ap_check_free(cc);
+    }
     CHECK(ap_cascade_check(ctx, c, in, n, at, m, 0.0, &ch) == AP_ERR_INVALID_ARGUMENT);
 
     /* the longest onset is the language's: Quechua up.ja, not u.pja */

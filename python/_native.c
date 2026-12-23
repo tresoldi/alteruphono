@@ -1759,6 +1759,45 @@ static PyObject *version(PyObject *self, PyObject *args)
     return Py_BuildValue("(sk)", ap_version_string(), (unsigned long)ap_abi_version());
 }
 
+/* watch_featureless(ctx, on) -> None */
+static PyObject *watch_featureless(PyObject *self, PyObject *args)
+{
+    PyObject *cap;
+    int on;
+    native_ctx *n;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "Op", &cap, &on) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    st = ap_context_watch_featureless(n->ctx, on);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    Py_RETURN_NONE;
+}
+
+/* featureless_tested(ctx) -> [id] */
+static PyObject *featureless_tested(PyObject *self, PyObject *args)
+{
+    PyObject *cap;
+    native_ctx *n;
+    const ap_seg *segs = NULL;
+    size_t count = 0;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "O", &cap) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    st = ap_context_featureless_tested(n->ctx, &segs, &count);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    return ids_to_list(segs, count);
+}
+
 static PyMethodDef methods[] = {
     { "new_context", new_context, METH_VARARGS, "new_context(system='descriptive') -> context" },
     { "parse_rule", parse_rule, METH_VARARGS, "parse_rule(ctx, text) -> (rule, json)" },
@@ -1788,6 +1827,8 @@ static PyMethodDef methods[] = {
     { "model_eta", model_eta, METH_VARARGS, "model_eta(ctx, model, s, left, right, candidates[, offset]) -> [eta]" },
     { "model_logprob", model_logprob, METH_VARARGS,
       "model_logprob(ctx, model, s, left, right, candidates[, offset]) -> [log p]" },
+    { "watch_featureless", watch_featureless, METH_VARARGS, "watch_featureless(ctx, on) -> None" },
+    { "featureless_tested", featureless_tested, METH_VARARGS, "featureless_tested(ctx) -> [id]" },
     { "version", version, METH_NOARGS, "version() -> (version, abi)" },
     { NULL, NULL, 0, NULL }
 };

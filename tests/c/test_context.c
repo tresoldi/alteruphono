@@ -181,6 +181,62 @@ int main(void)
         CHECK(ap_segment_distance(ctx, "p", "\xe2\x98\x83", &d, &cmp) == AP_OK && cmp == 0 && d == 1.0);
     }
 
+    /* N5: the Sinological spellings of the retroflex affricates, t or d
+     * before ʂ ʐ, have the features of ʈʂ ʈʂʰ ɖʐ (the grapheme kept) */
+    {
+        static const char *const pairs[][2] = {
+            {"tʂ", "ʈʂ"}, {"tʂʰ", "ʈʂʰ"}, {"dʐ", "ɖʐ"}, {"t͡ʂ", "ʈʂ"}, {"tʂʷ", "ʈʂʷ"}, {"tʂː", "ʈʂː"},
+        };
+        size_t i;
+        for (i = 0; i < sizeof pairs / sizeof pairs[0]; i++) {
+            ap_seg a = 0, b = 0;
+            char **la = NULL, **lb = NULL;
+            size_t na = 0, nb = 0, k;
+            const char *gr = NULL;
+            int same;
+            CHECK(ap_intern(ctx, pairs[i][0], &a) == AP_OK && ap_intern(ctx, pairs[i][1], &b) == AP_OK);
+            CHECK(ap_seg_labels(ctx, a, &la, &na) == AP_OK && ap_seg_labels(ctx, b, &lb, &nb) == AP_OK);
+            same = na == nb && na > 0;
+            for (k = 0; same && k < na; k++) {
+                same = strcmp(la[k], lb[k]) == 0;
+            }
+            if (!same) {
+                fprintf(stderr, "%s: not the features of %s\n", pairs[i][0], pairs[i][1]);
+                failures++;
+            }
+            CHECK(ap_seg_grapheme(ctx, a, &gr) == AP_OK && strcmp(gr, pairs[i][0]) == 0);
+            ap_strings_free(la, na);
+            ap_strings_free(lb, nb);
+        }
+        {
+            ap_seg s = 0;
+            CHECK(ap_intern(ctx, "tʐ", &s) == AP_OK && !has_label(ctx, s, "affricate")); /* voicing differs */
+            CHECK(ap_intern(ctx, "kʂ", &s) == AP_OK && !has_label(ctx, s, "affricate"));
+        }
+    }
+
+    /* N5: watching featureless sounds tested by a feature pattern */
+    {
+        const ap_seg *segs = NULL;
+        size_t count = 9;
+        ap_seg unk = 0;
+        ap_context *copy = NULL;
+        CHECK(ap_context_featureless_tested(ctx, &segs, &count) == AP_OK && count == 0);
+        CHECK_FWD(ctx, "[voiceless] > x", "# Hq a #", "# Hq a #"); /* not watched: nothing noted */
+        CHECK(ap_context_featureless_tested(ctx, &segs, &count) == AP_OK && count == 0);
+        CHECK(ap_context_watch_featureless(ctx, 1) == AP_OK);
+        CHECK_FWD(ctx, "[voiceless] > x", "# Hq a Hq p #", "# Hq a Hq x #"); /* matching unchanged */
+        CHECK_FWD(ctx, "Hq > y", "# Hq #", "# y #");                   /* a literal is not a feature test */
+        CHECK(ap_intern(ctx, "Hq", &unk) == AP_OK);
+        CHECK(ap_context_featureless_tested(ctx, &segs, &count) == AP_OK && count == 1 && segs[0] == unk);
+        CHECK(ap_context_clone(ctx, &copy) == AP_OK);
+        CHECK(ap_context_featureless_tested(copy, &segs, &count) == AP_OK && count == 0);
+        ap_context_free(copy);
+        CHECK(ap_context_watch_featureless(ctx, 0) == AP_OK);
+        CHECK(ap_context_featureless_tested(ctx, &segs, &count) == AP_OK && count == 0);
+        CHECK(ap_context_watch_featureless(NULL, 1) == AP_ERR_INVALID_ARGUMENT);
+    }
+
     ap_context_free(ctx);
     return test_finish("context");
 }

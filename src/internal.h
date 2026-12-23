@@ -106,6 +106,9 @@ struct ap_context {
     double *dist_vals;
     size_t dist_capacity, dist_count;
     int prosody_hint;             /* how the last modifier wrote a tone: 0 not, 1 by name, 2 by number */
+    /* featureless sounds a feature pattern was tested against, while
+     * watched (ap_context_watch_featureless); NULL when not watched */
+    struct api_flog *flog;
 
     /* classes */
     api_class *classes;
@@ -128,6 +131,17 @@ struct ap_context {
     size_t reverse_capacity;
 };
 
+typedef struct api_flog {
+    unsigned char *seen;          /* per segment id */
+    size_t seen_cap;
+    ap_seg *list;                 /* first-seen order */
+    size_t count, cap;
+} api_flog;
+
+/* Note a featureless sound that a feature pattern was tested against (a
+ * diagnostic: no-op unless watched, and an allocation failure loses the note). */
+void api_featureless_note(const ap_context *ctx, ap_seg seg);
+
 ap_status api_context_label(ap_context *ctx, const char *name, uint32_t *out);
 const char *api_resolve_alias(const ap_context *ctx, const char *name);
 
@@ -149,6 +163,11 @@ ap_status api_prosody_after_modifier(ap_context *ctx, const struct api_modifier 
 void api_prosody_strip(const ap_context *ctx, const ap_labels *in, ap_labels *out);
 ap_status api_prosody_compose(
     ap_context *ctx, const char *base, const char *style_from, const ap_labels *labels, char **out);
+/* fusion (docs/guide.md 2.5): 1 if seg is a vowel (not a class), and
+ * *has_prosody whether it has stress or tone; the prosody of removed source
+ * vowels given to a written target vowel */
+int api_prosody_vowel(const ap_context *ctx, ap_seg seg, int *has_prosody);
+ap_status api_prosody_carry(ap_context *ctx, ap_seg target, const ap_seg *src, size_t nsrc, ap_seg *out);
 ap_status api_render_labels(
     ap_context *ctx, const char *old, const ap_labels *labels, int partial, int normalize_old, ap_seg *out);
 ap_status api_modify_labels(ap_context *ctx, const struct api_modifier *m, const ap_labels *in, ap_labels *out);

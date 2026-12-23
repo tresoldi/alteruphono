@@ -392,15 +392,6 @@ ap_status ap_cascade_add(
             }
         }
         ap_strings_free(parts, np);
-        if (st == AP_OK && np > 1) {
-            for (i = 0; i < np; i++) {
-                if (l.rules[i]->has_quantifiers) {
-                    api_diag(diag, AP_ERR_RULE, 0, "A simultaneous law takes fixed-length rules only: %s", rule);
-                    st = AP_ERR_RULE;
-                    break;
-                }
-            }
-        }
         if (st != AP_OK) {
             law_free(&l);
             return st;

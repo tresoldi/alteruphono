@@ -119,10 +119,6 @@ def _tags(tags: str | Iterable[str]) -> tuple[str, ...]:
     return tags
 
 
-def _quantified(rule) -> bool:
-    return any(type(t).__name__ == "QuantifiedToken" for t in rule.ante)
-
-
 # ---------------------------------------------------------------------------
 # laws and cascades
 
@@ -160,8 +156,6 @@ class Law:
         # fail early, with the parser's diagnosis; a law can stand for
         # several rules applied simultaneously (see ``rules``)
         parsed = tuple(parse_rule(r) for r in _core._native.law_split(self.rule))
-        if len(parsed) > 1 and any(_quantified(p) for p in parsed):
-            raise ValueError(f"A simultaneous law takes fixed-length rules only: {self.rule}")
         object.__setattr__(self, "_parsed", parsed)
 
     @property
