@@ -603,6 +603,17 @@ Results (`docs/v2/bench/induction-I4.md`; development numbers):
 - Latin > Spanish, derived pairs: 10 of 19 laws (from 7), the true position
   tying in 7; all pairs unchanged at 2 of 19.
 
+### Morphology in the Latin check (2026-12-23)
+
+`latin_spanish.py --collatinus` replaces IE-CoR's citation forms with the
+form Spanish continues: Penny's etymon where he cites one, the -ir verb
+class, and third-declension oblique stems from Collatinus (GPL, local
+input). 57 of 108 pairs derive (from 47); 26 laws are testable (from 19).
+On all pairs, the 19 earlier laws go from 2 to 4 full@3 and from 21% to
+56% mean back@3. On the derived pairs the changed split leaves ll-nn and
+the disyllable accent with one training set each, so they are not formed
+(`docs/v2/bench/induction-I0c-morph.md`).
+
 ## 7. Python, records and docs
 
 Done (2026-12-23): `Candidate.rivals` (C:
