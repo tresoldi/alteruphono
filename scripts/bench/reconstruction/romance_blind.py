@@ -24,7 +24,9 @@ docs/v2/bench/reconstruction-F2-expectations.md).
 Declared steps on the daughters' side (no Latin):
 
 * notation: ``kʷ`` is read as ``k w`` and the morpheme boundary ``+`` is
-  dropped;
+  dropped (with ``--drop-particle``, a correction made after the first
+  scoring and reported apart, so is the Romanian infinitive particle *a*
+  before it, with a following reflexive *se*);
 * stress: taken from the spelling by each language's accent rules (Spanish,
   Portuguese, Catalan, Italian, French; Romanian has none and is left
   unmarked); Italian proparoxytones are unmarked in the spelling and come
@@ -73,9 +75,17 @@ UNITS = {
 RON_UNITS = {("e̯", "a"), ("o̯", "a"), ("j", "e")}
 
 
-def segments(raw: str) -> list[str]:
+DROP_PARTICLE = False  # set by --drop-particle (a correction made after the first scoring)
+
+
+def segments(raw: str, lang: str | None = None) -> list[str]:
+    toks = raw.split()
+    if DROP_PARTICLE and lang == "ron" and toks[:2] == ["a", "+"]:
+        toks = toks[2:]  # the infinitive particle a, and a following reflexive se
+        if toks[:2] == ["s", "e"] and toks[2:3] == ["+"]:
+            toks = toks[3:]
     out = []
-    for s in raw.split():
+    for s in toks:
         if s == "+":
             continue
         out += ["k", "w"] if s == "kʷ" else [s]
@@ -136,7 +146,7 @@ def stressed(lang: str, form: str, segs: list[str]) -> int | None:
 
 def tokenise(lang: str, form: str, raw: str) -> tuple[list[str], list[str]]:
     """(plain segments, segments with stress mark and units)."""
-    segs = segments(raw)
+    segs = segments(raw, lang)
     st = stressed(lang, form, segs)
     marked = [(STRESS + s if i == st else s) for i, s in enumerate(segs)]
     out, i = [], 0
@@ -233,7 +243,12 @@ def main() -> None:
     ap.add_argument("step", choices=["reconstruct"])
     ap.add_argument("--iecor", type=Path, default=IECOR)
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument("--drop-particle", action="store_true",
+                    help="drop the Romanian infinitive particle a (and reflexive se); a correction "
+                         "made after the first scoring, reported separately")
     a = ap.parse_args()
+    global DROP_PARTICLE
+    DROP_PARTICLE = a.drop_particle
     reconstruct(a.iecor, a.out)
 
 

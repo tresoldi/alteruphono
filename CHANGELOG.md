@@ -4,6 +4,28 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Reconstruction by correspondence sets (alteruphono.comparative.correspondence)
+- `reconstruct_by_correspondences(form_groups, tree, costs)`: the comparative method's
+  steps on groups of forms the caller supplies. Each group is aligned along the stated
+  tree (`align_forms`, profile against profile; units such as `j·e` align on their
+  nucleus); every column gives a `Correspondence` with its environments and attesting
+  groups; correspondences form `SetGroup`s by four relations (a missing language, which
+  does not vote; a gap that changes nothing else; a known conditioned split;
+  complementary distribution of recurrent, similar groups with a shared source); each
+  group gets one proto-segment by weighted parsimony with the directional
+  `ChangeCosts`. Returns a `CorrespondenceAnalysis` (alignments, environments,
+  correspondences, groups, splits, minimal contrasts, proto-forms): a proposal, not a
+  confidence. `reconstruct_by_columns` applies the same criteria column by column.
+  Pure Python.
+- `multi_align` breaks ties in its consensus by sorted order and rounds the feature
+  distance, so its output no longer depends on hash order.
+- F2 bench (`scripts/bench/reconstruction/`): blind Proto-Romance from IE-CoR's six
+  Romance daughters, Latin read only by the scorer, against expectations committed
+  before scoring (`docs/v2/bench/reconstruction-F2-expectations.md`). NED to
+  Proto-Romance: baseline majority 0.369, same criteria column by column 0.257,
+  correspondence sets 0.262; exact 11, 31, 30 of 116
+  (`docs/v2/bench/reconstruction-F2-romance.md`).
+
 ### Morphology in the Latin check (scripts/bench/induction)
 - `latin_spanish.py --collatinus PATH`: the Latin form Spanish continues (Penny's etyma,
   the -ir class, third-declension oblique stems from Collatinus), in
