@@ -124,7 +124,7 @@ LAWS = [
     # -- since the Middle Ages ---------------------------------------------
     ("sibilant-affricates", "{ts|dz} > {θ|θ}", "p. 98, §2.6.2 (1)-(3)"),
     ("sibilant-prepalatal", "{ʒ|ʃ} > {x|x}", "p. 98, §2.6.2 (2)-(3)"),
-    ("h-modern", "h > :null:", "p. 40, §2.1.3.1 ('the ultimate loss of /h/')"),
+    ("h-modern", "h > :null:", "p. 37, §2.1.3.1 ('the ultimate loss of /h/')"),
     ("yeismo", "ʎ > j", "p. 106, §2.6.6"),
 ]
 

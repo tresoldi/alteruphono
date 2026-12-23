@@ -105,7 +105,7 @@ the full cascade derives.
 | accent-antepenult | p. 41, §2.3.1 (3) | 3 | 0 |
 | atonic-vowels | p. 56, §2.4.3.1 | 3 | 0 |
 | f-h | p. 90, §2.5.6 | 3 | 0 |
-| h-modern | p. 40, §2.1.3.1 ('the ultimate loss of /h/') | 3 | 0 |
+| h-modern | p. 37, §2.1.3.1 ('the ultimate loss of /h/'; corrected from p. 40, 2026-12-23) | 3 | 0 |
 | sibilant-affricates | p. 98, §2.6.2 (1)-(3) | 3 | 0 |
 | accent-disyllable | p. 41, §2.3.1 | 2 | 0 |
 | k-front | p. 65, §2.5.2.3 | 2 | 0 |

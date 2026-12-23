@@ -120,7 +120,7 @@ the full cascade derives.
 | lenition-voicing | p. 77, Table 2.7; p. 78, Table 2.10; p. 81, Table 2.14; p. 79, §2.5.3.2.6 | 4 | 0 |
 | sibilant-affricates | p. 98, §2.6.2 (1)-(3) | 4 | 0 |
 | f-h | p. 90, §2.5.6 | 3 | 0 |
-| h-modern | p. 40, §2.1.3.1 ('the ultimate loss of /h/') | 3 | 0 |
+| h-modern | p. 37, §2.1.3.1 ('the ultimate loss of /h/'; corrected from p. 40, 2026-12-23) | 3 | 0 |
 | k-front | p. 65, §2.5.2.3 | 3 | 0 |
 | lenition-voiced | p. 78, Table 2.10; p. 81, Table 2.14 | 3 | 0 |
 | metaphony | p. 48, §2.4.2.1 | 3 | 0 |
