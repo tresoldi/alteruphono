@@ -1447,6 +1447,11 @@ ap_status ap_context_clone(const ap_context *src, ap_context **out)
     ctx->universe = NULL;
     ctx->reverse_table = NULL;
     ctx->flog = NULL; /* a clone is not watched */
+    /* the distance cache is rebuilt lazily: sharing it would free it twice */
+    ctx->dist_keys = NULL;
+    ctx->dist_vals = NULL;
+    ctx->dist_capacity = 0;
+    ctx->dist_count = 0;
     ctx->label_count = 0;
     ctx->category_count = 0;
     ctx->alias_count = 0;

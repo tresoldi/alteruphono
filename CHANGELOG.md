@@ -25,6 +25,9 @@ All notable changes to AlteruPhono will be documented in this file.
 - A simultaneous law takes quantified rules (`C*`, `C+`, `V?`), which it refused: at
   each position the first rule that matches rewrites, a quantified focus as long as it
   matched there (`ap_forward_group`, `Law`, `Cascade`).
+- `ap_context_clone` no longer shares the base context's segment-distance cache (the
+  residue alignment's): a check on the clone after one on the base read and freed
+  memory the base still owned (found by ASan with a new test in test_derivation).
 - Parity: the base and N5 engines agree on every case of the parity streams
   (catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000), and induction
   gives identical results on 3,000 random tables (docs/v2/PARITY.md, N5).
