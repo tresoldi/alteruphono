@@ -4,6 +4,12 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Morphology in the Latin check (scripts/bench/induction)
+- `latin_spanish.py --collatinus PATH`: the Latin form Spanish continues (Penny's etyma,
+  the -ir class, third-declension oblique stems from Collatinus), in
+  `latin_morphology.py`. 57 of 108 pairs derive (from 47); report
+  `docs/v2/bench/induction-I0c-morph.md`. Without the option the I0c output is unchanged.
+
 ### Induction records and rivals (docs/v2/INDUCTION-PLAN.md §7)
 - `Candidate.rivals` (C: `ap_induction_candidate_rival_count`, `ap_induction_candidate_rival`):
   candidates of another kind that derive in full one of the same training sets, at their
