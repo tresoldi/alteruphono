@@ -67,7 +67,9 @@ SEED = 20261222
 
 FRONT = "{e|i|ɛ|ˈe|ˈi|ˈɛ|j}"  # IPA a is [+front] in the feature model: listed
 # (id, rule, locus in Penny 2002; "ancillary" for laws with none)
-LAWS = [
+# Cascade version 1: the list the I0c, I4 and morphology reports were run with.
+# Kept as it was, so that those reports stay reproducible (the default).
+LAWS_V1 = [
     # -- spoken Latin ------------------------------------------------------
     ("h-loss", "h > :null:", "p. 63 ('remembering that /h/ had been lost')"),
     ("accent-monosyllable", "V > @1[+stress] / # C* _ C* #", "p. 41, §2.3.1"),
@@ -127,10 +129,19 @@ LAWS = [
     ("h-modern", "h > :null:", "p. 37, §2.1.3.1 ('the ultimate loss of /h/')"),
     ("yeismo", "ʎ > j", "p. 106, §2.6.6"),
 ]
+LAWS = LAWS_V1
+
+try:
+    from cascade_v2 import LAWS_V2
+except ImportError:  # run as a module path
+    from scripts.bench.induction.cascade_v2 import LAWS_V2
+
+CASCADES = {"v1": LAWS_V1, "v2": LAWS_V2}
 
 
-def cascade(skip: str | None = None) -> Cascade:
-    return Cascade("latin-spanish", [Law(rule, id=lid) for lid, rule, _ in LAWS if lid != skip])
+def cascade(skip: str | None = None, laws=None) -> Cascade:
+    laws = LAWS if laws is None else laws
+    return Cascade("latin-spanish", [Law(rule, id=lid) for lid, rule, _ in laws if lid != skip])
 
 
 def _latin(segs: list[str]) -> list[str]:
@@ -208,24 +219,25 @@ def _derive(c: Cascade, form: str) -> str:
     return " ".join(s.replace("ˈ", "") for s in c.derive(form).output)
 
 
-def measure(ps: list[dict]) -> dict:
-    full = cascade()
+def measure(ps: list[dict], laws=None) -> dict:
+    table = LAWS if laws is None else laws
+    full = cascade(laws=table)
     derived = {p["id"]: _derive(full, p["proto"]) for p in ps}
     good = {p["id"] for p in ps if derived[p["id"]] == p["reflex"]}
     laws = []
-    for lid, rule, locus in LAWS:
-        reduced = cascade(skip=lid)
+    for lid, rule, locus in table:
+        reduced = cascade(skip=lid, laws=table)
         broken = sorted(p["id"] for p in ps if p["id"] in good and _derive(reduced, p["proto"]) != p["reflex"])
         gained = sorted(p["id"] for p in ps if p["id"] not in good and _derive(reduced, p["proto"]) == p["reflex"])
         laws.append({"id": lid, "rule": rule, "locus": locus, "broken": broken, "gained": gained,
                      "testable": len(broken) >= MIN_SUPPORT})
-    return {"derived": derived, "good": good, "laws": laws}
+    return {"derived": derived, "good": good, "laws": laws, "table": table}
 
 
-def _given(lid: str) -> Cascade:
+def _given(lid: str, laws=None) -> Cascade:
     """The cascade without one law, with stress marks removed at the end so
     candidate laws are scored against the unmarked Spanish."""
-    c = cascade(skip=lid)
+    c = cascade(skip=lid, laws=laws)
     c.add("V > @1[-stress]", id="unmark")
     return c
 
@@ -241,8 +253,8 @@ def knockouts(ps: list[dict], m: dict, clean: bool = False, kinds=DEFAULT_KINDS,
     for law in m["laws"]:
         if not law["testable"] or (only is not None and law["id"] != only):
             continue
-        given = _given(law["id"])
-        true_pos = [x.id for x in cascade().laws].index(law["id"])
+        given = _given(law["id"], m.get("table"))
+        true_pos = [x.id for x in cascade(laws=m.get("table")).laws].index(law["id"])
         t0 = time.perf_counter()
         ind = induce_laws(given, protos, reflexes, held_out=0.3, seed=SEED, kinds=kinds,
                           environments=environments, place=place)
@@ -291,8 +303,9 @@ def _cause(p: dict, derived: str) -> str:
     return "one segment off" if d == 1 else "two segments off" if d == 2 else "three or more off"
 
 
-def report(ps, m, rows, kinds=DEFAULT_KINDS, environments=DEFAULT_ENVIRONMENTS) -> str:
+def report(ps, m, rows, kinds=DEFAULT_KINDS, environments=DEFAULT_ENVIRONMENTS, version="v1") -> str:
     n, k = len(ps), len(m["good"])
+    LAWS = m["table"]
     lines = [
         "# I0c: Latin to Spanish (Penny 2002) on IE-CoR",
         "",
@@ -301,6 +314,7 @@ def report(ps, m, rows, kinds=DEFAULT_KINDS, environments=DEFAULT_ENVIRONMENTS) 
         "cognate. Development numbers: the cascade was written with these pairs",
         "in view.",
         "",
+        *([] if version == "v1" else [f"* cascade: {version} (`cascade_v2.py`)"]),
         f"* pairs: {n}; with a morphological substitution: "
         + ", ".join(f"{v} {c}" for v, c in sorted(Counter(p['morph'] for p in ps if p['morph']).items())),
         f"* laws: {len(LAWS)} ({sum(1 for _, _, loc in LAWS if loc.startswith('ancillary'))} ancillary)",
@@ -393,19 +407,21 @@ def main() -> None:
     ap.add_argument("--place", action="store_true", help="I4: place each candidate in the cascade")
     ap.add_argument("--only", help="one law id (timing)")
     ap.add_argument("--collatinus", type=Path, help="Collatinus lemmes.la: the fuller morphology step")
+    ap.add_argument("--cascade", choices=sorted(CASCADES), default="v1",
+                    help="law list: v1 (the I0c/I4/morphology reports; default) or v2 (repaired, cascade_v2.py)")
     args = ap.parse_args()
     kinds = tuple(args.kinds.split(","))
     environments = tuple(args.environments.split(","))
     lex = latin_morphology.lemmas(args.collatinus) if args.collatinus else None
     ps = pairs(args.iecor, lex)
-    m = measure(ps)
+    m = measure(ps, CASCADES[args.cascade])
     rows = [] if args.no_knockouts else [
         (f"All {len(ps)} pairs", knockouts(ps, m, kinds=kinds, environments=environments, place=args.place,
                                            only=args.only)),
         (f"The {len(m['good'])} derived pairs only", knockouts(ps, m, clean=True, kinds=kinds, environments=environments,
                                                                place=args.place, only=args.only))]
     OUT.mkdir(parents=True, exist_ok=True)
-    tag = "-morph" if lex is not None else ""
+    tag = ("-morph" if lex is not None else "") + ("" if args.cascade == "v1" else f"-{args.cascade}")
     with open(OUT / f"latin-spanish{tag}.jsonl", "w", encoding="utf-8") as f:
         for p in ps:
             f.write(json.dumps({**p, "derived": m["derived"][p["id"]],
@@ -418,7 +434,7 @@ def main() -> None:
         for title, rs in rows:
             for r in rs:
                 f.write(json.dumps({"table": title, **r}, ensure_ascii=False) + "\n")
-    text = report(ps, m, rows, kinds, environments)
+    text = report(ps, m, rows, kinds, environments, args.cascade)
     if lex is not None:
         text = morphology_section(ps, m, lex) + text
     print(text)
