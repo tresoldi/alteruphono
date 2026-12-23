@@ -52,6 +52,43 @@ def test_induction_record_is_q():
     assert rec["role"] == "q" and rec["payload"]["held_out"] == []
 
 
+_OLD_CANDIDATE_KEYS = {"law", "pattern", "left", "right", "classes", "generality", "tied", "support",
+                       "train_score", "held_out_score", "direction_prior"}
+METATHESIS_P = {"a": "a s k a", "b": "u s k u", "c": "i s k o", "d": "a s p a", "e": "o s t a"}
+METATHESIS_R = {"a": "a k s a", "b": "u k s u", "c": "i k s o", "d": "a p s a", "e": "o t s a"}
+ALL_KINDS = ("substitution", "deletion", "insertion", "merged", "multi-segment")
+
+
+def test_induction_record_with_defaults_keeps_the_1_0_fields():
+    rec = roundtrip(record_induction(Cascade("West").add("u > o / _ #"), PROTOS, REFL, held_out=0))
+    assert rec["schema_version"] == "1.0.0" and "options" not in rec["payload"]
+    assert all(set(c) == _OLD_CANDIDATE_KEYS for c in rec["payload"]["candidates"])
+
+
+def test_induction_record_carries_kinds_rivals_and_placement():
+    rec = roundtrip(record_induction(Cascade("x"), METATHESIS_P, METATHESIS_R, held_out=0, kinds=ALL_KINDS,
+                                     place=True, reorder=1))
+    p = rec["payload"]
+    assert rec["schema_version"] == "1.1.0"
+    assert p["options"] == {"kinds": sorted(ALL_KINDS), "environments": ["classes"], "place": True,
+                            "reorder": 1, "max_reorder": 8}
+    cands = p["candidates"]
+    first = cands[0]
+    assert first["kind"] == "merged" and first["members"] and first["placement"]["position"] == 0
+    assert first["placement"]["reordering"] is not None and first["placement"]["alt_rule"] is None
+    # the class-wide metathesis and the run on s k each account for the same sets
+    assert first["rivals"] and all(cands[r]["kind"] == "multi-segment" for r in first["rivals"])
+    assert all(0 in cands[r]["rivals"] for r in first["rivals"])
+
+
+def test_validation_rejects_same_kind_rivals():
+    rec = record_induction(Cascade("x"), METATHESIS_P, METATHESIS_R, held_out=0, kinds=ALL_KINDS)
+    bad = json.loads(json.dumps(rec))
+    bad["payload"]["candidates"][0]["rivals"] = [1]
+    bad["bundle_id"] = digest({k: v for k, v in bad.items() if k != "bundle_id"})
+    assert any("another kind" in e for e in validate(bad))
+
+
 def test_comparison_record():
     a = Hypothesis("A", PROTOS, {"West": WEST}, source="handbook")
     b = Hypothesis("B", PROTOS, {"West": Cascade("West")})

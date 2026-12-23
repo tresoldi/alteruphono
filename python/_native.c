@@ -1445,9 +1445,15 @@ static PyObject *induce(PyObject *self, PyObject *args)
         ap_induce_candidate cd;
         const char *const *sv;
         size_t sn, j;
-        PyObject *occ, *item, *heldsc, *mems, *plc;
+        PyObject *occ, *item, *heldsc, *mems, *plc, *rivals;
         ap_induction_candidate(ind, k, &cd);
         plc = placement_tuple(ind, k);
+        rivals = PyTuple_New((Py_ssize_t)ap_induction_candidate_rival_count(ind, k));
+        for (j = 0; rivals != NULL && j < ap_induction_candidate_rival_count(ind, k); j++) {
+            size_t other = 0;
+            ap_induction_candidate_rival(ind, k, j, &other);
+            PyTuple_SetItem(rivals, (Py_ssize_t)j, PyLong_FromSize_t(other));
+        }
         mems = PyList_New((Py_ssize_t)ap_induction_candidate_member_count(ind, k));
         for (j = 0; mems != NULL && j < ap_induction_candidate_member_count(ind, k); j++) {
             const char *md, *ma;
@@ -1478,17 +1484,18 @@ static PyObject *induce(PyObject *self, PyObject *args)
             Py_INCREF(Py_None);
             heldsc = Py_None;
         }
-        item = occ == NULL || heldsc == NULL || mems == NULL || plc == NULL ? NULL
-            : Py_BuildValue("(sssssnnNNNNkNN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
+        item = occ == NULL || heldsc == NULL || mems == NULL || plc == NULL || rivals == NULL ? NULL
+            : Py_BuildValue("(sssssnnNNNNkNNN)", cd.rule, cd.derived, cd.attested, cd.left, cd.right,
                             (Py_ssize_t)cd.generality, (Py_ssize_t)cd.tied, str_tuple(sv, sn),
                             induce_score(ind, k, &cd.train, AP_INDUCE_TRAIN_GAINED, AP_INDUCE_TRAIN_BROKEN),
-                            heldsc, occ, (unsigned long)ap_induction_candidate_kind(ind, k), mems, plc);
+                            heldsc, occ, (unsigned long)ap_induction_candidate_kind(ind, k), mems, plc, rivals);
         if (item == NULL) {
-            if (occ == NULL || heldsc == NULL || mems == NULL || plc == NULL) {
+            if (occ == NULL || heldsc == NULL || mems == NULL || plc == NULL || rivals == NULL) {
                 Py_XDECREF(occ);
                 Py_XDECREF(heldsc);
                 Py_XDECREF(mems);
                 Py_XDECREF(plc);
+                Py_XDECREF(rivals);
             }
             Py_CLEAR(cands);
             break;

@@ -42,6 +42,10 @@ from alteruphono.resources import _RESOURCES_DIR, sound_class_graphemes
 
 SCHEMA = "alteruphono-interchange"
 SCHEMA_VERSION = "1.0.0"
+# Induction records that use any I1-I4 option carry the fields these add
+# (additive: a 1.0 consumer reads them and may ignore the new keys). A record
+# written with the default options stays 1.0.0 and byte-identical.
+INDUCTION_EXTENDED_VERSION = "1.1.0"
 KINDS = {"cascade": "hypothesis", "audit": "diagnostic", "chronology": "diagnostic",
          "comparison": "diagnostic", "induction": "q"}
 CHRONOLOGY_RIVALS_TESTED = ("reverse_order",)
@@ -113,9 +117,9 @@ def _compute_record(seeds=(), data_profile="unspecified") -> tuple[dict, list[st
     }, watermarks
 
 
-def _envelope(kind, payload, inputs, seeds=(), data_profile="unspecified") -> dict:
+def _envelope(kind, payload, inputs, seeds=(), data_profile="unspecified", version=SCHEMA_VERSION) -> dict:
     compute, watermarks = _compute_record(seeds, data_profile)
-    rec = {"schema": SCHEMA, "schema_version": SCHEMA_VERSION, "kind": kind, "role": KINDS[kind],
+    rec = {"schema": SCHEMA, "schema_version": version, "kind": kind, "role": KINDS[kind],
            "payload": payload, "inputs": inputs, "compute_record": compute, "watermarks": watermarks}
     rec["bundle_id"] = digest(rec)
     return rec
@@ -228,8 +232,43 @@ def record_induction(cascade: Cascade, protos, reflexes: Mapping[str, object], l
                      data_profile="unspecified", model=None, **kw) -> dict:
     from alteruphono.induction import induce_laws
 
+    from alteruphono.induction import DEFAULT_ENVIRONMENTS, DEFAULT_KINDS
+
     lect = lect or cascade.name
     ind = induce_laws(cascade, protos, reflexes, model=model, **kw)
+    options = {"kinds": sorted(kw.get("kinds", DEFAULT_KINDS)),
+               "environments": sorted(kw.get("environments", DEFAULT_ENVIRONMENTS)),
+               "place": bool(kw.get("place", False)), "reorder": int(kw.get("reorder", 0)),
+               "max_reorder": int(kw.get("max_reorder", 8))}
+    extended = options != {"kinds": sorted(DEFAULT_KINDS), "environments": sorted(DEFAULT_ENVIRONMENTS),
+                           "place": False, "reorder": 0, "max_reorder": 8}
+
+    def counts(sc):
+        return None if sc is None else {
+            "sets": sc.sets, "gained": sc.gained, "broken": sc.broken,
+            "residue_removed": sc.residue_removed, "residue_created": sc.residue_created}
+
+    def placement(pl):
+        if pl is None:
+            return None
+        ro = pl.reordering
+        return {
+            "position": pl.position, "tied_positions": list(pl.tied),
+            "train": counts(pl.train), "held_out": counts(pl.held_out),
+            "earlier": dict(pl.earlier), "later": dict(pl.later),
+            "end_rule": pl.end_rule, "alt_rule": pl.alt_rule, "alt_tied_positions": list(pl.alt_tied),
+            "reordering": None if ro is None else {
+                "evaluated": ro.evaluated, "interacting": ro.interacting, "direct": ro.direct,
+                "orders": ro.orders, "tied": ro.tied, "improves": ro.improves,
+                "train": counts(ro.train), "held_out": counts(ro.held_out),
+                "order": None if ro.order is None else list(ro.order)}}
+
+    def extension(c):
+        return {} if not extended else {
+            "kind": c.kind,
+            "members": [{"pattern": list(m.pattern), "train_gained": m.train_gained,
+                         "held_out_gained": m.held_out_gained} for m in c.members],
+            "rivals": list(c.rivals), "placement": placement(c.placement)}
 
     def score(sc):
         return None if sc is None else {
@@ -247,10 +286,14 @@ def record_induction(cascade: Cascade, protos, reflexes: Mapping[str, object], l
             "classes": _classes_in(c.law.rule), "generality": c.generality, "tied": c.tied,
             "support": list(c.support), "train_score": score(c.train), "held_out_score": score(c.held_out),
             "direction_prior": None if c.direction is None else
-            {"log_p_forward": c.direction[0], "log_p_reverse": c.direction[1]}} for c in ind.candidates],
+            {"log_p_forward": c.direction[0], "log_p_reverse": c.direction[1]}, **extension(c)}
+            for c in ind.candidates],
         "uninduced": [{"pattern": list(p), "support": list(s)} for p, s in ind.uninduced]}
+    if extended:
+        payload["options"] = options
     seeds = [kw.get("seed", 0)] if ind.held_out_sets else []
-    return _envelope("induction", payload, _inputs([hyp], table), seeds, data_profile)
+    return _envelope("induction", payload, _inputs([hyp], table), seeds, data_profile,
+                     INDUCTION_EXTENDED_VERSION if extended else SCHEMA_VERSION)
 
 
 def record_comparison(hypotheses: Iterable, reflexes, data_profile="unspecified") -> dict:
@@ -312,11 +355,19 @@ def validate(rec: Mapping) -> list[str]:
             errs.append("chronology precedences are 'beats_reverse', not 'established'")
     if kind == "induction" and rec.get("role") != "q":
         errs.append("induced laws are proposals (role q)")
+    if kind == "induction":
+        cands = p.get("candidates", [])
+        for i, c in enumerate(cands):
+            for r in c.get("rivals", []):
+                if not (isinstance(r, int) and 0 <= r < len(cands) and r != i):
+                    errs.append(f"candidate {i}: rival {r!r} is not another candidate")
+                elif cands[r].get("kind") == c.get("kind"):
+                    errs.append(f"candidate {i}: a rival is of another kind (kinds are not ranked together)")
     if "cognate_set_id" in json.dumps(p):
         errs.append("field name cognate_set_id is not allowed (grouping is hypothesis, not data)")
     return errs
 
 
-__all__ = ["SCHEMA", "SCHEMA_VERSION", "canonical", "cascade_from_record", "digest", "record_audit",
+__all__ = ["INDUCTION_EXTENDED_VERSION", "SCHEMA", "SCHEMA_VERSION", "canonical", "cascade_from_record", "digest", "record_audit",
            "record_cascade", "record_chronology", "record_comparison", "record_induction", "tableau",
            "validate"]

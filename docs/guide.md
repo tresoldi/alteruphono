@@ -995,6 +995,14 @@ ind = induce_laws(Cascade("given"), protos, reflexes, seed=3,
 print(ind.best("insertion")[0].law.rule)  # prothesis, e.g. :null: > e / # _ F
 ```
 
+`Candidate.rivals` links them: the indices of the candidates of another
+kind that derive in full one of the same training sets (at their
+placements, with `place`). Each of the two alone accounts for that set's
+whole residue, so they are two readings of the same change, such as a
+metathesis over a class and the metathesis of one pair. The link is
+symmetric. It decides nothing: which reading to prefer is not the
+induction's call.
+
 Each slot is still one segment wide. A condition beyond the neighbour, such
 as English intrusive r (`:null: > ɹ / {ɔː|ɑː} _ # V`, conditioned on the
 next word's vowel), is out of reach (tests/test_induction_insertions.py).

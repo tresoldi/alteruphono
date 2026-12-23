@@ -127,6 +127,9 @@ def test_class_metathesis_merges():
     top = ind.candidates[0]
     assert top.law.rule == "C V > @2 @1 / _ #" and top.kind == "merged"
     assert len(top.train.gained) == len(ind.train_sets) and not top.held_out.broken
+    # its rivals are the one-pair metatheses: other kind, each accounting for some of its sets
+    assert top.rivals and all(ind.candidates[r].kind == "multi-segment" for r in top.rivals)
+    assert all(0 in ind.candidates[r].rivals for r in top.rivals)
     # without merged laws, the best is one pair's metathesis, outranked by a part
     plain = induce_laws(Cascade("given"), protos, reflexes, seed=1, kinds=MULTI)
     assert all(c.law.rule != "C V > @2 @1 / _ #" for c in plain.candidates)

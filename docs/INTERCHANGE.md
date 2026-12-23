@@ -1,4 +1,4 @@
-# Interchange records (schema 1.0.0)
+# Interchange records (schema 1.0.0; induction 1.1.0)
 
 alteruphono's laws, cascades, audits, chronologies, induced laws and hypothesis
 comparisons, as versioned and content-addressed JSON. The implementation is
@@ -49,6 +49,30 @@ does not have.
   `direction_prior`. The direction prior is the change model's log P of x > y
   and of the reverse; it is not part of the ranking. Insertions not proposed are
   listed in `uninduced`.
+
+  With any option beyond the defaults (`kinds`, `environments`, `place`,
+  `reorder`, `max_reorder`), the record is `schema_version` 1.1.0. This is
+  additive: a 1.0 consumer reads it and may ignore the new keys. The payload
+  states the `options`, and each candidate also carries:
+  - `kind`: substitution, deletion, insertion, merged or multi-segment;
+  - `members`: a merged law's correspondences, each with the training and
+    held-out sets it gains (empty for other kinds);
+  - `rivals`: indices into `candidates` of the candidates of another kind
+    that derive in full one of the same training sets. The link is
+    symmetric, and it ranks nothing;
+  - `placement` (null without `place`): `position`, `tied_positions`, the
+    `train` and `held_out` counts there, the relations with the laws before
+    (`earlier`) and after (`later`), `end_rule` (the end reading, where an
+    output read at an earlier stage scored better and was taken),
+    `alt_rule` and `alt_tied_positions` (an earlier output that scores as
+    well, not taken), and `reordering` (null unless asked for: whether it
+    was evaluated, the interaction closure's size and the direct part, the
+    orders evaluated and tying, whether the best improves, its counts, and
+    the best `order` as law labels with `*` for the candidate).
+
+  A record written with the default options is 1.0.0 and has exactly the
+  fields above. `validate` rejects a rival that is not another candidate,
+  or is of the same kind.
 - **comparison**: the `hypotheses`, the `tableau`, `groups` (reflexes by the
   exact set of hypotheses that explain them), `per_hypothesis` (reflexes and
   sets explained, `not_reached`, law count, `needs` per law), and `ablation:
