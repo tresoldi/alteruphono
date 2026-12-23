@@ -1,0 +1,749 @@
+"""Reconstruction by correspondence sets: the comparative method's own steps.
+
+The column-by-column methods of :mod:`alteruphono.comparative.reconstruction`
+decide each column of each group of forms on its own. A comparatist works
+otherwise. The forms of every group are aligned; each column gives a
+*correspondence*, the tuple of the languages' segments at that column; the
+correspondences that recur across groups are collected with their
+environments and the groups attesting them; correspondences that can be
+continuations of one proto-segment are merged, and those that contrast are
+kept apart; and each surviving set group is given one proto-segment, the
+same in every group of forms that attests it. This module implements those
+steps.
+
+Inputs are groups of forms the caller supplies (``{group_id: {language:
+segments}}``); the library does not know why the caller grouped them. The
+output is a proposal: proto-segments with the evidence and the steps that
+led to them, never a confidence.
+
+Notation of the inputs:
+
+* a segment may carry the stress mark ``ˈ`` (``ˈe``); stress is read as part
+  of the environment and is not part of the correspondence;
+* a unit of several segments that the caller wants treated as one reflex (a
+  rising diphthong, say) is written with ``·`` between its parts (``j·e``);
+  it aligns on its last vowel, and the change from one segment to such a
+  unit is counted as the gain of a glide;
+* the gap :data:`GAP` (the empty string) stands for a language whose form
+  has nothing at a column; ``None`` for a language without a form in the
+  group.
+
+Merging (:func:`group_correspondences`) follows four stated relations:
+
+1. *missing*: two correspondences that agree wherever both languages are
+   present are compatible (a language without a form says nothing);
+2. *gap*: they may also differ in one language where one of them has the
+   gap, if each, decided alone, points to the same proto-segment (the gap is
+   then a loss in that language and changes nothing else);
+3. *split*: they may differ where the two values of one language are a
+   known conditioned split of that language: two values that occur, with
+   every other language the same, in disjoint environments, each at least
+   ``min_support`` times;
+4. *complementary*: two recurrent set groups (each attested at least
+   ``min_support`` times, with heads of at least three segments that agree
+   in at least half the languages where both have one, so that the
+   difference is a split in some languages) whose environments are
+   disjoint are merged when
+   the larger group's own proto-segment is also the best source of the
+   union, at an extra cost of at most ``complementary_slack`` per
+   attestation of the smaller one. Two groups that share an environment
+   contrast and stay apart.
+
+Under each relation the two must also agree on at least two segments (under
+*missing* one, if the correspondence has only one). Relations 1 to 3 attach
+a correspondence to one existing head, the most complete correspondence it
+fits (more languages present, then more support, then more shared
+environments); a correspondence that fits several heads is attached to the
+best and recorded as ambiguous, so a sparse correspondence never fuses two
+heads.
+
+Assignment (:func:`assign_proto`) is weighted parsimony (Sankoff) on a tree
+the caller states, with the directional costs of :class:`ChangeCosts`: the
+proto-segment of a group is the candidate (any value attested in the group,
+or the gap) that minimises the summed cost over its attestations. A
+correspondence attached only by the *missing* relation takes the group's
+proto-segment but does not vote: it says nothing about the languages it
+lacks, which may be the ones that would tell two sources apart. The
+tree gives each independent branch one vote; the costs make a change in the
+natural direction (voicing, spirantisation, loss, palatalisation,
+degemination, reduction, nasalisation, diphthongisation) cheaper than its
+reverse. Candidates are attested values only: a proto-segment no language
+continues cannot be proposed.
+
+This is a pure-Python first implementation.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from functools import cache
+
+from alteruphono.features import get_system
+
+GAP = ""
+STRESS = "ˈ"
+JOIN = "·"
+
+Tree = str | tuple  # nested tuples of language names
+
+_MANNER = {"stop": 0, "affricate": 1, "fricative": 2, "approximant": 3}
+_PALATAL = {"palatal", "post-alveolar", "alveolo-palatal", "palatalized", "labio-palatal"}
+_OBSTRUENT = {"stop", "affricate", "fricative"}
+
+
+def plain(segment: str | None) -> str | None:
+    """A segment without its stress mark."""
+    return None if segment is None else segment.replace(STRESS, "")
+
+
+def parts(segment: str) -> list[str]:
+    """The parts of a unit (``j·e`` gives ``j``, ``e``); a segment is one part."""
+    return plain(segment).split(JOIN) if segment else []
+
+
+@dataclass(frozen=True)
+class ChangeCosts:
+    """Directional costs of the change from a proto-segment to a reflex.
+
+    A change costs ``floor`` plus the feature distance of the two segments,
+    times ``natural`` if it goes in the natural direction on some dimension
+    and against it on none, times ``unnatural`` in the reverse case. The
+    dimensions: voicing of an obstruent (voiceless to voiced is natural),
+    manner (stop, affricate, fricative, approximant, in that order), length
+    (long to short), palatality (to palatal), vowel centralisation (to a
+    central vowel), nasalisation (oral to nasal) and the gain of a glide in a
+    unit (one segment to a diphthong). Changes among rhotics (tap, trill,
+    uvular) are neutral. Loss of a segment costs ``deletion``; gain costs
+    ``insertion`` for a vowel, ``epenthesis`` for a vowel next to two
+    consonants (where it breaks a cluster, the common case:
+    :meth:`epenthetic` gives these costs), and ``consonant_insertion`` for a
+    consonant (rare); a change between a vowel
+    and a consonant costs ``cv``. The ratio of ``unnatural`` to ``natural``
+    is kept below two, so that direction decides between equal numbers of
+    changes but does not outweigh a second independent change. The values
+    are stated in advance, not fitted.
+    """
+
+    insertion: float = 2.0
+    epenthesis: float = 1.2
+    consonant_insertion: float = 2.5
+    deletion: float = 0.8
+    natural: float = 0.75
+    unnatural: float = 1.25
+    floor: float = 0.5
+    cv: float = 2.0
+    system_name: str | None = None
+
+    def features(self, segment: str) -> frozenset[str]:
+        return _features(self.system_name, segment)
+
+    def is_vowel(self, segment: str) -> bool:
+        f = self.features(segment)
+        return "vowel" in f and "non-syllabic" not in f
+
+    def direction(self, proto: str, reflex: str) -> int:
+        """+1 natural, -1 unnatural, 0 neutral or mixed."""
+        a, b = self.features(proto), self.features(reflex)
+        signs = set()
+
+        def step(x: bool, y: bool) -> None:
+            if x != y:
+                signs.add(1 if y else -1)
+
+        if a & _OBSTRUENT and b & _OBSTRUENT:
+            step("voiced" in a, "voiced" in b)
+        ma = [_MANNER[m] for m in a if m in _MANNER]
+        mb = [_MANNER[m] for m in b if m in _MANNER]
+        if ma and mb and ma[0] != mb[0] and not (_rhotic(a) or _rhotic(b)):
+            signs.add(1 if mb[0] > ma[0] else -1)
+        step("long" not in a, "long" not in b)
+        step(bool(a & _PALATAL), bool(b & _PALATAL))
+        if "vowel" in a and "vowel" in b:
+            step("central" in a, "central" in b)
+            step("nasalized" in a, "nasalized" in b)
+        step(len(parts(proto)) > 1, len(parts(reflex)) > 1)
+        if 1 in signs and -1 not in signs:
+            return 1
+        if -1 in signs and 1 not in signs:
+            return -1
+        return 0
+
+    def epenthetic(self) -> ChangeCosts:
+        """The same costs where a gained vowel would break a cluster."""
+        return replace(self, insertion=self.epenthesis)
+
+    def cost(self, proto: str, reflex: str) -> float:
+        return _cost(self, plain(proto), plain(reflex))
+
+    def _cost(self, proto: str, reflex: str) -> float:
+        if proto == reflex:
+            return 0.0
+        if proto == GAP:
+            return self.insertion if self.is_vowel(reflex) else self.consonant_insertion
+        if reflex == GAP:
+            return self.deletion
+        if self.is_vowel(proto) != self.is_vowel(reflex):
+            return self.cv
+        sys = get_system(self.system_name)
+        # rounded: the distance sums over a set, so its last bits follow hash order
+        base = self.floor + round(
+            sys.sound_distance(self.features(proto), self.features(reflex)), 9
+        )
+        base += 0.3 * abs(len(parts(proto)) - len(parts(reflex)))
+        d = self.direction(proto, reflex)
+        return round(base * (self.natural if d > 0 else self.unnatural if d < 0 else 1.0), 9)
+
+
+def _rhotic(f: frozenset[str]) -> bool:
+    return bool(f & {"tap", "trill"}) or ("uvular" in f and "fricative" in f)
+
+
+@cache
+def _features(system_name: str | None, segment: str) -> frozenset[str]:
+    sys = get_system(system_name)
+    ps = parts(segment)
+    if not ps:
+        return frozenset()
+    nucleus = next(
+        (p for p in reversed(ps) if "vowel" in (sys.grapheme_to_features(p) or ())), ps[-1]
+    )
+    return frozenset(sys.grapheme_to_features(nucleus) or ())
+
+
+@cache
+def _cost(costs: ChangeCosts, proto: str, reflex: str) -> float:
+    return costs._cost(proto, reflex)
+
+
+def sankoff(
+    tree: Tree, leaves: Mapping[str, str | None], candidates: Sequence[str], costs: ChangeCosts
+) -> dict[str, float]:
+    """Minimum cost of each root state over ``tree`` (weighted parsimony).
+
+    ``leaves`` maps a language to its value (``None``: no evidence). A
+    subtree without evidence costs nothing.
+    """
+
+    def down(node: Tree) -> dict[str, float] | None:
+        if isinstance(node, str):
+            v = leaves.get(node)
+            if v is None:
+                return None
+            if plain(v) in candidates:
+                return {s: (0.0 if s == plain(v) else float("inf")) for s in candidates}
+            return {s: costs.cost(s, v) for s in candidates}
+        tables = [t for t in (down(c) for c in node) if t is not None]
+        if not tables:
+            return None
+        return {
+            s: sum(
+                min(t[x] + (0.0 if x == s else costs.cost(s, x)) for x in candidates)
+                for t in tables
+            )
+            for s in candidates
+        }
+
+    root = down(tree)
+    return root if root is not None else {s: 0.0 for s in candidates}
+
+
+def tree_languages(tree: Tree) -> list[str]:
+    if isinstance(tree, str):
+        return [tree]
+    return [x for c in tree for x in tree_languages(c)]
+
+
+# -- alignment and environments --------------------------------------------
+
+
+def _key(segment: str, costs: ChangeCosts) -> str:
+    """The grapheme a segment aligns on: the last vowel of a unit, unstressed."""
+    ps = parts(segment)
+    sys = get_system(costs.system_name)
+    for p in reversed(ps):
+        if "vowel" in (sys.grapheme_to_features(p) or ()):
+            return p
+    return ps[-1] if ps else segment
+
+
+def _pair_score(a: str, b: str, costs: ChangeCosts) -> float:
+    """Similarity of two segments for alignment: 1 identical, down to -2."""
+    a, b = _key(a, costs), _key(b, costs)
+    if a == b:
+        return 1.0
+    fa, fb = costs.features(a), costs.features(b)
+    if not fa or not fb:
+        return -1.0
+    if ("vowel" in fa) != ("vowel" in fb):
+        return -2.0
+    return 1.0 - 2.0 * round(get_system(costs.system_name).sound_distance(fa, fb), 9)
+
+
+def _profile_align(
+    pa: list[list[str]], pb: list[list[str]], costs: ChangeCosts, gap: float
+) -> tuple[list[int | None], list[int | None]]:
+    """Needleman-Wunsch of two profiles (lists of columns); returns index paths."""
+
+    def col_score(ca: list[str], cb: list[str]) -> float:
+        xs = [_pair_score(x, y, costs) for x in ca if x != GAP for y in cb if y != GAP]
+        return sum(xs) / len(xs) if xs else 0.0
+
+    m, n = len(pa), len(pb)
+    dp = [[0.0] * (n + 1) for _ in range(m + 1)]
+    bt = [[0] * (n + 1) for _ in range(m + 1)]
+    for i in range(1, m + 1):
+        dp[i][0], bt[i][0] = dp[i - 1][0] + gap, 1
+    for j in range(1, n + 1):
+        dp[0][j], bt[0][j] = dp[0][j - 1] + gap, 2
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            opts = [
+                (round(dp[i - 1][j - 1] + col_score(pa[i - 1], pb[j - 1]), 9), 0),
+                (round(dp[i - 1][j] + gap, 9), 1),
+                (round(dp[i][j - 1] + gap, 9), 2),
+            ]
+            dp[i][j], bt[i][j] = max(opts, key=lambda o: (o[0], -o[1]))
+    ia, ib = [], []
+    i, j = m, n
+    while i or j:
+        move = bt[i][j]
+        if move == 0:
+            ia.append(i - 1)
+            ib.append(j - 1)
+            i, j = i - 1, j - 1
+        elif move == 1:
+            ia.append(i - 1)
+            ib.append(None)
+            i -= 1
+        else:
+            ia.append(None)
+            ib.append(j - 1)
+            j -= 1
+    return ia[::-1], ib[::-1]
+
+
+def align_forms(
+    forms: Mapping[str, Sequence[str]],
+    costs: ChangeCosts | None = None,
+    tree: Tree | None = None,
+    gap: float = -1.0,
+) -> dict[str, list[str]]:
+    """Align one group of forms progressively along ``tree``; gaps are :data:`GAP`.
+
+    Profiles are joined from the innermost branches out (the languages of a
+    branch in their stated order), and two profiles are aligned column
+    against column by the mean similarity of their segments. Units align on
+    their nucleus. Without a tree the languages are taken in sorted order.
+    """
+    costs = costs or ChangeCosts()
+    tree = tree if tree is not None else tuple(sorted(forms))
+
+    def build(node: Tree) -> tuple[list[str], list[list[str]]] | None:
+        if isinstance(node, str):
+            if node not in forms or not forms[node]:
+                return None
+            return [node], [[s] for s in forms[node]]
+        acc = None
+        for child in node:
+            sub = build(child)
+            if sub is None:
+                continue
+            if acc is None:
+                acc = sub
+                continue
+            (la, pa), (lb, pb) = acc, sub
+            ia, ib = _profile_align(pa, pb, costs, gap)
+            cols = [
+                (pa[x] if x is not None else [GAP] * len(la))
+                + (pb[y] if y is not None else [GAP] * len(lb))
+                for x, y in zip(ia, ib, strict=True)
+            ]
+            acc = (la + lb, cols)
+        return acc
+
+    extra = [lang for lang in sorted(forms) if lang not in tree_languages(tree)]
+    root = build(tuple([tree] + extra) if extra else tree)
+    if root is None:
+        return {}
+    langs, cols = root
+    return {lang: [c[k] for c in cols] for k, lang in enumerate(langs)}
+
+
+def column_environments(aligned: Mapping[str, Sequence[str]], costs: ChangeCosts) -> list[str]:
+    """One environment label per column, read from the aligned forms alone.
+
+    A column's type (vowel or consonant) is the majority of its segments. A
+    consonant column is labelled by what precedes it (``#``, ``V``, ``C``)
+    and follows it (``#``, ``C``, a front vowel ``F``, another vowel
+    ``B``); a vowel column by stress (``S`` if the majority of the forms
+    with a stress mark have it at this column, else ``U``), ``K`` if two
+    consonant columns follow or precede it, and what follows (``#``, a
+    nasal ``N``, another consonant ``C``, a vowel ``V``).
+    """
+    langs = list(aligned)
+    n = max((len(v) for v in aligned.values()), default=0)
+    cols = [[aligned[lang][i] for lang in langs if aligned[lang][i] != GAP] for i in range(n)]
+
+    def vowel(i: int) -> bool:
+        vs = [costs.is_vowel(s) for s in cols[i]]
+        return sum(vs) * 2 >= len(vs) if vs else False
+
+    def front(i: int) -> bool:
+        fs = [("front" in costs.features(s) and "open" not in costs.features(s)) for s in cols[i]]
+        return sum(fs) * 2 > len(fs)
+
+    def nasal(i: int) -> bool:
+        fs = ["nasal" in costs.features(s) for s in cols[i]]
+        return sum(fs) * 2 > len(fs)
+
+    marked = [lang for lang in langs if any(STRESS in s for s in aligned[lang])]
+    envs = []
+    for i in range(n):
+        right = i + 1 if i + 1 < n else None
+        left = i - 1 if i > 0 else None
+        if vowel(i):
+            votes = sum(STRESS in aligned[lang][i] for lang in marked)
+            stress = "S" if marked and votes * 2 > len(marked) else "U"
+            r = "#" if right is None else ("V" if vowel(right) else "N" if nasal(right) else "C")
+            cluster = (i + 2 < n and not vowel(i + 1) and not vowel(i + 2)) or (
+                i >= 2 and not vowel(i - 1) and not vowel(i - 2)
+            )
+            envs.append(f"V{stress}{'K' if cluster else ''}_{r}")
+        else:
+            lft = "#" if left is None else ("V" if vowel(left) else "C")
+            r = "#" if right is None else (("F" if front(right) else "B") if vowel(right) else "C")
+            envs.append(f"C{lft}_{r}")
+    return envs
+
+
+# -- correspondences --------------------------------------------------------
+
+
+@dataclass
+class Correspondence:
+    """One tuple of segments across the languages, with its evidence."""
+
+    values: tuple[str | None, ...]
+    environments: Counter = field(default_factory=Counter)
+    attestations: list[tuple[str, int]] = field(default_factory=list)  # (group id, column)
+
+    @property
+    def support(self) -> int:
+        return len(self.attestations)
+
+    @property
+    def present(self) -> int:
+        return sum(v is not None for v in self.values)
+
+
+@dataclass
+class SetGroup:
+    """Correspondences taken to continue one proto-segment."""
+
+    head: tuple[str | None, ...]
+    members: list[tuple[tuple[str | None, ...], str]] = field(
+        default_factory=list
+    )  # (values, relation)
+    ambiguous: list[tuple[str | None, ...]] = field(default_factory=list)
+    proto: str | None = None
+    cost: float = 0.0
+
+    def tuples(self) -> list[tuple[str | None, ...]]:
+        return [self.head] + [m for m, _ in self.members]
+
+    def voters(self) -> list[tuple[str | None, ...]]:
+        """The correspondences that decide the proto-segment: all but those
+        attached only because a language is missing (a correspondence
+        without a language says nothing about what it would show)."""
+        return [self.head] + [m for m, rel in self.members if rel != "missing"]
+
+
+@dataclass
+class CorrespondenceAnalysis:
+    """The aligned groups, their correspondences, the set groups and proto-forms."""
+
+    languages: list[str]
+    aligned: dict[str, dict[str, list[str]]]
+    environments: dict[str, list[str]]
+    correspondences: dict[tuple[str | None, ...], Correspondence]
+    groups: list[SetGroup]
+    splits: dict[str, list[tuple[str, str]]]
+    contrasts: int
+    group_of: dict[tuple[str | None, ...], int]
+    proto_forms: dict[str, list[str]]
+
+    def column_proto(self, group_id: str, column: int) -> str:
+        return self.groups[self.group_of[self.column_values(group_id, column)]].proto
+
+    def column_values(self, group_id: str, column: int) -> tuple[str | None, ...]:
+        al = self.aligned[group_id]
+        return tuple(plain(al[lang][column]) if lang in al else None for lang in self.languages)
+
+
+def collect_correspondences(
+    form_groups: Mapping[str, Mapping[str, Sequence[str]]],
+    languages: Sequence[str],
+    costs: ChangeCosts | None = None,
+    tree: Tree | None = None,
+) -> tuple[dict, dict, dict]:
+    """Align every group along ``tree`` and collect its columns' correspondences."""
+    costs = costs or ChangeCosts()
+    tree = tree if tree is not None else tuple(languages)
+    aligned, envs = {}, {}
+    corr: dict[tuple[str | None, ...], Correspondence] = {}
+    for gid in sorted(form_groups):
+        forms = {lang: list(f) for lang, f in form_groups[gid].items() if f}
+        if not forms:
+            continue
+        al = align_forms(forms, costs, tree)
+        aligned[gid] = al
+        envs[gid] = column_environments(al, costs)
+        for i, env in enumerate(envs[gid]):
+            values = tuple(plain(al[lang][i]) if lang in al else None for lang in languages)
+            c = corr.setdefault(values, Correspondence(values))
+            c.environments[env] += 1
+            c.attestations.append((gid, i))
+    return aligned, envs, corr
+
+
+def known_splits(
+    corr: Mapping[tuple, Correspondence], languages: Sequence[str], min_support: int = 2
+) -> dict[str, set[tuple[str, str]]]:
+    """Value pairs of one language in complementary distribution, all else equal."""
+    out: dict[str, set[tuple[str, str]]] = {lang: set() for lang in languages}
+    for k, lang in enumerate(languages):
+        by_rest: dict[tuple, list[Correspondence]] = {}
+        for values, c in corr.items():
+            if values[k] is None or values[k] == GAP or c.support < min_support:
+                continue
+            rest = values[:k] + values[k + 1 :]
+            if sum(v is not None for v in rest) < 2:
+                continue
+            by_rest.setdefault(rest, []).append(c)
+        for cs in by_rest.values():
+            for i, a in enumerate(cs):
+                for b in cs[i + 1 :]:
+                    if not set(a.environments) & set(b.environments):
+                        out[lang].add(tuple(sorted((a.values[k], b.values[k]))))
+    return out
+
+
+def _fits(
+    s: tuple, h: tuple, langs: Sequence[str], splits: Mapping[str, set], max_gaps: int = 1
+) -> str | None:
+    """The relation by which ``s`` fits head ``h``, or None."""
+    relation, shared, gaps = "missing", 0, 0
+    for k, (a, b) in enumerate(zip(s, h, strict=True)):
+        if a is None or b is None:
+            continue
+        if a == b:
+            shared += a != GAP
+            continue
+        if GAP in (a, b):
+            gaps += 1
+            relation = "gap" if relation == "missing" else relation
+            continue
+        if tuple(sorted((a, b))) in splits[langs[k]]:
+            relation = "split"
+            continue
+        return None
+    need = 2 if relation != "missing" else min(2, sum(v not in (None, GAP) for v in s))
+    return relation if gaps <= max_gaps and shared >= need else None
+
+
+@cache
+def costs_for(env: str, costs: ChangeCosts) -> ChangeCosts:
+    """The costs that apply in an environment (epenthesis next to a cluster)."""
+    return costs.epenthetic() if env.startswith("V") and "K" in env.split("_")[0] else costs
+
+
+def _table(
+    tree: Tree, values: tuple, languages: tuple, candidates: tuple, costs: ChangeCosts
+) -> tuple[float, ...]:
+    t = sankoff(tree, dict(zip(languages, values, strict=True)), list(candidates), costs)
+    return tuple(t[c] for c in candidates)
+
+
+def _similar(a: tuple, b: tuple) -> bool:
+    """Heads with at least three segments each that agree in half the languages
+    where both have one: a split in some languages, not two unrelated sets."""
+    both = [
+        (x, y) for x, y in zip(a, b, strict=True) if x not in (None, GAP) and y not in (None, GAP)
+    ]
+    full = all(sum(v not in (None, GAP) for v in h) >= 3 for h in (a, b))
+    return full and bool(both) and 2 * sum(x == y for x, y in both) >= len(both)
+
+
+def assign_proto(
+    group: SetGroup,
+    corr: Mapping[tuple, Correspondence],
+    languages: Sequence[str],
+    tree: Tree,
+    costs: ChangeCosts,
+) -> tuple[str, float, dict[str, float]]:
+    """The proto-segment minimising the summed cost of the group's voting attestations."""
+    keys = group.voters()
+    cands = sorted({v for k in keys for v in k if v is not None})
+    if GAP not in cands:
+        cands.append(GAP)
+    total = {s: 0.0 for s in cands}
+    for k in keys:
+        for env, n in corr[k].environments.items():
+            table = _table(tree, k, tuple(languages), tuple(cands), costs_for(env, costs))
+            for s, x in zip(cands, table, strict=True):
+                total[s] += n * x
+    votes = Counter(v for k in keys for v in k if v is not None for _ in range(corr[k].support))
+    best = min(cands, key=lambda s: (round(total[s], 9), -votes[s], s))
+    return best, total[best], total
+
+
+def group_correspondences(
+    corr: Mapping[tuple, Correspondence],
+    languages: Sequence[str],
+    tree: Tree,
+    costs: ChangeCosts | None = None,
+    min_support: int = 2,
+    complementary_slack: float = 1.0,
+) -> tuple[list[SetGroup], dict, int]:
+    """Merge correspondences into set groups and give each its proto-segment."""
+    costs = costs or ChangeCosts()
+    splits = known_splits(corr, languages, min_support)
+    order = sorted(corr, key=lambda v: (-corr[v].present, -corr[v].support, str(v)))
+    groups: list[SetGroup] = []
+    own: dict[tuple, str] = {}
+
+    def own_proto(values: tuple) -> str:
+        if values not in own:
+            own[values] = assign_proto(SetGroup(values), corr, languages, tree, costs)[0]
+        return own[values]
+
+    for values in order:
+        fits = []
+        for gi, g in enumerate(groups):
+            rel = _fits(values, g.head, languages, splits)
+            if rel == "gap" and own_proto(values) != own_proto(g.head):
+                rel = None  # the gap changes what the set points to: not a mere loss
+            if rel is not None:
+                hc = corr[g.head]
+                shared_env = sum(
+                    min(corr[values].environments[e], hc.environments[e]) for e in hc.environments
+                )
+                fits.append(((-hc.present, -hc.support, -shared_env, gi), gi, rel))
+        if not fits:
+            groups.append(SetGroup(values))
+            continue
+        fits.sort()
+        _, gi, rel = fits[0]
+        groups[gi].members.append((values, rel))
+        if len({groups[g].head for _, g, _ in fits}) > 1:
+            groups[gi].ambiguous.append(values)
+    for g in groups:
+        g.proto, g.cost, _ = assign_proto(g, corr, languages, tree, costs)
+
+    def envs(g: SetGroup) -> set[str]:
+        return {e for k in g.tuples() for e in corr[k].environments}
+
+    def support(g: SetGroup) -> int:
+        return sum(corr[k].support for k in g.tuples())
+
+    def is_vowel(g: SetGroup) -> bool:
+        vs = [costs.is_vowel(v) for v in g.head if v]
+        return sum(vs) * 2 >= len(vs) if vs else False
+
+    contrasts = 0
+    merged = True
+    while merged:
+        merged = False
+        live = [g for g in groups if support(g) >= min_support]
+        best = None
+        for i, a in enumerate(live):
+            for b in live[i + 1 :]:
+                if is_vowel(a) != is_vowel(b) or a.proto == GAP or b.proto == GAP:
+                    continue
+                if envs(a) & envs(b) or not _similar(a.head, b.head):
+                    continue
+                big, small = (a, b) if support(a) >= support(b) else (b, a)
+                union = SetGroup(
+                    big.head, big.members + [(small.head, "complementary")] + small.members
+                )
+                proto, cost, _ = assign_proto(union, corr, languages, tree, costs)
+                extra = cost - big.cost - small.cost
+                fits = proto == big.proto and extra <= complementary_slack * support(small) + 1e-9
+                if fits and (best is None or extra < best[0]):
+                    best = (extra, big, small, union, cost)
+        if best is not None:
+            _, big, small, union, cost = best
+            big.members = union.members
+            big.ambiguous += small.ambiguous
+            big.cost = cost
+            groups.remove(small)
+            merged = True
+    # minimal contrasts: recurrent heads that differ in one language only and
+    # share an environment (so neither gap, split nor complementarity joins them)
+    rec = [g for g in groups if support(g) >= min_support]
+    for i, a in enumerate(rec):
+        for b in rec[i + 1 :]:
+            diff = [
+                k
+                for k, (x, y) in enumerate(zip(a.head, b.head, strict=True))
+                if x is not None and y is not None and x != y
+            ]
+            if len(diff) == 1 and envs(a) & envs(b):
+                contrasts += 1
+    return groups, {k: sorted(v) for k, v in splits.items()}, contrasts
+
+
+def reconstruct_by_correspondences(
+    form_groups: Mapping[str, Mapping[str, Sequence[str]]],
+    tree: Tree,
+    costs: ChangeCosts | None = None,
+    min_support: int = 2,
+    complementary_slack: float = 1.0,
+) -> CorrespondenceAnalysis:
+    """Reconstruct every group's proto-form from the set groups of its columns.
+
+    ``tree`` names the languages (nested tuples, one tuple per independent
+    branch). The stressed column's proto-vowel carries the stress mark.
+    """
+    costs = costs or ChangeCosts()
+    languages = tree_languages(tree)
+    aligned, envs, corr = collect_correspondences(form_groups, languages, costs, tree)
+    groups, splits, contrasts = group_correspondences(
+        corr, languages, tree, costs, min_support, complementary_slack
+    )
+    group_of = {k: gi for gi, g in enumerate(groups) for k in g.tuples()}
+    protos: dict[str, list[str]] = {}
+    for gid, al in aligned.items():
+        out = []
+        for i, env in enumerate(envs[gid]):
+            values = tuple(plain(al[lang][i]) if lang in al else None for lang in languages)
+            p = groups[group_of[values]].proto
+            if p == GAP:
+                continue
+            out.append(STRESS + p if env.startswith("VS") and costs.is_vowel(p) else p)
+        protos[gid] = out
+    return CorrespondenceAnalysis(
+        languages, aligned, envs, corr, groups, splits, contrasts, group_of, protos
+    )
+
+
+def reconstruct_by_columns(
+    forms: Mapping[str, Sequence[str]], tree: Tree, costs: ChangeCosts | None = None
+) -> list[str]:
+    """The same criteria applied to each column of one group alone (no pooling)."""
+    costs = costs or ChangeCosts()
+    languages = tree_languages(tree)
+    al = align_forms({k: list(v) for k, v in forms.items() if v}, costs, tree)
+    env = column_environments(al, costs)
+    out = []
+    for i, e in enumerate(env):
+        leaves = {lang: (plain(al[lang][i]) if lang in al else None) for lang in languages}
+        cands = sorted({v for v in leaves.values() if v is not None} | {GAP})
+        table = sankoff(tree, leaves, cands, costs_for(e, costs))
+        votes = Counter(v for v in leaves.values() if v is not None)
+        p = min(cands, key=lambda s: (round(table[s], 9), -votes[s], s))
+        if p != GAP:
+            out.append(STRESS + p if e.startswith("VS") and costs.is_vowel(p) else p)
+    return out
