@@ -112,3 +112,4 @@ venv.bak/
 
 # induction benchmark outputs (may contain Index Diachronica rules; never commit)
 bench/induction/out/
+bench/reconstruction/out/

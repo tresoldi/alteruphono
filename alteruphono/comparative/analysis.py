@@ -150,7 +150,8 @@ def _feature_weighted_cost(a: str, b: str, system_name: str | None = None) -> fl
     if a_is_vowel != b_is_vowel:
         return -2.0
 
-    dist = sys.sound_distance(feats_a, feats_b)
+    # rounded: the distance sums over a set, so its last bits follow hash order
+    dist = round(sys.sound_distance(feats_a, feats_b), 9)
     # Convert distance [0, 1] to score [-1, 1]: score = 1 - 2*dist
     return 1.0 - 2.0 * dist
 
@@ -191,7 +192,7 @@ def multi_align(
                 if val is not None:
                     sounds_at_pos.append(val)
             if sounds_at_pos:
-                best = max(set(sounds_at_pos), key=sounds_at_pos.count)
+                best = max(sorted(set(sounds_at_pos)), key=sounds_at_pos.count)  # sorted: no hash-order ties
                 consensus.append(best)
 
         new_aligned_ref, new_aligned_k, _ = needleman_wunsch(

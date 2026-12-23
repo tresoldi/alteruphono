@@ -7,11 +7,21 @@ from alteruphono.comparative.analysis import (
     CorrespondenceSet,
     needleman_wunsch,
 )
+from alteruphono.comparative.correspondence import (
+    ChangeCosts,
+    CorrespondenceAnalysis,
+    reconstruct_by_columns,
+    reconstruct_by_correspondences,
+)
 from alteruphono.comparative.reconstruction import reconstruct_proto
 
 __all__ = [
+    "ChangeCosts",
     "ComparativeAnalysis",
+    "CorrespondenceAnalysis",
     "CorrespondenceSet",
     "needleman_wunsch",
+    "reconstruct_by_columns",
+    "reconstruct_by_correspondences",
     "reconstruct_proto",
 ]
