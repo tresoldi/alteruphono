@@ -382,6 +382,9 @@ typedef struct cand {
     const char *alt_rule; /* I4: an output read at an earlier stage that fits as well (not taken) */
     size_t *alt_tied;     /* its tying positions, ascending */
     size_t alt_ntied;
+    strvec pgained;       /* I4: training sets it derives in full at its placement */
+    size_t *rivals;       /* other-kind candidates deriving one of the same sets in full */
+    size_t nrivals;
 } cand;
 
 typedef struct occurrence {
@@ -436,6 +439,8 @@ void ap_induction_free(ap_induction *ind)
         score_free(&ind->cands[i].held);
         free(ind->cands[i].mem);
         free(ind->cands[i].alt_tied);
+        sv_free(&ind->cands[i].pgained);
+        free(ind->cands[i].rivals);
         if (ind->cands[i].pl != NULL) {
             free(ind->cands[i].pl->tied);
             free(ind->cands[i].pl->order);
@@ -2501,6 +2506,70 @@ static ap_status placed_scores(ap_context *ctx, const ap_cascade *given, const c
 }
 
 /* one set's score with the rule at position k */
+/* the training sets the rule, inserted before law k, derives in full */
+static ap_status placed_gained(ap_context *ctx, const ap_cascade *given, const ap_cascade *empty, const char *rule,
+                               const row *rows, size_t nr, size_t k, strvec *out)
+{
+    size_t n = ap_cascade_count(given), i;
+    ap_cascade *cc = NULL;
+    step *buf = (step *)malloc((n + 1) * sizeof(step));
+    ap_status st = buf == NULL ? AP_ERR_OOM : candidate_cascade(ctx, rule, "candidate", &cc);
+    if (st != AP_OK && st != AP_ERR_OOM) {
+        st = AP_OK; /* not placeable: no sets */
+        nr = 0;
+    }
+    for (i = 0; st == AP_OK && i < nr; i++) {
+        cscore sc;
+        st = place_score(ctx, given, cc, empty, &rows[i], 1, k, buf, &sc);
+        if (st == AP_OK && sc.gained && !sv_push(out, rows[i].id)) {
+            st = AP_ERR_OOM;
+        }
+    }
+    ap_cascade_free(cc);
+    free(buf);
+    return st;
+}
+
+/* Rivals: candidates of another kind that derive in full one of the same
+ * training sets (at the placement when placed, else after the last law), so
+ * that each alone accounts for that set's whole residue. Kinds stay side by
+ * side; this only links them. */
+static const strvec *full_sets(const cand *c)
+{
+    return c->pl != NULL && c->pl->tied != NULL ? &c->pgained : &c->train.gained;
+}
+
+static ap_status find_rivals(ap_induction *ind)
+{
+    size_t i, j, a, b;
+    for (i = 0; i < ind->ncands; i++) {
+        cand *c = &ind->cands[i];
+        const strvec *g = full_sets(c);
+        for (j = 0; j < ind->ncands; j++) {
+            const cand *d = &ind->cands[j];
+            const strvec *h = full_sets(d);
+            int shared = 0;
+            if (j == i || d->kind == c->kind) {
+                continue;
+            }
+            for (a = 0; a < g->n && !shared; a++) {
+                for (b = 0; b < h->n && !shared; b++) {
+                    shared = strcmp(g->items[a], h->items[b]) == 0;
+                }
+            }
+            if (shared) {
+                size_t *t = (size_t *)realloc(c->rivals, (c->nrivals + 1) * sizeof(size_t));
+                if (t == NULL) {
+                    return AP_ERR_OOM;
+                }
+                c->rivals = t;
+                c->rivals[c->nrivals++] = j;
+            }
+        }
+    }
+    return AP_OK;
+}
+
 static ap_status row_score(ap_context *ctx, const ap_cascade *given, const char *rule, const ap_cascade *empty,
                            const row *r, size_t k, step *buf, cscore *sc)
 {
@@ -4037,6 +4106,10 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
         for (i = 0; st == AP_OK && i < ind->ncands; i++) {
             st = place_candidate(ctx, cascade, empty, &ind->cands[i], train_rows, ntrain_rows, test_rows, ntest_rows,
                                  i < o.reorder_top, o.max_reorder);
+            if (st == AP_OK && ind->cands[i].pl != NULL && ind->cands[i].pl->tied != NULL) {
+                st = placed_gained(ctx, cascade, empty, ind->cands[i].pub.rule, train_rows, ntrain_rows,
+                                   ind->cands[i].pl->pub.position, &ind->cands[i].pgained);
+            }
             if (st == AP_OK && ind->cands[i].pl != NULL) {
                 ind->cands[i].pl->pub.end_rule = ind->cands[i].end_rule;
                 ind->cands[i].pl->pub.alt_rule = ind->cands[i].alt_rule;
@@ -4048,6 +4121,7 @@ ap_status ap_induce(ap_context *ctx, const ap_cascade *cascade, const ap_reflex_
             goto done;
         }
     }
+    st = find_rivals(ind);
 
 done:
     bcache_free(&bc);
@@ -4227,6 +4301,20 @@ ap_status ap_induction_candidate_tied_position(const ap_induction *ind, size_t i
         return AP_ERR_INVALID_ARGUMENT;
     }
     *position = ind->cands[index].pl->tied[tie];
+    return AP_OK;
+}
+
+size_t ap_induction_candidate_rival_count(const ap_induction *ind, size_t index)
+{
+    return ind == NULL || index >= ind->ncands ? 0 : ind->cands[index].nrivals;
+}
+
+ap_status ap_induction_candidate_rival(const ap_induction *ind, size_t index, size_t rival, size_t *other)
+{
+    if (ind == NULL || other == NULL || index >= ind->ncands || rival >= ind->cands[index].nrivals) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *other = ind->cands[index].rivals[rival];
     return AP_OK;
 }
 

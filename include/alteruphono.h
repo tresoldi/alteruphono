@@ -485,6 +485,14 @@ typedef struct ap_induce_reordering {
     int has_held_out;
     size_t direct;            /* of them, interacting with the candidate itself */
 } ap_induce_reordering;
+/* Rivals: candidates of another kind that derive in full one of the same
+ * training sets as this one (at their placements when placed, else after the
+ * last law), so that each alone accounts for that set's residue. Kinds are
+ * never ranked against each other; this links them. Indices into the
+ * candidate list, ascending. */
+AP_API size_t ap_induction_candidate_rival_count(const ap_induction *induction, size_t index);
+AP_API ap_status ap_induction_candidate_rival(
+    const ap_induction *induction, size_t index, size_t rival, size_t *other);
 /* Tying position `tie` (0..alt_tied-1) of the candidate's alternative reading. */
 AP_API ap_status ap_induction_candidate_alt_tied_position(
     const ap_induction *induction, size_t index, size_t tie, size_t *position);

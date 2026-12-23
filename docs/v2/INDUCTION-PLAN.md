@@ -605,6 +605,14 @@ Results (`docs/v2/bench/induction-I4.md`; development numbers):
 
 ## 7. Python, records and docs
 
+Done (2026-12-23): `Candidate.rivals` (C:
+`ap_induction_candidate_rival_count`, `ap_induction_candidate_rival`) links
+candidates of another kind that derive in full one of the same training
+sets, at their placements when placed. Induction records with any
+non-default option are schema 1.1.0, with the options, and per candidate the
+kind, members, rivals and placement (`docs/INTERCHANGE.md`); records with
+the defaults are unchanged. Benchmark rows are identical, and no slower.
+
 - `induce_laws(..., kinds=..., environments=..., placement=...,
   reorder=..., max_reorder=8)`. The defaults are C3's. With them the
   output is byte-identical to today's, checked against the oracle.

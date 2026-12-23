@@ -4,6 +4,15 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Induction records and rivals (docs/v2/INDUCTION-PLAN.md §7)
+- `Candidate.rivals` (C: `ap_induction_candidate_rival_count`, `ap_induction_candidate_rival`):
+  candidates of another kind that derive in full one of the same training sets, at their
+  placements when placed. Symmetric; it ranks nothing.
+- `record_induction` with any non-default option writes schema 1.1.0: the payload's
+  `options`, and per candidate `kind`, `members`, `rivals` and `placement` (with the
+  re-ordering, `end_rule` and `alt_rule`). With the defaults the record is 1.0.0 and
+  unchanged. `validate` rejects rivals of the same kind. `INDUCTION_EXTENDED_VERSION`.
+
 ### Placing induced laws in the chronology (docs/v2/INDUCTION-PLAN.md, I4)
 - `induce_laws(..., place=True)` and `ap_induce_options.place`: every candidate is tried
   before each law of the cascade, and candidates are ranked by their best placed score.

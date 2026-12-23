@@ -232,6 +232,26 @@ int main(void)
         }
         CHECK(found);
         CHECK(i == 0 || ap_induction_candidate_count(ind) > 1); /* the parts are there too */
+        /* rivals: of another kind, symmetric, in range */
+        for (i = 0; i < ap_induction_candidate_count(ind); i++) {
+            size_t r, other = 0, back, nb;
+            int seen;
+            for (r = 0; r < ap_induction_candidate_rival_count(ind, i); r++) {
+                CHECK(ap_induction_candidate_rival(ind, i, r, &other) == AP_OK);
+                CHECK(other < ap_induction_candidate_count(ind) && other != i);
+                CHECK(ap_induction_candidate_kind(ind, other) != ap_induction_candidate_kind(ind, i));
+                nb = ap_induction_candidate_rival_count(ind, other);
+                seen = 0;
+                for (back = 0; back < nb; back++) {
+                    size_t x = 0;
+                    CHECK(ap_induction_candidate_rival(ind, other, back, &x) == AP_OK);
+                    seen |= x == i;
+                }
+                CHECK(seen);
+            }
+            CHECK(ap_induction_candidate_rival(ind, i, r, &other) == AP_ERR_INVALID_ARGUMENT);
+        }
+        CHECK(ap_induction_candidate_rival_count(ind, ap_induction_candidate_count(ind)) == 0);
         ap_induction_free(ind);
         ind = NULL;
         /* without the kind, the run is not formed: C3's candidates only */

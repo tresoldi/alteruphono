@@ -219,6 +219,11 @@ class Candidate:
     tied: int = 1  # environments for this correspondence with the same training score as the best
     members: tuple[Member, ...] = ()  # a merged law's correspondences (I2); () otherwise
     placement: Placement | None = None  # with place (I4)
+    # indices into Induction.candidates of candidates of another kind that
+    # derive in full one of the same training sets (at their placements when
+    # placed): each alone accounts for that set's residue. Kinds are never
+    # ranked against each other; this links them.
+    rivals: tuple[int, ...] = ()
 
     @property
     def kind(self) -> str:
@@ -361,7 +366,7 @@ def induce_laws(
     result = Induction(cascade.name, trains, tests, train_regular, test_regular, examined=examined)
     directions: dict[tuple[str, str], tuple[float, float] | None] = {}
     labels = [law.label for law in cascade.laws]
-    for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems, plc in cands:
+    for rule, x, y, left, right, gen, tied, support, train, held, envs, _kind, mems, plc, rivals in cands:
         if mems or " " in x or " " in y:  # the change model scores one segment pair only
             direction = None
         else:
@@ -371,7 +376,7 @@ def induce_laws(
         result.candidates.append(Candidate(
             Law(rule, id=f"induced:{x}>{y}"), (x, y), left, right, gen, support, Score(*train),
             None if held is None else Score(*held), direction, tied,
-            tuple(Member((d, a), t, h) for d, a, t, h in mems), _placement(plc, labels)))
+            tuple(Member((d, a), t, h) for d, a, t, h in mems), _placement(plc, labels), rivals))
     result.uninduced = [((x, y), support) for x, y, support in uninduced]
     return result
 
