@@ -2580,7 +2580,8 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     size_t n = ap_cascade_count(given), olen, nm = 0, m, v, g, bpos, bties, bfirst = 0;
     char *mem[16], *pre = NULL, *post = NULL, *cur = NULL;
     int set, changed = 0;
-    cscore bbest, gbase, obest;
+    cscore bbest, gbase, obest, *gat = NULL;
+    size_t *btied = NULL, bt;
     ap_cascade *empty = NULL;
     step *buf = NULL;
     ap_status st = AP_OK;
@@ -2624,7 +2625,7 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     strcpy(post, out + olen);
     memcpy(pre, rule, (size_t)(out - rule));
     pre[out - rule] = '\0';
-    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties, &bfirst, NULL);
+    st = placed_scores(ctx, given, rule, rows, nr, &bpos, &bbest, &bties, &bfirst, &btied);
     obest = bbest;
     if (st != AP_OK || bbest.removed == 0) {
         goto out;
@@ -2637,14 +2638,23 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
     }
     for (m = 0; st == AP_OK && m < nm; m++) {
         char *win = NULL;
-        size_t nwin = 0, wpos = 0, wties = 0, wfirst = 0;
+        size_t nwin = 0, wpos = 0, wfirst = 0;
         cscore wbest;
-        /* a training set the current rule improves at its best position */
+        /* a training set the current rule improves at its earliest tying
+         * position, and its score there at each tying position */
         for (g = 0; st == AP_OK && g < nr; g++) {
             st = row_score(ctx, given, cur, empty, &rows[g], bfirst, buf, &gbase);
             if (st == AP_OK && gbase.removed > gbase.created) {
                 break;
             }
+        }
+        free(gat);
+        gat = (cscore *)malloc((bties ? bties : 1) * sizeof(cscore));
+        if (st == AP_OK && gat == NULL) {
+            st = AP_ERR_OOM;
+        }
+        for (bt = 0; st == AP_OK && g < nr && bt < bties; bt++) {
+            st = row_score(ctx, given, cur, empty, &rows[g], btied[bt], buf, &gat[bt]);
         }
         for (v = 0; st == AP_OK && g < nr && v < inventory->n; v++) {
             const char *y = inventory->items[v];
@@ -2663,8 +2673,18 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
                 st = AP_ERR_OOM;
                 break;
             }
-            st = row_score(ctx, given, vr, empty, &rows[g], bfirst, buf, &vrow);
-            if (st == AP_OK && cscore_cmp(&vrow, &gbase) <= 0) {
+            {
+                int fits = 0; /* the variant does as well on the set at some tying position */
+                for (bt = 0; st == AP_OK && bt < bties && !fits; bt++) {
+                    st = row_score(ctx, given, vr, empty, &rows[g], btied[bt], buf, &vrow);
+                    fits = st == AP_OK && gat[bt].removed > gat[bt].created && cscore_cmp(&vrow, &gat[bt]) <= 0;
+                }
+                if (!fits) {
+                    free(vr);
+                    continue;
+                }
+            }
+            if (st == AP_OK) {
                 st = placed_scores(ctx, given, vr, rows, nr, &vpos, &vbest, &vties, &vfirst, NULL);
                 if (st == AP_OK && vbest.removed > 0 && cscore_cmp(&vbest, &bbest) <= 0) {
                     /* judged on the score alone: fitting fewer positions is a
@@ -2680,7 +2700,6 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
                         }
                         nwin = 1;
                         wbest = vbest;
-                        wties = vties;
                         wpos = vpos;
                         wfirst = vfirst;
                     } else if (cmpw == 0) {
@@ -2700,10 +2719,14 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
                 st = AP_ERR_OOM;
             }
             bbest = wbest;
-            bties = wties;
             bpos = wpos;
             bfirst = wfirst;
             changed = 1;
+            free(btied);
+            btied = NULL;
+            if (st == AP_OK) {
+                st = placed_scores(ctx, given, cur, rows, nr, &bpos, &bbest, &bties, &bfirst, &btied);
+            }
         }
         free(win);
     }
@@ -2741,6 +2764,8 @@ static ap_status earlier_output(ap_context *ctx, const ap_cascade *given, ap_ind
         }
     }
 out:
+    free(btied);
+    free(gat);
     for (m = 0; m < nm; m++) {
         free(mem[m]);
     }
