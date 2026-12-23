@@ -28,6 +28,12 @@ All notable changes to AlteruPhono will be documented in this file.
   degemination); such patterns merge only among themselves. Fixes the grouping of the
   stage environments by stage. Placed full@3 313 to 318 (dev), 312 to 315 (eval)
   (`docs/v2/bench/induction-I4focus.md`).
+- The output at every stage: with `place`, a candidate's output segments are tried as the
+  segments the later laws turn into them. A variant that scores better is taken
+  (`Placement.end_rule` keeps the end reading); one that scores as well, and is unique,
+  is reported as `Placement.alt_rule` with `alt_tied` (C: `ap_induce_placement.alt_rule`,
+  `alt_tied`, `ap_induction_candidate_alt_tied_position`). exact@3 +1 on each split,
+  none lost (`docs/v2/bench/induction-I4out.md`).
 - Defaults unchanged (2000 random tables identical).
 
 ### Multi-segment targets in law induction (docs/v2/INDUCTION-PLAN.md, I3)

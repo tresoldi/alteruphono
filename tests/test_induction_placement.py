@@ -173,3 +173,51 @@ def test_focus_read_at_an_earlier_stage():
     assert c.law.rule == "lː > ʎ" and c.pattern == ("lː", "ʎ")
     assert c.placement.position == 0 and c.placement.train.broken == 0
     assert c.placement.train.gained + ind.train_regular == len(ind.train_sets)
+
+
+def test_output_read_at_an_earlier_stage():
+    # lː > ʎ, then degemination, then ʎ > j: read after the last law the law is
+    # lː > j. lː > ʎ fits as well, so the data do not choose: the end reading
+    # is kept and the earlier one reported beside it, with its positions
+    words = ["bella", "kallo", "olla", "pulla", "sella", "malla", "kala", "pila", "mola", "tela", "lago", "kappa",
+             "rotta", "aʎo", "meʎa"]
+    protos = {f"w{i}": " ".join(w).replace("l l", "lː").replace("p p", "pː").replace("t t", "tː") for i, w in
+              enumerate(words)}
+    true = Cascade("t", [Law("lː > ʎ", id="pal"), Law("C[+long] > @1[-long]", id="degem"), Law("ʎ > j", id="delat")])
+    given = Cascade("g", [Law("C[+long] > @1[-long]", id="degem"), Law("ʎ > j", id="delat")])
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    ind = induce_laws(given, protos, refl, held_out=0.0, place=True)
+    c = ind.candidates[0]
+    assert c.law.rule == "lː > j" and c.placement.end_rule is None
+    assert c.placement.alt_rule == "lː > ʎ" and c.placement.alt_tied == (0,)
+    assert c.placement.position == 0 and c.placement.train.broken == 0
+    assert c.placement.train.gained + ind.train_regular == len(ind.train_sets)
+
+
+def test_output_taken_where_it_scores_better():
+    # with the later law conditioned (ʎ > j before a only), lː > ʎ explains
+    # both the j before a and the ʎ elsewhere; lː > j explains only the first
+    words = ["bella", "kallo", "olla", "pulla", "sello", "mallu", "kala", "pila", "mola", "tela", "lago", "kappa"]
+    protos = {f"w{i}": " ".join(w).replace("l l", "lː").replace("p p", "pː") for i, w in enumerate(words)}
+    true = Cascade("t", [Law("lː > ʎ", id="pal"), Law("C[+long] > @1[-long]", id="degem"),
+                         Law("ʎ > j / _ a", id="delat")])
+    given = Cascade("g", [Law("C[+long] > @1[-long]", id="degem"), Law("ʎ > j / _ a", id="delat")])
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    ind = induce_laws(given, protos, refl, held_out=0.0, place=True)
+    c = next(x for x in ind.candidates if x.pattern == ("lː", "j"))
+    assert c.law.rule.startswith("lː > ʎ") and c.placement.end_rule.startswith("lː > j")
+    assert c.placement.alt_rule is None
+    assert c.placement.train.broken == 0 and c.placement.train.gained + ind.train_regular == len(ind.train_sets)
+
+
+def test_output_kept_where_several_segments_fit():
+    # two later laws turn ʎ and ʝ into j: the earlier output is not fixed by
+    # the data, and the law stays as read after the last law
+    words = ["bella", "kallo", "olla", "pulla", "sella", "malla", "kala", "pila", "mola", "tela", "aʎo", "meʝa"]
+    protos = {f"w{i}": " ".join(w).replace("l l", "lː") for i, w in enumerate(words)}
+    true = Cascade("t", [Law("lː > ʎ", id="pal"), Law("ʎ > j", id="delat"), Law("ʝ > j", id="deaf")])
+    given = Cascade("g", [Law("ʎ > j", id="delat"), Law("ʝ > j", id="deaf")])
+    refl = {s: " ".join(true.derive(p).output) for s, p in protos.items()}
+    ind = induce_laws(given, protos, refl, held_out=0.0, place=True)
+    c = ind.candidates[0]
+    assert c.law.rule == "lː > j" and c.placement.end_rule is None and c.placement.alt_rule is None

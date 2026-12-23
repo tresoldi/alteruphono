@@ -579,6 +579,13 @@ Built as planned, with these departures:
   (eval), none lost; false proposals 130 to 158 (dev). Latin > Spanish
   derived pairs 11/19 (the long l/n palatalisation, on the long
   consonants). The output is still read from the derived forms.
+- The output is read at earlier stages too (`docs/v2/bench/induction-I4out.md`).
+  Taking an earlier output on an equal score proved to be a prior, not
+  evidence (exact matches won and lost evenly), so it is taken only when it
+  scores better (end_rule), and otherwise reported as an alternative
+  reading (alt_rule, with its positions). exact@3 +1 on each split, none
+  lost; alternatives in 14/16 knock-outs, the true law in 4/6. Latin: the
+  j reading, with Penny's lateral palatal beside it at positions 27-34.
 - All positions are scored in one pass per set, reusing the candidate's
   output and the residue where a law left a form unchanged (exact; about
   five times faster than position by position). Not a prefix cache of

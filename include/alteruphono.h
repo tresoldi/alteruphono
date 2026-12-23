@@ -455,6 +455,12 @@ typedef struct ap_induce_placement {
     int has_held_out;
     size_t earlier[4];        /* with law position-1 (zeros at position 0) */
     size_t later[4];          /* with law position (zeros after the last law) */
+    const char *end_rule;     /* the rule with its output as read after the last law, where an
+                                 output read at an earlier stage scored better and was taken
+                                 (else NULL) */
+    const char *alt_rule;     /* an output read at an earlier stage that scores as well: an
+                                 alternative reading the data do not decide against (else NULL) */
+    size_t alt_tied;          /* its tying positions (ap_induction_candidate_alt_tied_position) */
 } ap_induce_placement;
 /* AP_ERR_INVALID_ARGUMENT when the candidate was not placed */
 AP_API ap_status ap_induction_candidate_placement(
@@ -479,6 +485,9 @@ typedef struct ap_induce_reordering {
     int has_held_out;
     size_t direct;            /* of them, interacting with the candidate itself */
 } ap_induce_reordering;
+/* Tying position `tie` (0..alt_tied-1) of the candidate's alternative reading. */
+AP_API ap_status ap_induction_candidate_alt_tied_position(
+    const ap_induction *induction, size_t index, size_t tie, size_t *position);
 AP_API ap_status ap_induction_candidate_reordering(
     const ap_induction *induction, size_t index, ap_induce_reordering *out);
 /* law `slot` (0..count) of the best order: a law index of the cascade, or the
