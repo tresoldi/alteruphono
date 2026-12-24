@@ -46,3 +46,23 @@ are probatio families is for probatio to say.
 
 The proto-language check used here was a crude one: a row in
 `languages.csv` whose ID or name contains "proto". It is a lower bound.
+
+## probatio's reading of this register (its reply of 2026-12-24)
+
+probatio set the register against its own families and reported:
+
+- reconstruction held-out families: Aztecan (`davletshinaztecan`) and
+  Purus (`carvalhopurus`), whose proto-forms the casebook read, were
+  already spent on its side. They can never be a fresh held-out set for
+  an alteruphono method;
+- reconstruction development families: Polynesian (reflexes, and
+  Austronesian proto-forms through `abvd`), Lalo (reflexes) and Sonoran
+  (`lionnetyotonahua`, partly through `utoaztecan`) are seen; Tukanoan
+  and Bizic are unseen, and probatio now reports every figure on those
+  two alone as well;
+- cognate-set task: Sino-Tibetan (`sagartst`) and Aztecan are in this
+  register, so they could not be the held-out set if alteruphono, or a
+  method built on it, were ever scored on cognacy.
+
+probatio will exclude every dataset listed here when it picks a new
+held-out set. So the register must be kept up to date.
