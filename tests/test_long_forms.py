@@ -47,8 +47,8 @@ def _quiet(f, *a, **k):
 
 
 class TestVersions:
-    def test_default_is_version_1(self):
-        assert ChangeCosts().presence == "weighted"
+    def test_default_is_version_2(self):
+        assert ChangeCosts().presence == "counted"
         assert METHOD_VERSIONS == {1: "weighted", 2: "counted"}
 
     def test_versioned(self):
@@ -105,6 +105,24 @@ class TestPresenceCounts:
         forms = _star(m, n)
         kept = reconstruct_by_columns(forms, STAR6[:n], V1) == ["t", "a", "o"]
         assert kept == ((n - m) * 0.8 < m * 2.0)
+
+    @pytest.mark.parametrize(
+        "tree,kept",
+        [
+            (("A", "B", "C", "D"), False),  # s = 3
+            ((("A", "B"), ("C", "D")), False),  # s = 2: kept by version 1
+            (("A", ("B", "C", "D")), True),  # s = 1: a tie keeps it
+            (("A", "B", "C"), False),  # a star of 3: kept by version 1
+            (((("B", "C"), "D"), "A"), True),  # the outgroup: s = 1
+        ],
+    )
+    def test_lone_vowel(self, tree, kept):
+        n = len(tree)
+        langs = "ABCD"[: 4 if n != 3 else 3]
+        forms = {x: ["p", "a", "t"] + (["a"] if x == "A" else []) for x in langs}
+        out = reconstruct_by_columns(forms, tree, V2)
+        assert out == (["p", "a", "t", "a"] if kept else ["p", "a", "t"])
+        assert reconstruct_by_columns(forms, tree, VA) == ["p", "a", "t"]
 
     def test_lone_threshold(self):
         assert lone_threshold(V1) == 2

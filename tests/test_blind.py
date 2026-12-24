@@ -24,6 +24,7 @@ from alteruphono.comparative.correspondence import (
 )
 
 COSTS = ChangeCosts(system_name="ipa")
+COSTS_V1 = ChangeCosts(system_name="ipa", presence="weighted")  # method version 1
 
 
 def _pairs_family():
@@ -110,13 +111,17 @@ def _lone(n: int, extra: str) -> dict[str, list[str]]:
 
 class TestTreeShapeArithmetic:
     """A segment found in one leaf: lost on s sister clades (0.8 each) or
-    inserted once (vowel 2.0, consonant 2.5). Reconstructed iff 0.8 s < cost."""
+    inserted once (vowel 2.0, consonant 2.5). Reconstructed iff 0.8 s < cost.
+
+    This is method version 1 (presence weighted), pinned here; version 2's
+    counts are tested in test_long_forms.py."""
 
     def test_thresholds(self):
-        assert lone_threshold(COSTS) == 2
-        assert lone_threshold(COSTS, COSTS.consonant_insertion) == 3
-        assert lone_threshold(COSTS, COSTS.epenthesis) == 1
-        assert lone_threshold(ChangeCosts(insertion=1.6, deletion=0.8)) == 1  # 2 x 0.8 = 1.6
+        assert lone_threshold(COSTS_V1) == 2
+        assert lone_threshold(COSTS_V1, COSTS_V1.consonant_insertion) == 3
+        assert lone_threshold(COSTS_V1, COSTS_V1.epenthesis) == 1
+        low = ChangeCosts(insertion=1.6, deletion=0.8, presence="weighted")
+        assert lone_threshold(low) == 1  # 2 x 0.8 = 1.6
 
     def test_sister_clades(self):
         assert sister_clades(("A", "B", "C", "D")) == dict.fromkeys("ABCD", 3)
@@ -144,18 +149,18 @@ class TestTreeShapeArithmetic:
     )
     def test_lone_vowel(self, tree, kept):
         n = len(tree_languages(tree))
-        out = reconstruct_by_columns(_lone(n, "a"), tree, COSTS)
+        out = reconstruct_by_columns(_lone(n, "a"), tree, COSTS_V1)
         assert out == (["p", "a", "t", "a"] if kept else ["p", "a", "t"])
 
     def test_lone_consonant(self):
         # s = 3: 2.4 < 2.5, reconstructed; s = 4: 3.2 > 2.5, inserted
-        assert reconstruct_by_columns(_lone(4, "s"), tuple("ABCD"), COSTS)[-1] == "s"
-        assert reconstruct_by_columns(_lone(5, "s"), tuple("ABCDE"), COSTS) == ["p", "a", "t"]
+        assert reconstruct_by_columns(_lone(4, "s"), tuple("ABCD"), COSTS_V1)[-1] == "s"
+        assert reconstruct_by_columns(_lone(5, "s"), tuple("ABCDE"), COSTS_V1) == ["p", "a", "t"]
 
     def test_note_and_warning(self):
         groups = {"g1": _lone(4, "a")}
         with pytest.warns(TreeShapeWarning, match="1 segment"):
-            res = reconstruct_by_correspondences(groups, (("A", "B"), ("C", "D")), COSTS)
+            res = reconstruct_by_correspondences(groups, (("A", "B"), ("C", "D")), COSTS_V1)
         note = res.tree_note
         assert res.proto_forms == {"g1": ["p", "a", "t", "a"]}
         shape = (note.languages, note.internal_nodes, note.max_depth, note.threshold)
@@ -168,7 +173,7 @@ class TestTreeShapeArithmetic:
             warnings.simplefilter("error", TreeShapeWarning)
             for n in (3, 4, 5):
                 groups = {"g1": _lone(n, "a"), "g2": _lone(n, "s")}
-                res = reconstruct_by_correspondences(groups, tuple("ABCDEFG"[:n]), COSTS)
+                res = reconstruct_by_correspondences(groups, tuple("ABCDEFG"[:n]), COSTS_V1)
                 assert res.tree_note.tree_driven == 0
         # a star of 3 keeps the lone vowel, but so would the star: no warning
         assert res.tree_note.lone_columns == 2
@@ -178,9 +183,9 @@ class TestTreeShapeArithmetic:
         tree = (("A", "B"), ("C", "D"))
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", TreeShapeWarning)
-            res = reconstruct_by_correspondences(groups, tree, COSTS)
+            res = reconstruct_by_correspondences(groups, tree, COSTS_V1)
         for gid, forms in groups.items():
-            assert res.proto_forms[gid] == reconstruct_by_columns(forms, tree, COSTS)
+            assert res.proto_forms[gid] == reconstruct_by_columns(forms, tree, COSTS_V1)
 
 
 def _unit_family(n_groups: int, single: int) -> dict:

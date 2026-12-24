@@ -1153,9 +1153,47 @@ does a language sharing no group with any other. A language without a form is
 left out. Ties go to the pair that comes first in the language order (sorted,
 or `languages=`).
 
+**Method versions: whether a column has a proto-segment.** Version 2, the
+default, counts gains and losses: on the tree, a column (or a set group) has a
+proto-segment when keeping one needs no more changes than its absence, each
+gain and each loss one change, a tie keeping the segment (loss is the natural
+direction, and direction only decides between equal counts). Which segment is
+then chosen is unchanged: the weighted parsimony among the attested segments.
+On a star a segment is kept when at least half the languages present have it,
+and a lone segment survives only in a leaf with one sister clade of evidence.
+Version 1, the method as first published, weighs the gap as one more Sankoff
+candidate (a loss 0.8, a gain 2.0 to 2.5), so material in a minority of the
+languages could win and forms ran long (docs/v2/bench/long-forms-diagnosis.md).
+Choose with `version=1` or `version=2` on `reconstruct_by_correspondences`
+and `reconstruct_by_columns`, or `ChangeCosts(presence="weighted")` /
+`"counted"`; version 1 reproduces every earlier output exactly. The results
+behind the change are in docs/v2/bench/long-forms-results.md.
+
+```python
+from alteruphono.comparative import reconstruct_by_columns
+
+forms = {x: ["t", "i", "r", "o"] for x in "ABCD"}
+forms |= {x: ["t", "i", "r", "o", "n", "a"] for x in "EF"}  # a suffix in two of six
+reconstruct_by_columns(forms, tuple("ABCDEF"))             # ['t', 'i', 'r', 'o']
+reconstruct_by_columns(forms, tuple("ABCDEF"), version=1)  # ['t', 'i', 'r', 'o', 'n', 'a']
+```
+
+**Several forms per language.** The reconstruction takes one form per
+language and group (its unit is the correspondence, one value per language at
+a column); a list of forms is refused with a `TypeError`. `select_forms(groups,
+method="medoid")` keeps, for a language with several forms, the one with the
+least mean normalised edit distance to the other languages' forms (ties and
+groups with no other language: the first; `"first"` always takes the first),
+and returns the choices made.
+
+**Groups outside the tree.** A group with forms but none in a language of the
+tree is an error (raised, or recorded with `on_error="record"`); before, it
+took the first set group's proto-segment. A group with no non-empty form is
+skipped.
+
 **Tree shape and lone segments.** The tree decides whether a segment found in
-one language only is reconstructed. With the gap in every other language
-present, reconstructing it costs one loss per sister clade on that language's
+one language only is reconstructed. Under version 1, with the gap in every
+other language present, reconstructing it costs one loss per sister clade on that language's
 path from the root (deletion 0.8 each), leaving it out costs one gain (vowel
 insertion 2.0; 2.5 for a consonant, 1.2 for a vowel breaking a cluster). So
 with s sister clades a lone vowel is reconstructed when 0.8 s < 2.0, s ≤ 2: a
@@ -1164,7 +1202,9 @@ every leaf s = n - 1, so from n = 4 a lone vowel is inserted; a binary tree
 gives a leaf s equal to its depth, and the leaves near the root keep their lone
 segments: the deeper the tree for its number of languages, the longer the
 forms. The F2 tree `((spa, por, cat, fra), ita, ron)` gives Italian and
-Romanian s = 2 and the Western languages s = 5. Reconstruction keeps the tree
+Romanian s = 2 and the Western languages s = 5. Under version 2 the threshold
+is s ≤ 1 for every segment (one loss against one gain is a tie), whatever the
+costs. Reconstruction keeps the tree
 it is given (the defaults are unchanged), and reports instead:
 `CorrespondenceAnalysis.tree_note` (a `TreeNote`: languages, internal nodes,
 depth, `sister_clades` per leaf, the threshold K, the lone columns, how many

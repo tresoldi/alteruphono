@@ -432,3 +432,24 @@ On the F2 data (199 sets): `units={}` gives the default analysis (alignments, se
 
 - The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
 - The Python suite passes: 728 tests and 1 xfail (701 before; 27 new in `tests/test_blind.py`, among them the executed lone-segment arithmetic: a lone vowel kept at s ≤ 2 and inserted at s = 3, a lone consonant kept at s = 3 and inserted at s = 4, the star never warning, and the note leaving the proto-forms equal to `reconstruct_by_columns`).
+
+## N9: method version 2 of the correspondence-set reconstruction (2026-12-24)
+
+probatio's item 1 (long forms) and item 7 (several forms per language). **A new method version, and the new default**: whether a column or a set group has a proto-segment is decided by counting gains and losses (`ChangeCosts.presence = "counted"`); version 1 (`"weighted"`, `version=1`) is the method as before. The change is Python only (`alteruphono/comparative/`); the base is `c9ef458`. Diagnosis `d35d528`, pre-registration `d8989aa` (alone, before any code), version 2 opt-in `809eae0`, scoring and the default change in the commit that adds this section (docs/v2/bench/long-forms-results.md).
+
+| check | base | N9 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `c9ef458` | this commit | **0** differences in every stream (no C change) |
+| F2 blind Proto-Romance with version 1 selected (`romance_blind.py reconstruct --presence weighted`, then `score.py`, Collatinus), with and without `--drop-particle` | | | the 12 output files and the printed statistics **byte-identical**; stderr differs only in the script path and line number of the `TreeShapeWarning` |
+| the nine blind runs of item 2 (`blind_runs.py`, which now passes `--presence weighted`) | | | every output file, `summary.json`, `report.md` and the printed report **byte-identical** |
+| the four item-1 runs E0, B1, B3, B4 under version 1 (`long_forms_runs.py`) | | | output files byte-identical to the same runs at the base |
+
+**Under the new default** the F2 bench changes (that is the point): sets 0.262 → 0.238 against Proto-Romance, 30 → 36 exact (with `--drop-particle` 0.255 → 0.241, 33 → 36); reconstruction sha256 ba4f3b44... (version 1: 9404511b..., as F2 reports).
+
+**One fix in both versions.** A group with forms but none in a language of the tree now raises (or is recorded with `on_error="record"`); it took the first set group's proto-segment. No F2 group is of that kind, so no version-1 output there changes.
+
+### Checks
+
+- The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
+- The Python suite passes: 778 tests and 1 xfail (728 before; 50 new in `tests/test_long_forms.py`: the star rule 2m ≥ n for every m < n ≤ 6 under version 2 and n < 2m under the alternative, version 1's weighted rule unchanged, the lone vowel on five trees, the segment chosen as version 1 wherever version 2 keeps the column, the tree note's threshold and warning, the bench case's 25 declared outputs, the out-of-tree group raised and recorded in both versions, `select_forms`, and the refusal of a list of forms). The version-1 arithmetic tests of `tests/test_blind.py` are pinned to `presence="weighted"`.
+- `minority_material.py`: 25 of 25 outputs as declared.

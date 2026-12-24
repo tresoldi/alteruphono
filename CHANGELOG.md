@@ -4,6 +4,46 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 2 of the correspondence-set reconstruction: presence counted (probatio items 1 and 7)
+**A new method version, and the new default: reconstruction results change.**
+Version 1 stays available and reproduces every earlier output byte for byte, on
+every group with a language of the tree
+(docs/v2/PARITY.md, N9). Diagnosis, pre-registration (committed alone before
+the fix existed) and results: docs/v2/bench/long-forms-diagnosis.md,
+long-forms-prereg.md, long-forms-results.md.
+- Version 2: whether a column (or a set group) has a proto-segment is decided
+  by counting gains and losses on the tree, each one change, a tie keeping the
+  segment; the segment is then chosen as before (directional weighted
+  parsimony among the attested segments, then the vote). Version 1 weighed the
+  gap as one more Sankoff candidate, a gain costing 2.5 to 3.1 losses, so
+  material in a minority of the daughters (on a star, over 2/7 of those
+  present; on a tree, in a clade near the root) was reconstructed and forms ran
+  long. `ChangeCosts.presence` (`"counted"`, the default; `"weighted"`, version
+  1; `"counted-gap"`, ties to the gap, the alternative scored beside it) and
+  `version=1|2` on `reconstruct_by_correspondences` and
+  `reconstruct_by_columns`; `presence_changes()`, `versioned()`. Under version
+  2 the tree note's threshold K is 1 for every segment.
+- Scored on the F2 Romance bench (116 sets, against Proto-Romance): expert
+  configuration 0.262 → 0.238 (−0.024 [−0.044, −0.006]), length − gold +0.46
+  → −0.01; blind star 0.274 → 0.260, +0.28 → +0.04; UPGMA 0.337 → 0.332;
+  star with inferred units 0.296 → 0.290. Worse nowhere, so, by the
+  pre-registered rule, version 2 became the default. 31 of 36 expectations
+  hold; the five failures are reported in full.
+- The F2 bench run without options now gives version 2 (sets 0.238, 36
+  exact); `romance_blind.py --presence weighted` gives F2's numbers, and
+  `blind_runs.py` passes it, so item 2's runs are unchanged.
+- Fix, in both versions: a group with forms but none in a language of the
+  tree is an error (raised, or recorded with `on_error="record"`); it used to
+  take the first set group's proto-segment and count in its support.
+- `select_forms(groups, method="medoid"|"first")`: one form per language where
+  a group gives several (the medoid by normalised edit distance), with the
+  choices returned; the reconstruction refuses a list of forms with a
+  `TypeError` that names it. Weight splitting was considered and rejected
+  (results doc, item 7).
+- Bench: `long_forms_diagnosis.py` (reflexes only), `minority_material.py`
+  with `minority-material.json` (hand-built minority material, both versions'
+  declared outputs), `long_forms_runs.py` (the twelve declared runs).
+
 ### Blind runs on the F2 Romance bench (probatio item 2)
 Bench options only; the default bench results are unchanged (output files and
 printed statistics byte-identical, with and without `--drop-particle` and

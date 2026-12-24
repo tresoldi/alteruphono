@@ -59,8 +59,10 @@ COSTS = ChangeCosts(system_name="ipa")
 def run(name: str, tree: str, units: str, iecor: Path | None, collatinus: Path | None) -> None:
     out = OUT / name
     env = dict(os.environ)
+    # method version 1, as the runs were declared and scored (version 2 became
+    # the library's default later: docs/v2/bench/long-forms-results.md)
     rec = [sys.executable, str(HERE / "romance_blind.py"), "reconstruct", "--tree", tree,
-           "--units", units, "--run-info", "--out", str(out)]
+           "--units", units, "--presence", "weighted", "--run-info", "--out", str(out)]
     sc = [sys.executable, str(HERE / "score.py"), "--out", str(out), "--per-set"]
     if iecor:
         rec += ["--iecor", str(iecor)]

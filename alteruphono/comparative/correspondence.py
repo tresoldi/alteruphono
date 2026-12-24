@@ -60,7 +60,9 @@ heads.
 Assignment (:func:`assign_proto`) is weighted parsimony (Sankoff) on a tree
 the caller states, with the directional costs of :class:`ChangeCosts`: the
 proto-segment of a group is the candidate (any value attested in the group,
-or the gap) that minimises the summed cost over its attestations. A
+or the gap) that minimises the summed cost over its attestations; in method
+version 2, the default, the gap is decided first by counting gains and losses
+(see "Method versions" below). A
 correspondence attached only by the *missing* relation takes the group's
 proto-segment but does not vote: it says nothing about the languages it
 lacks, which may be the ones that would tell two sources apart. The
@@ -74,7 +76,8 @@ Method versions. Whether a column (or a set group) has a proto-segment at
 all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
 ``version=`` of the reconstruct functions:
 
-* version 1 (``presence="weighted"``, the method as first published): inside
+* version 1 (``presence="weighted"``, the method as first published, the
+  default until version 2 was scored): inside
   the same weighted parsimony, the gap is one more candidate, a loss costs
   ``deletion`` and a gain ``insertion``. Since a gain costs 2.5 to 3.1 losses,
   material in a minority of the languages can win (on a star, in more than
@@ -86,8 +89,8 @@ all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
   the rule the costs state for every other change). Which segment is then
   chosen is unchanged: the weighted parsimony among the attested segments.
   On a star a segment is kept when at least half the languages present have
-  it. ``presence="counted-gap"`` sends ties to the gap (a measured
-  alternative, not a version).
+  it. This is the default. ``presence="counted-gap"`` sends ties to the gap
+  (a measured alternative, not a version).
 
 See docs/v2/bench/long-forms-diagnosis.md and long-forms-prereg.md.
 
@@ -181,7 +184,7 @@ class ChangeCosts:
     floor: float = 0.5
     cv: float = 2.0
     system_name: str | None = None
-    presence: str = "weighted"
+    presence: str = "counted"  # version 2, the default since it was scored
 
     def __post_init__(self) -> None:
         if self.presence not in PRESENCE:
@@ -630,9 +633,10 @@ def lone_threshold(costs: ChangeCosts, insertion: float | None = None) -> int:
 
     A segment found in one leaf only, with the gap in every other language
     present, is reconstructed (Sankoff) when its leaf has at most K sister
-    clades with evidence. Default costs: K = 2 for a vowel (0.8 s < 2.0),
-    3 for a consonant (2.5), 1 for an epenthetic vowel (1.2). When presence
-    is counted (version 2) the costs do not enter: K = 1 for every segment
+    clades with evidence. With presence weighted (version 1) and the default
+    costs: K = 2 for a vowel (0.8 s < 2.0), 3 for a consonant (2.5), 1 for an
+    epenthetic vowel (1.2). When presence is counted (version 2, the default)
+    the costs do not enter: K = 1 for every segment
     (one loss against one gain is a tie, which keeps the segment), and 0 for
     ``"counted-gap"``.
     """
