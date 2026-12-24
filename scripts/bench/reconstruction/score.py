@@ -22,8 +22,16 @@ law; the final syllable is the last vowel and what follows it when that
 vowel is unstressed, else only what follows; the rest are other vowels and
 consonants.
 
+With ``--per-set`` it also writes ``per_set.jsonl``: per scored set and
+method, the NED against Latin and against Proto-Romance, the
+reconstruction's length, and the length of each reference (Latin as cited;
+for Proto-Romance, the reference form the scorer chose less the positions
+the alignment realises as an accepted loss), for the paired bootstrap of the
+blind runs (docs/v2/bench/romance-blind-expectations.md). Nothing else
+changes.
+
     PYTHONPATH=. python3 scripts/bench/reconstruction/score.py \
-        [--collatinus lemmes.la] [--report out.md]
+        [--collatinus lemmes.la] [--report out.md] [--per-set]
 """
 
 from __future__ import annotations
@@ -300,7 +308,7 @@ def describe(latin: str, got: str) -> str:
 
 # -- scoring ------------------------------------------------------------------
 
-def score(out: Path, iecor: Path, lex) -> dict:
+def score(out: Path, iecor: Path, lex, per_set: bool = False) -> dict:
     rec_file = out / "reconstruction.jsonl"
     digest = hashlib.sha256(rec_file.read_bytes()).hexdigest()
     records = [json.loads(line) for line in rec_file.open(encoding="utf-8")]
@@ -310,6 +318,7 @@ def score(out: Path, iecor: Path, lex) -> dict:
     res["scored"] = len(scored)
     res["by_daughters"] = dict(sorted(Counter(len(r["daughters"]) for r in scored).items()))
     rows = []
+    per: dict[str, dict] = {r["set"]: {} for r in scored}
     for method in METHODS:
         agg = defaultdict(float)
         cls_tot, cls_raw, cls_pr = Counter(), Counter(), Counter()
@@ -340,6 +349,12 @@ def score(out: Path, iecor: Path, lex) -> dict:
             for li, got in substitution_errors(ops1, rec, lat1, c1):
                 w1[c1[li]] += 1
             n0, n1 = max(len(rec), len(cit)), max(len(rec), len(form))
+            accepted_loss = sum(1 for kind, _, li in ops1 if kind == "del" and NULL in lat1[li])
+            per[r["set"]][method] = {
+                "ned_latin": d0 / n0 if n0 else 0, "ned_pr": d1 / n1 if n1 else 0,
+                "exact_latin": d0 == 0, "exact_pr": d1 == 0, "length": len(rec),
+                "gold_latin": len(cit), "gold_pr": len(form) - accepted_loss,
+            }
             agg["ned_latin"] += d0 / n0 if n0 else 0
             agg["exact_latin"] += d0 == 0
             agg["ned_pr"] += d1 / n1 if n1 else 0
@@ -409,6 +424,10 @@ def score(out: Path, iecor: Path, lex) -> dict:
     with open(out / "scored.jsonl", "w", encoding="utf-8") as f:
         for row in rows:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    if per_set:
+        with open(out / "per_set.jsonl", "w", encoding="utf-8") as f:
+            for sid in sorted(per):
+                f.write(json.dumps({"set": sid, **per[sid]}, ensure_ascii=False) + "\n")
     return res
 
 
@@ -417,9 +436,11 @@ def main() -> None:
     ap.add_argument("--iecor", type=Path, default=IECOR)
     ap.add_argument("--out", type=Path, default=OUT)
     ap.add_argument("--collatinus", type=Path, default=None)
+    ap.add_argument("--per-set", action="store_true",
+                    help="also write per_set.jsonl (per-set NED and lengths, for the bootstrap)")
     a = ap.parse_args()
     lex = latin_morphology.lemmas(a.collatinus) if a.collatinus else None
-    res = score(a.out, a.iecor, lex)
+    res = score(a.out, a.iecor, lex, a.per_set)
     res["collatinus"] = a.collatinus is not None
     (a.out / "scores.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(res, ensure_ascii=False, indent=1))
