@@ -153,3 +153,41 @@ against the bench's declared units (overlap, misses, extras), and the trees
 inferred by UPGMA under both distances against the expert tree. Descriptive
 only. No reconstruction will be scored against Latin here: that is the next
 step, with its expectations committed first.
+
+## 5. Observations on Romance (descriptive, after the helpers were committed)
+
+Run on the 199 usable sets of the six daughters, as the bench tokenises them
+(without its units for `infer_units`; Latin not read). Pairs are written
+without spaces, with (single occurrences / occurrences).
+
+**Units** (alignment along the star; along the expert tree the picture is the
+same, with small count changes):
+
+| language | declared and inferred | declared, missed | inferred, not declared |
+|---|---|---|---|
+| spa | je (16/22), we (7/7) | | bj, etʃ, ja, kw, lo, pj, so, ɡo, ɡɾ, ɾs |
+| por | | | jt, ve, ɡu, ɨv, ʎu |
+| cat | | | lə, wɾ, ɛw, ɡa |
+| fra | jɛ (3/4), ɥi (3/4) | je (1/2: below k), wa (5/13) | av, te, vw |
+| ita | wɔ (6/6) | jɛ (3/5) | be, dʒe, jo, kw, kːj, le, re (37/55), ttʃ, ut, ve, ɔkː, ɡo |
+| ron | o̯a (8/10) | e̯a (2/6), je (5/8) | ad, al, am, bu, de̯, ed, pi, pj, pt, rɨ, tsə, uk, əd |
+
+Six of the bench's eleven declared units are inferred; five are missed (French
+je below k, with 2 occurrences; the other four below s). The extras are mostly a consonant and a vowel where
+the other languages have lost one of the two (Italian -re of the infinitive,
+kept where the others have -r or nothing; Spanish lo, ɡo), and the labiovelar
+kw, which the bench excludes by its velar condition. The per-occurrence rule
+("at least as many one as two") keeps out a loss in one language, as designed,
+but not a loss shared by most of the other languages: the criterion cannot
+tell "one segment answers to two" from "most languages lost one of two". This
+is recorded, not repaired: changing the criterion now would be fitted to these
+data.
+
+**Trees.** UPGMA on mean NED: `((((cat, (ita, spa)), por), ron), fra)`, a
+caterpillar with French as the outgroup (Spanish and Italian closest, 0.478).
+UPGMA on the feature distance: `(((cat, ron), (ita, (por, spa))), fra)`.
+Neither recovers the expert tree's Western clade or its three-way first split;
+both put French, the most divergent in form, at the root (s = 1, so French lone
+segments are kept). Tree notes, with the bench's units: expert tree 55
+tree-driven lone segments (ita 35, ron 20); UPGMA NED 25 (ron 18, fra 5, por 2);
+UPGMA feature 25 (ron 10, ita 7, fra 5, cat 2, por 1); star 0 by construction.

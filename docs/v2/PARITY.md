@@ -414,3 +414,21 @@ The new options were also run on the F2 data (199 cognate sets): with `on_error=
 
 - The C tests (8 suites) pass under gcc (Debug) and clang (Release) with `-Werror`, and under gcc with ASan and UBSan; the five fuzzers ran 15 s each with no failure. `scripts/check.sh` as committed (gcc Release, `-Werror`) still stops on the `-Wmaybe-uninitialized` warnings in `src/induction.c`, as before N7 (N6). test_context checks `ap_build_info_get`.
 - The Python suite passes: 701 tests and 1 xfail (686 before; 5 new in `tests/test_version_info.py`, 10 new in `tests/test_correspondence.py`, among them deliberately bad groups).
+
+## N8: blind trees and inferred units, with no change to default results (2026-12-24)
+
+Two opt-in helpers for a caller without an expert tree or expert units (probatio's items 6 and 8): `infer_tree` (UPGMA on mean normalised or feature-weighted edit distance, or the star tree) and `infer_units` with `apply_units` and `units=` on `reconstruct_by_correspondences`. Every reconstruction also carries a diagnostic, `CorrespondenceAnalysis.tree_note`, and issues a `TreeShapeWarning` when the tree's shape kept segments found in one language only that a star tree would drop. The design, with the warning's arithmetic and the unit thresholds (k = 3, s = 2/3), was committed before any run (`c5b7e7a`, docs/v2/bench/reconstruction-trees-units-design.md). The change is Python only; the base is `ff0a769`, the change `f4ba6ab`.
+
+| check | base | N8 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `ff0a769` | `f4ba6ab` | **0** differences in every stream (no C change) |
+| F2 blind Proto-Romance, `romance_blind.py reconstruct` then `score.py`, with and without `--drop-particle` | | | the 12 output files and the printed statistics **byte-identical**; stderr gains one `TreeShapeWarning` per run (below) |
+
+On the F2 data (199 sets): `units={}` gives the default analysis (alignments, set groups with members, proto-segments and costs, proto-forms) and records `units == {}`, where the default records None; `units="infer"` equals reconstructing `apply_units()` of `infer_units()`'s output. No reconstruction was scored with an inferred tree or inferred units: that is the next step, with its expectations committed first.
+
+**The warning on the expert tree.** The bench's tree `((spa, por, cat, fra), ita, ron)` gives Italian and Romanian two sister clades each, so their lone vowels are reconstructed (0.8 × 2 = 1.6 < 2.0): the note counts 55 kept lone segments that a star tree's column arithmetic would drop (Italian 35, Romanian 20; 46 with `--drop-particle`). The output is unchanged; only the warning is new.
+
+### Checks
+
+- The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
+- The Python suite passes: 728 tests and 1 xfail (701 before; 27 new in `tests/test_blind.py`, among them the executed lone-segment arithmetic: a lone vowel kept at s ≤ 2 and inserted at s = 3, a lone consonant kept at s = 3 and inserted at s = 4, the star never warning, and the note leaving the proto-forms equal to `reconstruct_by_columns`).
