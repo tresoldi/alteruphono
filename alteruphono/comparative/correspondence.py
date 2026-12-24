@@ -98,6 +98,20 @@ def plain(segment: str | None) -> str | None:
     return None if segment is None else segment.replace(STRESS, "")
 
 
+_unmarked = plain  # the parameter ``plain`` of the reconstruct functions shadows the name
+
+
+def plain_form(form: Sequence[str]) -> list[str]:
+    """A proto-form as one segment per item: stress marks removed, units split
+    at ``·`` into their parts, and empty items (gaps) dropped.
+
+    ``["ˈj·e", "n", "t"]`` gives ``["j", "e", "n", "t"]``. What is lost: which
+    vowel was stressed (the stress column), and which items formed one unit,
+    so an item no longer stands for one column of the alignment.
+    """
+    return [p for segment in form for p in segment.replace(STRESS, "").split(JOIN) if p]
+
+
 def parts(segment: str) -> list[str]:
     """The parts of a unit (``j·e`` gives ``j``, ``e``); a segment is one part."""
     return plain(segment).split(JOIN) if segment else []
@@ -473,6 +487,14 @@ class CorrespondenceAnalysis:
     contrasts: int
     group_of: dict[tuple[str | None, ...], int]
     proto_forms: dict[str, list[str]]
+    # group id -> the failure that kept the group out of the analysis
+    # (``on_error="record"``); such a group has no alignment and no proto-form
+    errors: dict[str, str] = field(default_factory=dict)
+    plain: bool = False  # proto_forms are plain (:func:`plain_form`)
+
+    def plain_forms(self) -> dict[str, list[str]]:
+        """``proto_forms`` as plain forms (:func:`plain_form`), whatever ``plain`` is."""
+        return {gid: plain_form(form) for gid, form in self.proto_forms.items()}
 
     def column_proto(self, group_id: str, column: int) -> str:
         return self.groups[self.group_of[self.column_values(group_id, column)]].proto
@@ -482,28 +504,53 @@ class CorrespondenceAnalysis:
         return tuple(plain(al[lang][column]) if lang in al else None for lang in self.languages)
 
 
+ON_ERROR = ("raise", "record")
+
+
 def collect_correspondences(
     form_groups: Mapping[str, Mapping[str, Sequence[str]]],
     languages: Sequence[str],
     costs: ChangeCosts | None = None,
     tree: Tree | None = None,
+    errors: dict[str, str] | None = None,
 ) -> tuple[dict, dict, dict]:
-    """Align every group along ``tree`` and collect its columns' correspondences."""
+    """Align every group along ``tree`` and collect its columns' correspondences.
+
+    A group whose forms cannot be read, aligned or labelled raises, with a
+    note naming the group; if ``errors`` is a dict, the failure is recorded
+    there instead (group id to ``"ExceptionType: message"``) and the group
+    contributes nothing.
+    """
     costs = costs or ChangeCosts()
     tree = tree if tree is not None else tuple(languages)
     aligned, envs = {}, {}
     corr: dict[tuple[str | None, ...], Correspondence] = {}
     for gid in sorted(form_groups):
-        forms = {lang: list(f) for lang, f in form_groups[gid].items() if f}
-        if not forms:
+        # everything for one group is computed before anything is stored, so
+        # a failing group leaves no trace in the pooled correspondences
+        try:
+            forms = {lang: list(f) for lang, f in form_groups[gid].items() if f}
+            if not forms:
+                continue
+            al = align_forms(forms, costs, tree)
+            env = column_environments(al, costs)
+            columns = [
+                tuple(_unmarked(al[lang][i]) if lang in al else None for lang in languages)
+                for i in range(len(env))
+            ]
+            for values in columns:
+                hash(values)
+        except Exception as e:
+            if errors is None:
+                e.add_note(f"in the group of forms {gid!r}")
+                raise
+            errors[gid] = f"{type(e).__name__}: {e}"
             continue
-        al = align_forms(forms, costs, tree)
         aligned[gid] = al
-        envs[gid] = column_environments(al, costs)
-        for i, env in enumerate(envs[gid]):
-            values = tuple(plain(al[lang][i]) if lang in al else None for lang in languages)
+        envs[gid] = env
+        for i, (label, values) in enumerate(zip(env, columns, strict=True)):
             c = corr.setdefault(values, Correspondence(values))
-            c.environments[env] += 1
+            c.environments[label] += 1
             c.attestations.append((gid, i))
     return aligned, envs, corr
 
@@ -701,15 +748,36 @@ def reconstruct_by_correspondences(
     costs: ChangeCosts | None = None,
     min_support: int = 2,
     complementary_slack: float = 1.0,
+    *,
+    plain: bool = False,
+    on_error: str = "raise",
 ) -> CorrespondenceAnalysis:
     """Reconstruct every group's proto-form from the set groups of its columns.
 
     ``tree`` names the languages (nested tuples, one tuple per independent
-    branch). The stressed column's proto-vowel carries the stress mark.
+    branch). The stressed column's proto-vowel carries the stress mark, and a
+    proto-segment that is a unit keeps its ``·``: one item per column.
+
+    With ``plain=True``, ``proto_forms`` holds plain forms instead
+    (:func:`plain_form`: no stress mark, units split at ``·``, no empty
+    items); the stress column and the unit structure are then lost from
+    them. Nothing else changes: the alignments, sets and proto-segments are
+    the same, and :meth:`CorrespondenceAnalysis.plain_forms` gives the plain
+    forms of a default analysis.
+
+    ``on_error`` is what a group of forms that cannot be read, aligned or
+    labelled does: ``"raise"`` (the default) raises, with a note naming the
+    group; ``"record"`` records the failure in ``errors`` and reconstructs
+    the other groups without it (its columns are not pooled, so they neither
+    vote nor form sets). A failure in the pooled steps, which belong to no
+    one group, raises in either mode.
     """
+    if on_error not in ON_ERROR:
+        raise ValueError(f"on_error must be one of {ON_ERROR}, not {on_error!r}")
     costs = costs or ChangeCosts()
     languages = tree_languages(tree)
-    aligned, envs, corr = collect_correspondences(form_groups, languages, costs, tree)
+    errors: dict[str, str] | None = {} if on_error == "record" else None
+    aligned, envs, corr = collect_correspondences(form_groups, languages, costs, tree, errors)
     groups, splits, contrasts = group_correspondences(
         corr, languages, tree, costs, min_support, complementary_slack
     )
@@ -718,32 +786,50 @@ def reconstruct_by_correspondences(
     for gid, al in aligned.items():
         out = []
         for i, env in enumerate(envs[gid]):
-            values = tuple(plain(al[lang][i]) if lang in al else None for lang in languages)
+            values = tuple(_unmarked(al[lang][i]) if lang in al else None for lang in languages)
             p = groups[group_of[values]].proto
             if p == GAP:
                 continue
             out.append(STRESS + p if env.startswith("VS") and costs.is_vowel(p) else p)
-        protos[gid] = out
+        protos[gid] = plain_form(out) if plain else out
     return CorrespondenceAnalysis(
-        languages, aligned, envs, corr, groups, splits, contrasts, group_of, protos
+        languages,
+        aligned,
+        envs,
+        corr,
+        groups,
+        splits,
+        contrasts,
+        group_of,
+        protos,
+        errors=errors or {},
+        plain=plain,
     )
 
 
 def reconstruct_by_columns(
-    forms: Mapping[str, Sequence[str]], tree: Tree, costs: ChangeCosts | None = None
+    forms: Mapping[str, Sequence[str]],
+    tree: Tree,
+    costs: ChangeCosts | None = None,
+    *,
+    plain: bool = False,
 ) -> list[str]:
-    """The same criteria applied to each column of one group alone (no pooling)."""
+    """The same criteria applied to each column of one group alone (no pooling).
+
+    ``plain=True`` returns the plain form (:func:`plain_form`), as in
+    :func:`reconstruct_by_correspondences`.
+    """
     costs = costs or ChangeCosts()
     languages = tree_languages(tree)
     al = align_forms({k: list(v) for k, v in forms.items() if v}, costs, tree)
     env = column_environments(al, costs)
     out = []
     for i, e in enumerate(env):
-        leaves = {lang: (plain(al[lang][i]) if lang in al else None) for lang in languages}
+        leaves = {lang: (_unmarked(al[lang][i]) if lang in al else None) for lang in languages}
         cands = sorted({v for v in leaves.values() if v is not None} | {GAP})
         table = sankoff(tree, leaves, cands, costs_for(e, costs))
         votes = Counter(v for v in leaves.values() if v is not None)
         p = min(cands, key=lambda s: (round(table[s], 9), -votes[s], s))
         if p != GAP:
             out.append(STRESS + p if e.startswith("VS") and costs.is_vowel(p) else p)
-    return out
+    return plain_form(out) if plain else out

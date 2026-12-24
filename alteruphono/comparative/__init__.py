@@ -10,6 +10,7 @@ from alteruphono.comparative.analysis import (
 from alteruphono.comparative.correspondence import (
     ChangeCosts,
     CorrespondenceAnalysis,
+    plain_form,
     reconstruct_by_columns,
     reconstruct_by_correspondences,
 )
@@ -21,6 +22,7 @@ __all__ = [
     "CorrespondenceAnalysis",
     "CorrespondenceSet",
     "needleman_wunsch",
+    "plain_form",
     "reconstruct_by_columns",
     "reconstruct_by_correspondences",
     "reconstruct_proto",

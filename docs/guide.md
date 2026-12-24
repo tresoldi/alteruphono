@@ -1106,6 +1106,36 @@ proto = reconstruct_proto(
 )
 ```
 
+#### Reconstruction by correspondence sets
+
+`reconstruct_by_correspondences(form_groups, tree, costs)` (in
+`alteruphono.comparative`) aligns every group of forms, pools the columns'
+correspondences into set groups, and gives each set group one proto-segment
+(the module's docstring states the steps). Its `proto_forms` keep one item per
+non-gap column: the stressed vowel carries `ˈ`, and a unit keeps its `·`
+(`["p", "ˈj·e", "d", "e"]`). `reconstruct_by_columns` decides each column of
+one group alone, with the same output.
+
+**Plain output.** With `plain=True` (on both functions), a proto-form is one
+segment per item, `["p", "j", "e", "d", "e"]`: no `ˈ`, units split at `·`, no
+empty items (`plain_form()` does this to any form, and
+`CorrespondenceAnalysis.plain_forms()` to a default analysis). Two things are
+lost: which vowel was stressed (the stress column), and which items formed one
+unit, so an item no longer stands for one column of the alignment. Nothing
+else changes: alignments, sets and proto-segments are the same. The default
+output is unchanged.
+
+**Per-group errors.** A group whose forms cannot be read, aligned or labelled
+(a segment that is not a string, say) raises by default, with a note naming
+the group (`"in the group of forms 'g7'"`). With `on_error="record"`, the
+failure goes into `CorrespondenceAnalysis.errors` (group id to
+`"TypeError: ..."`) and the other groups are reconstructed without it: the
+failed group has no alignment and no proto-form, and its columns are not
+pooled, so they neither vote nor form sets. The default stays `"raise"`
+because a dropped group changes the pooled sets of the others, which a caller
+should choose knowingly. A failure in the pooled steps belongs to no one group
+and raises in either mode.
+
 ### 7.7 Law Induction from Residue
 
 `alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade

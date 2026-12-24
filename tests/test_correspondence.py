@@ -1,5 +1,7 @@
 """Tests for alteruphono.comparative.correspondence (reconstruction by correspondence sets)."""
 
+import pytest
+
 from alteruphono.comparative.correspondence import (
     GAP,
     ChangeCosts,
@@ -8,6 +10,7 @@ from alteruphono.comparative.correspondence import (
     collect_correspondences,
     column_environments,
     known_splits,
+    plain_form,
     reconstruct_by_columns,
     reconstruct_by_correspondences,
     sankoff,
@@ -148,3 +151,117 @@ class TestCorrespondenceSets:
             COSTS,
         )
         assert [s.replace("ˈ", "") for s in out] == ["k", "i"]
+
+
+def _stressed_units():
+    """Forms with stress marks and a unit (j·e) that the reconstruction keeps."""
+    return {
+        "w1": {
+            "A": ["p", "ˈj·e", "d", "e"],
+            "D": ["p", "ˈj·e", "d", "e"],
+            "B": ["p", "ˈj·e", "d", "e"],
+            "C": ["p", "ˈɛ", "d", "e"],
+        },
+        "w2": {
+            "A": ["t", "ˈj·e", "n", "e"],
+            "D": ["t", "ˈj·e", "n", "e"],
+            "B": ["t", "ˈj·e", "n", "e"],
+            "C": ["t", "ˈɛ", "n", "e"],
+        },
+    }
+
+
+class TestPlain:
+    tree = (("A", "D"), ("B", "C"))
+
+    def test_plain_form(self):
+        assert plain_form(["p", "ˈj·e", "d", "e"]) == ["p", "j", "e", "d", "e"]
+        assert plain_form(["ˈa", GAP, "·e", "ˈ"]) == ["a", "e"]  # no empty items
+        assert plain_form([]) == []
+
+    def test_default_unchanged(self):
+        res = reconstruct_by_correspondences(_stressed_units(), self.tree, COSTS)
+        assert res.proto_forms["w1"] == ["p", "ˈj·e", "d", "e"]
+        assert res.plain is False
+
+    def test_plain_sets(self):
+        default = reconstruct_by_correspondences(_stressed_units(), self.tree, COSTS)
+        res = reconstruct_by_correspondences(_stressed_units(), self.tree, COSTS, plain=True)
+        assert res.plain is True
+        assert res.proto_forms == {
+            "w1": ["p", "j", "e", "d", "e"],
+            "w2": ["t", "j", "e", "n", "e"],
+        }
+        assert res.proto_forms == default.plain_forms() == res.plain_forms()
+        # only the proto-forms differ: the alignment, sets and proto-segments do not
+        assert res.aligned == default.aligned
+        assert res.environments == default.environments
+        assert [g.proto for g in res.groups] == [g.proto for g in default.groups]
+        assert res.group_of == default.group_of
+
+    def test_plain_columns(self):
+        forms = _stressed_units()["w1"]
+        assert reconstruct_by_columns(forms, self.tree, COSTS) == ["p", "ˈj·e", "d", "e"]
+        assert reconstruct_by_columns(forms, self.tree, COSTS, plain=True) == [
+            "p",
+            "j",
+            "e",
+            "d",
+            "e",
+        ]
+
+    def test_plain_on_the_family(self):
+        default = reconstruct_by_correspondences(_family(), TestCorrespondenceSets.tree, COSTS)
+        res = reconstruct_by_correspondences(
+            _family(), TestCorrespondenceSets.tree, COSTS, plain=True
+        )
+        assert res.proto_forms == {g: plain_form(f) for g, f in default.proto_forms.items()}
+        assert all(
+            "ˈ" not in s and "·" not in s and s for f in res.proto_forms.values() for s in f
+        )
+
+
+class TestPerGroupErrors:
+    tree = (("A", "D"), ("B", "C"))
+
+    def _with_bad(self):
+        groups = _family()
+        groups["bad"] = {"A": ["k", 3], "B": ["k", "a"]}  # a segment that is not a string
+        return groups
+
+    def test_default_raises_and_names_the_group(self):
+        with pytest.raises((TypeError, AttributeError)) as info:
+            reconstruct_by_correspondences(self._with_bad(), self.tree, COSTS)
+        assert "in the group of forms 'bad'" in info.value.__notes__
+
+    def test_record(self):
+        res = reconstruct_by_correspondences(self._with_bad(), self.tree, COSTS, on_error="record")
+        assert list(res.errors) == ["bad"]
+        assert res.errors["bad"].split(": ")[0] in ("TypeError", "AttributeError")
+        assert "'int'" in res.errors["bad"]
+        assert "bad" not in res.proto_forms and "bad" not in res.aligned
+        assert all(gid != "bad" for c in res.correspondences.values() for gid, _ in c.attestations)
+        # the other groups are reconstructed exactly as without the bad group
+        clean = reconstruct_by_correspondences(_family(), self.tree, COSTS)
+        assert res.proto_forms == clean.proto_forms
+        assert res.aligned == clean.aligned
+        assert [(g.head, g.members, g.proto) for g in res.groups] == [
+            (g.head, g.members, g.proto) for g in clean.groups
+        ]
+
+    def test_several_bad_groups(self):
+        groups = self._with_bad()
+        groups["bad2"] = {"A": 5}  # a form that is not a sequence
+        groups["bad3"] = {"A": [["k"]], "B": ["k"]}  # a segment that is a list
+        res = reconstruct_by_correspondences(groups, self.tree, COSTS, on_error="record")
+        assert sorted(res.errors) == ["bad", "bad2", "bad3"]
+        assert sorted(res.proto_forms) == sorted(_family())
+
+    def test_no_errors(self):
+        res = reconstruct_by_correspondences(_family(), self.tree, COSTS, on_error="record")
+        assert res.errors == {}
+        assert reconstruct_by_correspondences(_family(), self.tree, COSTS).errors == {}
+
+    def test_on_error_checked(self):
+        with pytest.raises(ValueError, match="on_error"):
+            reconstruct_by_correspondences(_family(), self.tree, COSTS, on_error="ignore")
