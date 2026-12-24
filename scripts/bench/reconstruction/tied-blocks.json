@@ -1,0 +1,29 @@
+{
+ "about": "Hand-built groups (no data source) for method version 3: ties in blocks against single tied columns, on a balanced tree, a star and a caterpillar, with the outputs declared in docs/v2/bench/v3-prereg.md section 8 before the rule was written. Forms are space-separated segments. 'v2' is presence counted, 'v3' tied blocks to the gap, 'A1' ties by the languages, 'A2' ties to the gap; 'v3 boundaries' reads + as morpheme boundaries (without it, + is removed by the runner first).",
+ "inputs": [
+  {"tree": [["A", "B"], ["C", "D"]],
+   "groups": {"1-suffix-in-a-clade": {"A": "k e l u s i", "B": "k e l u s i", "C": "k e l u", "D": "k e l u"}},
+   "expected": {"1-suffix-in-a-clade": {"v2": "k e l u s i", "v3": "k e l u", "A1": "k e l u s i", "A2": "k e l u"}}},
+  {"tree": [["A", "B"], ["C", "D"]],
+   "groups": {"2-single-final-vowel": {"A": "m a n u", "B": "m a n u", "C": "m a n", "D": "m a n"}},
+   "expected": {"2-single-final-vowel": {"v2": "m a n u", "v3": "m a n u", "A1": "m a n u", "A2": "m a n"}}},
+  {"tree": ["A", "B", "C", "D"],
+   "groups": {"3-star-half-block": {"A": "t i r o n a", "B": "t i r o n a", "C": "t i r o", "D": "t i r o"}},
+   "expected": {"3-star-half-block": {"v2": "t i r o n a", "v3": "t i r o", "A1": "t i r o n a", "A2": "t i r o"}}},
+  {"tree": [[[[["A", "B"], "C"], "D"], "E"], "F"],
+   "groups": {"4-outgroup-suffix": {"A": "p e l o", "B": "p e l o", "C": "p e l o", "D": "p e l o", "E": "p e l o", "F": "p e l o m i"}},
+   "expected": {"4-outgroup-suffix": {"v2": "p e l o m i", "v3": "p e l o", "A1": "p e l o", "A2": "p e l o"}}},
+  {"tree": [[[[["A", "B"], "C"], "D"], "E"], "F"],
+   "groups": {"5-outgroup-final-vowel": {"A": "s a k u", "B": "s a k u", "C": "s a k u", "D": "s a k u", "E": "s a k u", "F": "s a k u e"}},
+   "expected": {"5-outgroup-final-vowel": {"v2": "s a k u e", "v3": "s a k u e", "A1": "s a k u", "A2": "s a k u"}}},
+  {"tree": [["A", "B"], ["C", "D"]],
+   "groups": {"6-suffix-marked": {"A": "k e l u + s i", "B": "k e l u + s i", "C": "k e l u", "D": "k e l u"}},
+   "expected": {"6-suffix-marked": {"v3": "k e l u", "v3 boundaries": "k e l u"}}},
+  {"tree": ["A", "B", "C", "D"],
+   "groups": {"7-one-segment-morpheme": {"A": "t a + n", "B": "t a + n", "C": "t a", "D": "t a"}},
+   "expected": {"7-one-segment-morpheme": {"v3": "t a n", "v3 boundaries": "t a"}}},
+  {"tree": [["A", "B"], ["C", "D"]],
+   "groups": {"8-run-that-is-no-morpheme": {"A": "m a n t u", "B": "m a n t u", "C": "m a u", "D": "m a u"}},
+   "expected": {"8-run-that-is-no-morpheme": {"v3": "m a u", "v3 boundaries": "m a n t u"}}}
+ ]
+}

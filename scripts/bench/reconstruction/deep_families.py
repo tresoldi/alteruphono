@@ -234,13 +234,50 @@ def make_family(seed: int, regime: str = "loss") -> Family:
     return fam
 
 
+SPARSE_LEAVES = 6
+SPARSE_WORDS = 400
+SPARSE_MISSING = 0.6
+
+
+def make_sparse_family(seed: int) -> Family:
+    """The pooling case (docs/v2/bench/v3-prereg.md §6): six leaves on a random
+    binary tree, 400 words, the loss regime's rates of change and loss, no gains
+    of material, and a leaf lacking a word with probability 0.6, so that most
+    sets have two or three daughters and their correspondences recur in fuller
+    sets. Sets with at least two leaves are kept."""
+    rate = dict(RATES["loss"], suffix=0.0, compound=0.0, redup=0.0)
+    rng = random.Random(seed)
+    _EVENTS[0] = 0
+    names = [f"L{i:02d}" for i in range(1, SPARSE_LEAVES + 1)]
+    tree = _subtree(rng, names)
+    proto = {f"s{i:03d}": _word(rng) for i in range(SPARSE_WORDS)}
+    leaves: dict[str, dict[str, list[Seg]]] = {}
+
+    def walk(node, words):
+        if isinstance(node, str):
+            leaves[node] = words
+            return
+        for child in node:
+            length = rng.uniform(0.3, 1.2) * rng.choice((0.6, 1.0, 1.0, 1.6))
+            walk(child, _evolve(rng, words, length, rate))
+
+    walk(tree, {c: [Seg(x, i) for i, x in enumerate(w)] for c, w in proto.items()})
+    fam = Family(seed, "sparse", tree, _depth(tree), proto)
+    for c in proto:
+        g = {lang: leaves[lang][c] for lang in sorted(leaves) if rng.random() >= SPARSE_MISSING}
+        if len(g) >= 2:
+            fam.reflexes[c] = g
+    fam.proto = {c: proto[c] for c in fam.reflexes}
+    return fam
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--regime", choices=sorted(RATES), default="loss")
+    ap.add_argument("--regime", choices=[*sorted(RATES), "sparse"], default="loss")
     ap.add_argument("--show", action="store_true")
     a = ap.parse_args()
-    fam = make_family(a.seed, a.regime)
+    fam = make_sparse_family(a.seed) if a.regime == "sparse" else make_family(a.seed, a.regime)
     print(f"seed {a.seed}: {len(fam.reflexes)} sets, depth {fam.depth}, tree {fam.tree}")
     if a.show:
         for c in list(fam.reflexes)[:3]:

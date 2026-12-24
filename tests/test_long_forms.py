@@ -49,7 +49,7 @@ def _quiet(f, *a, **k):
 class TestVersions:
     def test_default_is_version_2(self):
         assert ChangeCosts().presence == "counted"
-        assert METHOD_VERSIONS == {1: "weighted", 2: "counted"}
+        assert METHOD_VERSIONS == {1: "weighted", 2: "counted", 3: "counted-blocks"}
 
     def test_versioned(self):
         assert versioned(COSTS, None) is COSTS
@@ -57,7 +57,7 @@ class TestVersions:
         assert versioned(V2, 1).presence == "weighted"
         assert versioned(None, 2) == ChangeCosts(presence="counted")
         with pytest.raises(ValueError, match="version"):
-            versioned(COSTS, 3)
+            versioned(COSTS, 4)
         with pytest.raises(ValueError, match="presence"):
             ChangeCosts(presence="sometimes")
 
