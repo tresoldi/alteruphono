@@ -169,8 +169,9 @@ The failures in full:
 
 ## What probatio should test
 
-The branch `probatio-long` from the commit that adds this file onward. With
-no options, the reconstruction is version 2. The old behaviour is
+**`7f25e1f`** on the branch `probatio-long` (the commit that added this
+file; later commits on the branch that touch only documentation do not change
+it). With no options, the reconstruction is version 2. The old behaviour is
 `version=1` (or `ChangeCosts(presence="weighted")`), identical to `c9ef458`
 on every group with a language of the tree. What to expect on probatio's
 families is not measured here: version 2 targets the failure the diagnosis

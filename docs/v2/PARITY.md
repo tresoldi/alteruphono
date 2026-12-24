@@ -435,11 +435,11 @@ On the F2 data (199 sets): `units={}` gives the default analysis (alignments, se
 
 ## N9: method version 2 of the correspondence-set reconstruction (2026-12-24)
 
-probatio's item 1 (long forms) and item 7 (several forms per language). **A new method version, and the new default**: whether a column or a set group has a proto-segment is decided by counting gains and losses (`ChangeCosts.presence = "counted"`); version 1 (`"weighted"`, `version=1`) is the method as before. The change is Python only (`alteruphono/comparative/`); the base is `c9ef458`. Diagnosis `d35d528`, pre-registration `d8989aa` (alone, before any code), version 2 opt-in `809eae0`, scoring and the default change in the commit that adds this section (docs/v2/bench/long-forms-results.md).
+probatio's item 1 (long forms) and item 7 (several forms per language). **A new method version, and the new default**: whether a column or a set group has a proto-segment is decided by counting gains and losses (`ChangeCosts.presence = "counted"`); version 1 (`"weighted"`, `version=1`) is the method as before. The change is Python only (`alteruphono/comparative/`); the base is `c9ef458`. Diagnosis `d35d528`, pre-registration `d8989aa` (alone, before any code), version 2 opt-in `809eae0`, scoring and the default change `7f25e1f` (docs/v2/bench/long-forms-results.md), the commit probatio should test.
 
 | check | base | N9 | result |
 |---|---|---|---|
-| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `c9ef458` | this commit | **0** differences in every stream (no C change) |
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `c9ef458` | `7f25e1f` | **0** differences in every stream (no C change) |
 | F2 blind Proto-Romance with version 1 selected (`romance_blind.py reconstruct --presence weighted`, then `score.py`, Collatinus), with and without `--drop-particle` | | | the 12 output files and the printed statistics **byte-identical**; stderr differs only in the script path and line number of the `TreeShapeWarning` |
 | the nine blind runs of item 2 (`blind_runs.py`, which now passes `--presence weighted`) | | | every output file, `summary.json`, `report.md` and the printed report **byte-identical** |
 | the four item-1 runs E0, B1, B3, B4 under version 1 (`long_forms_runs.py`) | | | output files byte-identical to the same runs at the base |
