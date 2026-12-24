@@ -485,6 +485,71 @@ uint32_t ap_abi_version(void)
     return AP_ABI_VERSION;
 }
 
+/* ---- build info ---------------------------------------------------------- */
+
+#ifdef AP_HAVE_BUILD_INFO
+#include "ap_build_info.h" /* written by setup.py: AP_GIT_COMMIT */
+#endif
+#ifndef AP_GIT_COMMIT
+#define AP_GIT_COMMIT ""
+#endif
+
+/* Copies the value of `key=` in a fingerprint payload (one pair per line). */
+static void payload_value(const char *payload, const char *key, char *out, size_t size)
+{
+    size_t klen = strlen(key);
+    const char *line = payload;
+
+    out[0] = '\0';
+    while (line != NULL && *line != '\0') {
+        const char *end = strchr(line, '\n');
+        size_t len = end != NULL ? (size_t)(end - line) : strlen(line);
+        if (len > klen && strncmp(line, key, klen) == 0 && line[klen] == '=') {
+            size_t n = len - klen - 1;
+            if (n >= size) {
+                return; /* too long to be a version: report none */
+            }
+            memcpy(out, line + klen + 1, n);
+            out[n] = '\0';
+            return;
+        }
+        line = end != NULL ? end + 1 : NULL;
+    }
+}
+
+ap_status ap_build_info_get(const char *system, ap_build_info *out)
+{
+    mk_registry *registry = NULL;
+    const mk_system *sys = NULL;
+    char *payload = NULL;
+    char *digest = NULL;
+    ap_status st = AP_ERR_MERKMAL;
+
+    if (out == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    memset(out, 0, sizeof(*out));
+    out->version = AP_VERSION_STRING;
+    out->abi_version = AP_ABI_VERSION;
+    out->git_commit = AP_GIT_COMMIT;
+    out->merkmal_version = mk_version_string();
+    out->merkmal_data_profile = mk_data_profile();
+    if (mk_registry_new_builtin(&registry) == MK_OK
+        && mk_registry_get_system(registry, system != NULL ? system : "descriptive", &sys) == MK_OK
+        && mk_system_semantic_fingerprint(sys, &payload, &digest) == MK_OK) {
+        payload_value(payload, "behavior_version", out->merkmal_behavior_version,
+                      sizeof(out->merkmal_behavior_version));
+        if (strlen(digest) < sizeof(out->merkmal_fingerprint)) {
+            memcpy(out->merkmal_fingerprint, digest, strlen(digest) + 1);
+        }
+        st = AP_OK;
+    }
+    mk_string_free(payload);
+    mk_string_free(digest);
+    mk_registry_free(registry);
+    return st;
+}
+
 void ap_free(void *pointer)
 {
     free(pointer);

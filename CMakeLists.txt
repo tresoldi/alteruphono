@@ -14,6 +14,8 @@ option(AP_BUILD_FUZZERS "Build libFuzzer targets (clang only)" OFF)
 set(AP_ENABLE_SANITIZER "" CACHE STRING "Sanitizer for the library and tests: address or undefined")
 set(AP_MERKMAL_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../merkmal" CACHE PATH
     "merkmal source tree, used when no installed merkmal is found")
+# Recorded by ap_build_info_get(); setup.py writes it itself, CMake only if given.
+set(AP_GIT_COMMIT "" CACHE STRING "Commit to record in ap_build_info (empty: none)")
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -101,6 +103,7 @@ set_target_properties(alteruphono PROPERTIES
 )
 target_compile_definitions(alteruphono
     PRIVATE ALTERUPHONO_BUILDING_LIBRARY AP_MERKMAL_VERSION="${merkmal_VERSION}"
+        AP_GIT_COMMIT="${AP_GIT_COMMIT}"
     PUBLIC $<$<BOOL:${BUILD_SHARED_LIBS}>:ALTERUPHONO_SHARED>
 )
 if(AP_ENABLE_SANITIZER)

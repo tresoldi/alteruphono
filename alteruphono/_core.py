@@ -215,3 +215,48 @@ def watch_featureless(warn: bool = True):
                     FeaturelessWarning,
                     stacklevel=3,
                 )
+
+
+@functools.cache
+def version_info() -> dict[str, str | int | None]:
+    """What this installation is, for the provenance of stored results.
+
+    Keys: ``alteruphono`` (the version), ``abi`` (the C ABI version),
+    ``git_commit`` (the commit the extension was built from, with ``-dirty``
+    if tracked files had uncommitted changes; None if the build recorded
+    none, as for a build outside a git checkout), ``merkmal`` (the version of
+    the merkmal compiled in), ``merkmal_data_profile`` (``"cc-by"`` for every
+    build by setup.py), ``merkmal_system`` (the system alteruphono uses),
+    ``merkmal_behavior_version`` and ``merkmal_fingerprint`` (the behavior
+    version and SHA-256 of merkmal's semantic fingerprint of that system).
+    Any value the extension cannot give is None. Nothing here changes a
+    result; the C counterpart is ``ap_build_info_get``.
+    """
+    info: dict[str, str | int | None] = dict.fromkeys(
+        (
+            "alteruphono",
+            "abi",
+            "git_commit",
+            "merkmal",
+            "merkmal_data_profile",
+            "merkmal_system",
+            "merkmal_behavior_version",
+            "merkmal_fingerprint",
+        )
+    )
+    info["merkmal_system"] = MERKMAL_SYSTEM
+    build_info = getattr(_native, "build_info", None)
+    if build_info is None:  # an extension built before build_info existed
+        info["alteruphono"], info["abi"] = _native.version()
+        return info
+    version, abi, commit, merkmal, profile, behavior, digest = build_info(MERKMAL_SYSTEM)
+    info.update(
+        alteruphono=version,
+        abi=abi,
+        git_commit=commit or None,
+        merkmal=merkmal or None,
+        merkmal_data_profile=profile or None,
+        merkmal_behavior_version=behavior or None,
+        merkmal_fingerprint=digest or None,
+    )
+    return info

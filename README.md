@@ -71,10 +71,29 @@ git clone https://github.com/tresoldi/alteruphono.git
 cd alteruphono && pip install -e ".[dev]"
 ```
 
-`AP_MERKMAL_SOURCE_DIR` points the build at another merkmal tree. The
-extension embeds merkmal's CC-BY-4.0 data only (its `cc-by` profile); P-base
-and PHOIBLE are left out. Requires Python 3.12+ and a C99 compiler; no runtime
-dependencies.
+`pip install .` (not editable) works the same way. `AP_MERKMAL_SOURCE_DIR`
+points the build at another merkmal tree. The build mirrors merkmal's sources
+into `build/merkmal-sources/` and compiles them from there. The extension
+embeds merkmal's CC-BY-4.0 data only (its `cc-by` profile); P-base and PHOIBLE
+are left out. Requires Python 3.12+ and a C99 compiler; no runtime
+dependencies. `scripts/check_pip_install.sh` installs a fresh clone four ways
+(beside merkmal, through `AP_MERKMAL_SOURCE_DIR`, editable, and
+`python setup.py build_ext --inplace`) in throwaway venvs, and tests each.
+
+`alteruphono.version_info()` says what was installed, for the provenance of
+stored results: alteruphono's version and ABI, the commit the extension was
+built from (`-dirty` if tracked files had uncommitted changes; `None` for a
+build outside a git checkout), merkmal's version, data profile, behavior
+version and the SHA-256 of its semantic fingerprint of the `descriptive`
+system. The C counterpart is `ap_build_info_get()`; a CMake build records a
+commit only if configured with `-DAP_GIT_COMMIT=...`.
+
+```python
+>>> alteruphono.version_info()
+{'alteruphono': '2.0.0.dev0', 'abi': 1, 'git_commit': '875b482…', 'merkmal': '1.0.0',
+ 'merkmal_data_profile': 'cc-by', 'merkmal_system': 'descriptive',
+ 'merkmal_behavior_version': '10', 'merkmal_fingerprint': '339fdc03…'}
+```
 
 The C library and its checks:
 

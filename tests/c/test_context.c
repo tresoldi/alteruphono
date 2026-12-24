@@ -42,6 +42,24 @@ int main(void)
     CHECK(strcmp(ap_status_string(AP_OK), "ok") == 0);
     CHECK(strcmp(ap_status_string((ap_status)999), "unknown status") == 0);
 
+    /* build info: versions, the recorded commit, merkmal's fingerprint */
+    {
+        ap_build_info info;
+        CHECK(ap_build_info_get(NULL, NULL) == AP_ERR_INVALID_ARGUMENT);
+        CHECK(ap_build_info_get(NULL, &info) == AP_OK);
+        CHECK(strcmp(info.version, AP_VERSION_STRING) == 0);
+        CHECK(info.abi_version == AP_ABI_VERSION);
+        CHECK(info.git_commit != NULL); /* "" unless the build recorded one */
+        CHECK(strcmp(info.merkmal_version, mk_version_string()) == 0);
+        CHECK(strcmp(info.merkmal_data_profile, mk_data_profile()) == 0);
+        CHECK(strlen(info.merkmal_behavior_version) > 0);
+        CHECK(strlen(info.merkmal_fingerprint) == 64);
+        CHECK(ap_build_info_get("descriptive", &info) == AP_OK);
+        CHECK(ap_build_info_get("no such system", &info) == AP_ERR_MERKMAL);
+        CHECK(info.merkmal_behavior_version[0] == '\0' && info.merkmal_fingerprint[0] == '\0');
+        CHECK(strcmp(info.merkmal_version, mk_version_string()) == 0); /* filled all the same */
+    }
+
     /* labels come from merkmal, restricted to the 1.x vocabulary */
     CHECK(ap_intern(ctx, "p", &p) == AP_OK);
     CHECK(ap_seg_labels(ctx, p, &labels, &n) == AP_OK);
