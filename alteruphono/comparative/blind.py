@@ -8,7 +8,8 @@ blinded caller has neither. These helpers produce them from the forms alone:
   the star tree;
 * :func:`infer_units`: per language, the adjacent segment pairs that answer to
   one segment in the other languages; :func:`apply_units` writes them into the
-  forms.
+  forms;
+* :func:`select_forms`: one form per language where a group gives several.
 
 Both are conveniences with rules stated in advance
 (docs/v2/bench/reconstruction-trees-units-design.md); neither is a model of the
@@ -356,3 +357,54 @@ def apply_units(
                 i += 1
             out[gid][lang] = res
     return out
+
+
+# -- several forms per language ----------------------------------------------
+
+SELECT_METHODS = ("medoid", "first")
+
+
+def select_forms(
+    form_groups: Mapping[str, Mapping[str, Sequence[Sequence[str]]]],
+    method: str = "medoid",
+) -> tuple[dict[str, dict[str, list[str]]], dict[str, dict[str, int]]]:
+    """One form per language, for groups that give a language several forms.
+
+    ``form_groups`` maps a group to a language to a list of forms (each a list
+    of segments). Returns the groups with one form per language, in the format
+    :func:`~alteruphono.comparative.correspondence.reconstruct_by_correspondences`
+    takes, and the choices made: group
+    to language to the index of the form kept, for the languages that had
+    more than one. The reconstruction takes one form per language because its
+    unit is the correspondence, one value per language at a column; choosing
+    keeps one vote per language and leaves every later step unchanged.
+
+    ``"medoid"`` keeps the form with the least mean normalised edit distance
+    (:func:`form_distance`, plain forms) to every form of the other languages
+    in the group; a tie, or a group where no other language has a form, keeps
+    the first form given. ``"first"`` keeps the first. A language with one
+    form (or none) is copied unchanged.
+    """
+    if method not in SELECT_METHODS:
+        raise ValueError(f"method must be one of {SELECT_METHODS}, not {method!r}")
+    out: dict[str, dict[str, list[str]]] = {}
+    chosen: dict[str, dict[str, int]] = {}
+    for gid, forms in form_groups.items():
+        out[gid] = {}
+        for lang, variants in forms.items():
+            variants = [list(f) for f in (variants or [])]
+            if not variants:
+                continue
+            k = 0
+            if len(variants) > 1 and method == "medoid":
+                others = [list(f) for lg, vs in forms.items() if lg != lang for f in (vs or [])]
+                if others:
+                    means = [
+                        round(sum(form_distance(v, o) for o in others) / len(others), 9)
+                        for v in variants
+                    ]
+                    k = min(range(len(variants)), key=lambda i: (means[i], i))
+            if len(variants) > 1:
+                chosen.setdefault(gid, {})[lang] = k
+            out[gid][lang] = variants[k]
+    return out, chosen

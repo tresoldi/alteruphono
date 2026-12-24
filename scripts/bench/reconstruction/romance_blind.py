@@ -50,6 +50,12 @@ tree (``infer``). Both default to ``expert``, which is the bench as it was:
 its output files and printed statistics are byte-identical. ``--run-info``
 also writes ``run.json`` (the tree, the units applied, the tree note).
 
+Method version (probatio item 1, docs/v2/bench/long-forms-prereg.md):
+``--presence weighted`` is version 1, the method as F2 scored it;
+``--presence counted`` is version 2; ``--presence counted-gap`` the
+alternative scored beside it. Without the option the library's default
+applies.
+
 IE-CoR (Heggarty et al. 2023) is CC BY 4.0.
 
     PYTHONPATH=. python3 scripts/bench/reconstruction/romance_blind.py reconstruct
@@ -70,7 +76,7 @@ from pathlib import Path
 from alteruphono.comparative import reconstruct_proto
 from alteruphono.comparative.blind import apply_units, infer_tree, infer_units
 from alteruphono.comparative.correspondence import (
-    GAP, JOIN, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
+    GAP, JOIN, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
     reconstruct_by_correspondences,
 )
 
@@ -309,9 +315,14 @@ def main() -> None:
                          "committed defaults, along the run's tree), none")
     ap.add_argument("--run-info", action="store_true",
                     help="also write run.json: the tree, the units applied and the tree note")
+    ap.add_argument("--presence", choices=PRESENCE, default=None,
+                    help="the method version: weighted (version 1), counted (version 2), "
+                         "counted-gap (the alternative); default: the library's")
     a = ap.parse_args()
-    global DROP_PARTICLE
+    global DROP_PARTICLE, COSTS
     DROP_PARTICLE = a.drop_particle
+    if a.presence is not None:
+        COSTS = ChangeCosts(system_name="ipa", presence=a.presence)
     reconstruct(a.iecor, a.out, a.tree, a.units, a.run_info)
 
 

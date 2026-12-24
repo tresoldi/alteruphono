@@ -70,6 +70,27 @@ degemination, reduction, nasalisation, diphthongisation) cheaper than its
 reverse. Candidates are attested values only: a proto-segment no language
 continues cannot be proposed.
 
+Method versions. Whether a column (or a set group) has a proto-segment at
+all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
+``version=`` of the reconstruct functions:
+
+* version 1 (``presence="weighted"``, the method as first published): inside
+  the same weighted parsimony, the gap is one more candidate, a loss costs
+  ``deletion`` and a gain ``insertion``. Since a gain costs 2.5 to 3.1 losses,
+  material in a minority of the languages can win (on a star, in more than
+  2/7 of the languages present);
+* version 2 (``presence="counted"``): the gains and losses are counted
+  (unweighted parsimony on presence, each change one): the segment is kept
+  when it needs no more changes than its absence, a tie going to the segment
+  (loss is the natural direction, which decides only between equal counts,
+  the rule the costs state for every other change). Which segment is then
+  chosen is unchanged: the weighted parsimony among the attested segments.
+  On a star a segment is kept when at least half the languages present have
+  it. ``presence="counted-gap"`` sends ties to the gap (a measured
+  alternative, not a version).
+
+See docs/v2/bench/long-forms-diagnosis.md and long-forms-prereg.md.
+
 This is a pure-Python first implementation.
 """
 
@@ -86,6 +107,9 @@ from alteruphono.features import get_system
 GAP = ""
 STRESS = "ˈ"
 JOIN = "·"
+
+PRESENCE = ("weighted", "counted", "counted-gap")
+METHOD_VERSIONS = {1: "weighted", 2: "counted"}  # version -> ChangeCosts.presence
 
 Tree = str | tuple  # nested tuples of language names
 
@@ -139,6 +163,13 @@ class ChangeCosts:
     is kept below two, so that direction decides between equal numbers of
     changes but does not outweigh a second independent change. The values
     are stated in advance, not fitted.
+
+    ``presence`` says how the gap competes with the segments at the root of
+    a column (see the module's method versions): ``"weighted"`` (version 1),
+    as one more Sankoff candidate under these costs; ``"counted"`` (version
+    2), by counting gains and losses, a tie keeping the segment;
+    ``"counted-gap"``, the same with a tie going to the gap. It does not
+    change :meth:`cost`.
     """
 
     insertion: float = 2.0
@@ -150,6 +181,11 @@ class ChangeCosts:
     floor: float = 0.5
     cv: float = 2.0
     system_name: str | None = None
+    presence: str = "weighted"
+
+    def __post_init__(self) -> None:
+        if self.presence not in PRESENCE:
+            raise ValueError(f"presence must be one of {PRESENCE}, not {self.presence!r}")
 
     def features(self, segment: str) -> frozenset[str]:
         return _features(self.system_name, segment)
@@ -262,6 +298,54 @@ def sankoff(
 
     root = down(tree)
     return root if root is not None else {s: 0.0 for s in candidates}
+
+
+def presence_changes(tree: Tree, leaves: Mapping[str, str | None]) -> tuple[int, int]:
+    """(changes if the root has a segment, changes if it has none): unweighted
+    parsimony on presence over ``tree``, each gain and each loss one change.
+
+    ``leaves`` maps a language to its value: the gap is absence, ``None`` no
+    evidence (a subtree without evidence costs nothing), anything else
+    presence.
+    """
+
+    def down(node: Tree) -> tuple[int, int] | None:
+        if isinstance(node, str):
+            v = leaves.get(node)
+            if v is None:
+                return None
+            return (1, 0) if v == GAP else (0, 1)
+        tables = [t for t in (down(c) for c in node) if t is not None]
+        if not tables:
+            return None
+        return (
+            sum(min(p, a + 1) for p, a in tables),
+            sum(min(a, p + 1) for p, a in tables),
+        )
+
+    root = down(tree)
+    return root if root is not None else (0, 0)
+
+
+def _root_choice(
+    cands: Sequence[str],
+    table: Mapping[str, float],
+    votes: Mapping[str, int],
+    costs: ChangeCosts,
+    present: float = 0.0,
+    absent: float = 0.0,
+) -> str:
+    """The root state: the cheapest candidate (version 1), or, when presence is
+    counted, the gap unless the counts keep a segment, then the cheapest segment."""
+
+    def key(s: str) -> tuple:
+        return (round(table[s], 9), -votes.get(s, 0), s)
+
+    if costs.presence == "weighted":
+        return min(cands, key=key)
+    segments = [s for s in cands if s != GAP]
+    keep = present <= absent if costs.presence == "counted" else present < absent
+    return min(segments, key=key) if keep and segments else GAP
 
 
 def tree_languages(tree: Tree) -> list[str]:
@@ -436,6 +520,36 @@ def column_environments(aligned: Mapping[str, Sequence[str]], costs: ChangeCosts
 # -- correspondences --------------------------------------------------------
 
 
+def _check_forms(forms: Mapping[str, Sequence], languages: Sequence[str]) -> None:
+    """A group's forms must be segment lists, and some language of the tree must
+    have one (a group with none has no evidence for any proto-segment)."""
+    for lang, f in forms.items():
+        bad = next((x for x in f if not isinstance(x, str)), None)
+        if bad is not None:
+            raise TypeError(
+                f"the form of {lang!r} is not a sequence of segments (an item of type "
+                f"{type(bad).__name__!r}); for several forms per language choose one first "
+                "(alteruphono.comparative.select_forms)"
+            )
+    if not any(lang in languages for lang in forms):
+        raise ValueError(
+            f"no language of the tree has a form in this group (its languages: {sorted(forms)})"
+        )
+
+
+def versioned(costs: ChangeCosts | None, version: int | None) -> ChangeCosts:
+    """``costs`` (default :class:`ChangeCosts`) with the method version's presence rule.
+
+    ``version`` 1 (weighted) or 2 (counted); None keeps ``costs.presence``.
+    """
+    costs = costs or ChangeCosts()
+    if version is None:
+        return costs
+    if version not in METHOD_VERSIONS:
+        raise ValueError(f"version must be one of {sorted(METHOD_VERSIONS)}, not {version!r}")
+    return replace(costs, presence=METHOD_VERSIONS[version])
+
+
 @dataclass
 class Correspondence:
     """One tuple of segments across the languages, with its evidence."""
@@ -517,8 +631,13 @@ def lone_threshold(costs: ChangeCosts, insertion: float | None = None) -> int:
     A segment found in one leaf only, with the gap in every other language
     present, is reconstructed (Sankoff) when its leaf has at most K sister
     clades with evidence. Default costs: K = 2 for a vowel (0.8 s < 2.0),
-    3 for a consonant (2.5), 1 for an epenthetic vowel (1.2).
+    3 for a consonant (2.5), 1 for an epenthetic vowel (1.2). When presence
+    is counted (version 2) the costs do not enter: K = 1 for every segment
+    (one loss against one gain is a tie, which keeps the segment), and 0 for
+    ``"counted-gap"``.
     """
+    if costs.presence != "weighted":
+        return 1 if costs.presence == "counted" else 0
     ins = costs.insertion if insertion is None else insertion
     if costs.deletion <= 0:
         return 10**9
@@ -559,9 +678,17 @@ class TreeNote:
     lone_kept: int = 0
     tree_driven: int = 0
     tree_driven_by_language: dict[str, int] = field(default_factory=dict)
+    presence: str = "weighted"  # ChangeCosts.presence of the run
 
     def message(self) -> str:
         langs = ", ".join(f"{k} {v}" for k, v in self.tree_driven_by_language.items())
+        if self.presence != "weighted":
+            return (
+                f"the tree put {self.tree_driven} segment(s) found in one language only into "
+                f"the proto-forms that a star tree would leave out ({langs}): with presence "
+                f"counted, a leaf with at most {self.threshold} sister clade(s) with evidence "
+                "on its root path keeps a lone segment (CorrespondenceAnalysis.tree_note)"
+            )
         return (
             f"the tree put {self.tree_driven} segment(s) found in one language only into "
             f"the proto-forms that a star tree would leave out ({langs}): a leaf with at "
@@ -632,6 +759,7 @@ def collect_correspondences(
             forms = {lang: list(f) for lang, f in form_groups[gid].items() if f}
             if not forms:
                 continue
+            _check_forms(forms, languages)
             al = align_forms(forms, costs, tree)
             env = column_environments(al, costs)
             columns = [
@@ -713,6 +841,11 @@ def _table(
     return tuple(t[c] for c in candidates)
 
 
+@cache
+def _presence(tree: Tree, values: tuple, languages: tuple) -> tuple[int, int]:
+    return presence_changes(tree, dict(zip(languages, values, strict=True)))
+
+
 def _similar(a: tuple, b: tuple) -> bool:
     """Heads with at least three segments each that agree in half the languages
     where both have one: a split in some languages, not two unrelated sets."""
@@ -736,13 +869,18 @@ def assign_proto(
     if GAP not in cands:
         cands.append(GAP)
     total = {s: 0.0 for s in cands}
+    present = absent = 0
     for k in keys:
+        if costs.presence != "weighted":
+            p, a = _presence(tree, k, tuple(languages))
+            present += corr[k].support * p
+            absent += corr[k].support * a
         for env, n in corr[k].environments.items():
             table = _table(tree, k, tuple(languages), tuple(cands), costs_for(env, costs))
             for s, x in zip(cands, table, strict=True):
                 total[s] += n * x
     votes = Counter(v for k in keys for v in k if v is not None for _ in range(corr[k].support))
-    best = min(cands, key=lambda s: (round(total[s], 9), -votes[s], s))
+    best = _root_choice(cands, total, votes, costs, present, absent)
     return best, total[best], total
 
 
@@ -846,7 +984,8 @@ def _column_choice(tree: Tree, leaves: dict, costs: ChangeCosts) -> str:
     cands = sorted({v for v in leaves.values() if v is not None} | {GAP})
     table = sankoff(tree, leaves, cands, costs)
     votes = Counter(v for v in leaves.values() if v is not None)
-    return min(cands, key=lambda s: (round(table[s], 9), -votes[s], s))
+    present, absent = (0, 0) if costs.presence == "weighted" else presence_changes(tree, leaves)
+    return _root_choice(cands, table, votes, costs, present, absent)
 
 
 def tree_note(
@@ -865,6 +1004,7 @@ def tree_note(
         max_depth=_depth(tree),
         sister_clades=sister_clades(tree),
         threshold=lone_threshold(costs),
+        presence=costs.presence,
     )
     if aligned is None:
         return note
@@ -900,6 +1040,7 @@ def reconstruct_by_correspondences(
     plain: bool = False,
     on_error: str = "raise",
     units: Mapping[str, set[tuple[str, str]] | Sequence[tuple[str, str]]] | str | None = None,
+    version: int | None = None,
 ) -> CorrespondenceAnalysis:
     """Reconstruct every group's proto-form from the set groups of its columns.
 
@@ -932,10 +1073,21 @@ def reconstruct_by_correspondences(
     shape did to segments found in one language only; when it put any into
     the proto-forms that a star tree would leave out, a
     :class:`TreeShapeWarning` is issued. Neither changes the reconstruction.
+
+    ``version`` selects the method version (the module docstring): 1, the
+    gap weighed as a Sankoff candidate; 2, presence counted. None (the
+    default) takes ``costs.presence`` as given, so the default version is
+    that of :class:`ChangeCosts`.
+
+    A group with forms but none in a language of the tree is an error (it
+    raises, or is recorded with ``on_error="record"``), as is a form that is
+    not a list of segments (several forms per language: see
+    :func:`alteruphono.comparative.select_forms`). A group with no non-empty
+    form is skipped.
     """
     if on_error not in ON_ERROR:
         raise ValueError(f"on_error must be one of {ON_ERROR}, not {on_error!r}")
-    costs = costs or ChangeCosts()
+    costs = versioned(costs, version)
     languages = tree_languages(tree)
     applied = None
     if units is not None:
@@ -989,23 +1141,25 @@ def reconstruct_by_columns(
     costs: ChangeCosts | None = None,
     *,
     plain: bool = False,
+    version: int | None = None,
 ) -> list[str]:
     """The same criteria applied to each column of one group alone (no pooling).
 
     ``plain=True`` returns the plain form (:func:`plain_form`), as in
-    :func:`reconstruct_by_correspondences`.
+    :func:`reconstruct_by_correspondences`; so does ``version``. A group with
+    forms but none in a language of the tree raises ``ValueError``.
     """
-    costs = costs or ChangeCosts()
+    costs = versioned(costs, version)
     languages = tree_languages(tree)
-    al = align_forms({k: list(v) for k, v in forms.items() if v}, costs, tree)
+    present = {k: list(v) for k, v in forms.items() if v}
+    if present:
+        _check_forms(present, languages)
+    al = align_forms(present, costs, tree)
     env = column_environments(al, costs)
     out = []
     for i, e in enumerate(env):
         leaves = {lang: (_unmarked(al[lang][i]) if lang in al else None) for lang in languages}
-        cands = sorted({v for v in leaves.values() if v is not None} | {GAP})
-        table = sankoff(tree, leaves, cands, costs_for(e, costs))
-        votes = Counter(v for v in leaves.values() if v is not None)
-        p = min(cands, key=lambda s: (round(table[s], 9), -votes[s], s))
+        p = _column_choice(tree, leaves, costs_for(e, costs))
         if p != GAP:
             out.append(STRESS + p if e.startswith("VS") and costs.is_vowel(p) else p)
     return plain_form(out) if plain else out

@@ -11,6 +11,7 @@ from alteruphono.comparative.blind import (
     apply_units,
     infer_tree,
     infer_units,
+    select_forms,
     unit_candidates,
 )
 from alteruphono.comparative.correspondence import (
@@ -39,5 +40,6 @@ __all__ = [
     "reconstruct_by_columns",
     "reconstruct_by_correspondences",
     "reconstruct_proto",
+    "select_forms",
     "unit_candidates",
 ]
