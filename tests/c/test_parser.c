@@ -81,7 +81,16 @@ int main(void)
     CHECK(parse(ctx, "a > b / _ C[+long,-voice]") == AP_OK);
     CHECK(parse(ctx, ":null: > u / f _ r") == AP_OK);
     CHECK(parse(ctx, "a > b / _ [nosuchfeature]") == AP_ERR_PARSE); /* unknown features refused */
-    CHECK(parse(ctx, "a > b / _ x[+long]") == AP_ERR_PARSE);       /* x is not a class */
+    CHECK(parse(ctx, "a > b / _ x[+long]") == AP_OK);              /* N6: x is a sound */
+    CHECK(parse(ctx, "a > b / _ Hq[+long]") == AP_ERR_PARSE);      /* neither a class nor a sound */
+    CHECK(parse(ctx, "i[nosuchfeature] > b") == AP_ERR_PARSE);
+    CHECK(parse(ctx, "i[tone_213] > b") == AP_OK);
+    CHECK(parse(ctx, "V[tone_4] > b") == AP_OK);                   /* N6: one-digit tones */
+    CHECK(parse(ctx, "V > @1[tone_5]") == AP_OK);
+    CHECK(parse(ctx, "V[tone_444] > b") == AP_ERR_PARSE);          /* not canonical: refused everywhere */
+    CHECK(parse(ctx, "V > @1[tone_444]") == AP_ERR_PARSE);
+    CHECK(parse(ctx, "V > @1[tone_6]") == AP_ERR_PARSE);
+    CHECK(parse(ctx, "V > @1[-tone_6]") == AP_ERR_PARSE);
     CHECK(parse(ctx, "a > b / _ [+]") == AP_ERR_PARSE);
 
     /* refused forms */

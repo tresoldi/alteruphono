@@ -24,22 +24,59 @@ typedef struct fwd {
     const api_role *roles;
     size_t roles_len;
     api_segbuf *out;
-    /* while a focus's output is emitted: the vowels written by the rule
-     * (segments and set choices) without stress or tone, for the fusion
-     * carry; lit_at is the output index of the first */
+    /* while a focus's output is emitted: the tone-bearing sounds (vowels,
+     * syllabic consonants) written by the rule as segments or set choices,
+     * all of them (bearer_count), and those written without stress or tone
+     * and not as "x[...]" (lit_count; their output indices in lit_pos), for
+     * the prosody carry */
+    size_t bearer_count;
     size_t lit_count;
-    size_t lit_at;
+    size_t lit_pos[16];
 } fwd;
 
-static ap_status push_literal(fwd *f, ap_seg seg)
+static ap_status push_literal(fwd *f, ap_seg seg, int stated)
 {
     int pros;
-    if (api_prosody_vowel(f->ctx, seg, &pros) && !pros) {
-        if (f->lit_count++ == 0) {
-            f->lit_at = f->out->count;
+    if (api_prosody_vowel(f->ctx, seg, &pros)) {
+        f->bearer_count++;
+        if (!pros && !stated) {
+            if (f->lit_count < sizeof f->lit_pos / sizeof f->lit_pos[0]) {
+                f->lit_pos[f->lit_count] = f->out->count;
+            }
+            f->lit_count++;
         }
     }
     return api_segbuf_push(f->out, seg);
+}
+
+/* 1 if the match token tok matched elem as a literal sound (a grapheme, or
+ * "x[...]"): the rule then states that sound's stress and tone, and none is
+ * carried from it. A class, a bundle, a negation or a back-reference is a
+ * pattern and states only what it names. */
+static int matched_literally(const ap_context *ctx, const api_tok *tok, ap_seg elem, const api_binding *b)
+{
+    size_t i;
+    switch (tok->kind) {
+    case API_TOK_SEGMENT:
+        return !api_seg(ctx, tok->seg)->partial;
+    case API_TOK_SET:
+        if (b != NULL && b->is_set && b->set_index < tok->child_count) {
+            return matched_literally(ctx, &tok->children[b->set_index], elem, NULL);
+        }
+        return 0;
+    case API_TOK_CHOICE:
+        for (i = 0; i < tok->child_count; i++) {
+            api_binding scratch;
+            if (api_match_one(ctx, elem, &tok->children[i], NULL, 0, 0, 0, &scratch)) {
+                return matched_literally(ctx, &tok->children[i], elem, &scratch);
+            }
+        }
+        return 0;
+    case API_TOK_QUANT:
+        return tok->child_count == 1 && matched_literally(ctx, &tok->children[0], elem, b);
+    default:
+        return 0;
+    }
 }
 
 static ap_status emit_post_token(
@@ -52,7 +89,7 @@ static ap_status emit_post_token(
     case API_TOK_EMPTY:
         return AP_OK;
     case API_TOK_SEGMENT:
-        return push_literal(f, tok->seg);
+        return push_literal(f, tok->seg, tok->stated);
     case API_TOK_SET: {
         size_t idx;
         const api_tok *choice;
@@ -65,7 +102,7 @@ static ap_status emit_post_token(
         }
         choice = &tok->children[idx];
         if (choice->kind == API_TOK_SEGMENT) {
-            return push_literal(f, choice->seg);
+            return push_literal(f, choice->seg, choice->stated);
         }
         return AP_OK;
     }
@@ -117,15 +154,24 @@ static int backref_matches(fwd *f, const api_tok *tok, size_t start, size_t i)
     return ref == here || strcmp(api_seg(f->ctx, ref)->grapheme, api_seg(f->ctx, here)->grapheme) == 0;
 }
 
-/* Fusion (docs/guide.md 2.5, "Fusion keeps stress and tone"): when a focus of
- * two or more segments is rewritten as fewer, the stress and tone of the
- * focus vowels that no back-reference continues pass to the one vowel the
- * rule writes without stress or tone. A rewrite of equal length is aligned
- * position by position and is left as written (1.x): a written vowel there
- * replaces the sound it stands for. focus[] are the focus's elements,
- * kept[] whether a back-reference of the post continues each, out_from
- * where the focus's output starts. */
-static ap_status fusion_carry(fwd *f, const ap_seg *focus, const unsigned char *kept, size_t nfocus, size_t out_from)
+/* The prosody carry (docs/guide.md 2.5: N5 fusion, N6 aligned rewrites).
+ * Stress and tone belong to the syllable; a rule that writes a sound
+ * without them says nothing about them, so they pass from the focus sounds
+ * it removes or replaces:
+ *  - fusion (N5): a focus of two or more segments rewritten as fewer passes
+ *    the prosody of the removed sounds to the one tone-bearing sound the
+ *    rule writes, if it writes exactly one and that one without its own;
+ *  - an aligned rewrite (N6): a focus rewritten as as many segments is
+ *    aligned position by position, and a tone-bearing sound written there
+ *    without its own prosody takes that of the sound it replaces.
+ * A source is a vowel or syllabic consonant with stress or tone that no
+ * back-reference continues and that the rule did not match as a literal
+ * (a literal states its marks). focus[] are the focus's elements, kept[]
+ * whether a back-reference continues each, literal[] whether it was
+ * matched literally, out_from where the focus's output starts. */
+static ap_status prosody_carry(
+    fwd *f, const ap_seg *focus, const unsigned char *kept, const unsigned char *literal, size_t nfocus,
+    size_t out_from)
 {
     ap_seg src[8];
     size_t nsrc = 0;
@@ -135,17 +181,12 @@ static ap_status fusion_carry(fwd *f, const ap_seg *focus, const unsigned char *
     ap_seg carried;
     ap_status st;
 
-    if (f->lit_count != 1) {
+    if (f->lit_count == 0 || sizeof f->lit_pos / sizeof f->lit_pos[0] < f->lit_count) {
         return AP_OK;
     }
     for (i = 0; i < nfocus; i++) {
-        int pros;
-        if (focus[i] == AP_SEG_BOUNDARY) {
-            continue;
-        }
-        n_in++;
-        if (!kept[i] && api_prosody_vowel(f->ctx, focus[i], &pros) && pros && nsrc < sizeof src / sizeof src[0]) {
-            src[nsrc++] = focus[i];
+        if (focus[i] != AP_SEG_BOUNDARY) {
+            n_in++;
         }
     }
     for (i = out_from; i < f->out->count; i++) {
@@ -153,12 +194,53 @@ static ap_status fusion_carry(fwd *f, const ap_seg *focus, const unsigned char *
             n_out++;
         }
     }
-    if (nsrc == 0 || n_in < 2 || n_out >= n_in) {
+    if (n_out == n_in) {
+        /* aligned: the j-th sound written replaces the j-th of the focus */
+        size_t fi = 0, oi = out_from, k;
+        st = AP_OK;
+        while (fi < nfocus && oi < f->out->count && st == AP_OK) {
+            int pros;
+            if (focus[fi] == AP_SEG_BOUNDARY) {
+                fi++;
+                continue;
+            }
+            if (f->out->items[oi] == AP_SEG_BOUNDARY) {
+                oi++;
+                continue;
+            }
+            for (k = 0; k < f->lit_count; k++) {
+                if (f->lit_pos[k] == oi) {
+                    break;
+                }
+            }
+            if (k < f->lit_count && !kept[fi] && !literal[fi] && api_prosody_vowel(f->ctx, focus[fi], &pros)
+                && pros) {
+                st = api_prosody_carry(f->ctx, f->out->items[oi], &focus[fi], 1, &carried);
+                if (st == AP_OK) {
+                    f->out->items[oi] = carried;
+                }
+            }
+            fi++;
+            oi++;
+        }
+        return st;
+    }
+    if (f->lit_count != 1 || f->bearer_count != 1 || n_in < 2 || n_in < n_out) {
         return AP_OK;
     }
-    st = api_prosody_carry(f->ctx, f->out->items[f->lit_at], src, nsrc, &carried);
+    for (i = 0; i < nfocus; i++) {
+        int pros;
+        if (focus[i] != AP_SEG_BOUNDARY && !kept[i] && !literal[i] && api_prosody_vowel(f->ctx, focus[i], &pros)
+            && pros && nsrc < sizeof src / sizeof src[0]) {
+            src[nsrc++] = focus[i];
+        }
+    }
+    if (nsrc == 0) {
+        return AP_OK;
+    }
+    st = api_prosody_carry(f->ctx, f->out->items[f->lit_pos[0]], src, nsrc, &carried);
     if (st == AP_OK) {
-        f->out->items[f->lit_at] = carried;
+        f->out->items[f->lit_pos[0]] = carried;
     }
     return st;
 }
@@ -216,6 +298,7 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
     }
     out_from = f->out->count;
     f->lit_count = 0;
+    f->bearer_count = 0;
     for (i = left; i + right < r->post_count && st == AP_OK; i++) {
         const api_tok *t = &r->post[i];
         long k = t->index;
@@ -236,14 +319,16 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
         }
         st = emit_post_token(f, t, &elem, &cursor, sets, nsets, present);
     }
-    if (st == AP_OK && f->lit_count == 1 && len_rule - left - right >= 2) {
+    if (st == AP_OK && f->lit_count >= 1 && len_rule - left - right >= 1) {
         size_t nfocus = len_rule - left - right;
-        unsigned char kept_small[32];
-        unsigned char *kept = nfocus <= sizeof kept_small ? kept_small : (unsigned char *)calloc(nfocus, 1);
+        unsigned char small[64];
+        unsigned char *kept = nfocus * 2 <= sizeof small ? small : (unsigned char *)calloc(nfocus * 2, 1);
+        unsigned char *literal;
         if (kept == NULL) {
             return AP_ERR_OOM;
         }
-        memset(kept, 0, nfocus);
+        memset(kept, 0, nfocus * 2);
+        literal = kept + nfocus;
         for (i = left; i + right < r->post_count; i++) {
             long k = r->post[i].index;
             if (r->post[i].kind != API_TOK_BACKREF) {
@@ -256,8 +341,11 @@ static ap_status fixed_try(fwd *f, size_t idx, api_binding *b, size_t *sets, int
                 kept[(size_t)k - left] = 1;
             }
         }
-        st = fusion_carry(f, f->seq + start + left, kept, nfocus, out_from);
-        if (kept != kept_small) {
+        for (i = 0; i < nfocus; i++) {
+            literal[i] = (unsigned char)matched_literally(f->ctx, &r->ante[left + i], f->seq[start + left + i], &b[left + i]);
+        }
+        st = prosody_carry(f, f->seq + start + left, kept, literal, nfocus, out_from);
+        if (kept != small) {
             free(kept);
         }
     }
@@ -438,6 +526,7 @@ static ap_status quant_try(fwd *f, qmatch *q, size_t idx, size_t *sets, int *mat
     }
     out_from = f->out->count;
     f->lit_count = 0;
+    f->bearer_count = 0;
     for (i = r->left_len; i + r->right_len < r->post_count && st == AP_OK; i++) {
         const api_tok *tok = &r->post[i];
         int present = 0;
@@ -449,13 +538,15 @@ static ap_status quant_try(fwd *f, qmatch *q, size_t idx, size_t *sets, int *mat
         }
         st = emit_post_token(f, tok, &elem, &cursor, sets, nsets, present);
     }
-    if (st == AP_OK && f->lit_count == 1 && focus_count >= 2) {
+    if (st == AP_OK && f->lit_count >= 1 && focus_count >= 1) {
         /* the focus elements are contiguous from idx; a back-reference to a
          * quantified token continues the last element it matched */
-        unsigned char *kept = (unsigned char *)calloc(focus_count, 1);
+        unsigned char *kept = (unsigned char *)calloc(focus_count * 2, 1);
+        unsigned char *literal;
         if (kept == NULL) {
             return AP_ERR_OOM;
         }
+        literal = kept + focus_count;
         for (i = r->left_len; i + r->right_len < r->post_count; i++) {
             const api_tok *tok = &r->post[i];
             if (tok->kind == API_TOK_BACKREF && tok->index >= (long)q->left
@@ -466,7 +557,16 @@ static ap_status quant_try(fwd *f, qmatch *q, size_t idx, size_t *sets, int *mat
                 }
             }
         }
-        st = fusion_carry(f, f->seq + idx, kept, focus_count, out_from);
+        for (t = q->left; t + r->right_len < q->total; t++) {
+            for (i = 0; i < q->tok_count[t]; i++) {
+                size_t at = q->tok_start[t] + i;
+                if (at >= idx && at < idx + focus_count) {
+                    literal[at - idx] = (unsigned char)matched_literally(
+                        f->ctx, &r->ante[t], f->seq[at], &q->elem_b[at]);
+                }
+            }
+        }
+        st = prosody_carry(f, f->seq + idx, kept, literal, focus_count, out_from);
         free(kept);
     }
     if (st == AP_OK) {
@@ -603,7 +703,7 @@ static ap_status forward_rules(
     f.roles_len = roles != NULL ? length : 0;
     f.out = &out;
     f.lit_count = 0;
-    f.lit_at = 0;
+    f.bearer_count = 0;
     st = forward_group(&f, rules, nrules);
     free(roles);
     if (st == AP_OK) {

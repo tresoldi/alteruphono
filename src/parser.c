@@ -120,12 +120,96 @@ static long parse_index(const char *s, size_t n)
 
 static ap_status parse_atom(ap_context *ctx, const char *atom, api_tok *out);
 
+/* N6: "x[...]" with x a sound, not a class: the sound x with the bracket
+ * applied as a modifier ("i[tone_213]" is i with tone 213, "á[-tone]" is a).
+ * In a match it is matched by its features, whatever the spelling (i²¹³,
+ * i˨˩˧), never a sound with other features (iː²¹³); in an output it is
+ * written as a modifier writes it. Its prosody is stated, so a fusion or an
+ * aligned rewrite passes none to it or from it. Every feature must be known,
+ * as in a bundle. */
+static ap_status parse_sound_atom(ap_context *ctx, const char *atom, size_t n, size_t plen, api_tok *out)
+{
+    char *gname = api_strndup(atom, plen);
+    char *body;
+    char *item;
+    char *save = NULL;
+    api_modifier *m = NULL;
+    ap_seg base;
+    ap_labels labels;
+    ap_status st;
+
+    if (gname == NULL) {
+        return AP_ERR_OOM;
+    }
+    st = api_make_sound(ctx, gname, &base);
+    if (st != AP_OK || api_seg(ctx, base)->partial || api_labels_empty(&api_seg(ctx, base)->labels)) {
+        free(gname);
+        return st != AP_OK ? st : AP_ERR_PARSE; /* "x[...]" with x neither a class nor a known sound */
+    }
+    body = api_strndup(atom + plen + 1, n - plen - 2);
+    if (body == NULL) {
+        free(gname);
+        return AP_ERR_OOM;
+    }
+    /* every name known: a feature or a prosodic name */
+    {
+        char *copy = api_strdup(body);
+        if (copy == NULL) {
+            free(body);
+            free(gname);
+            return AP_ERR_OOM;
+        }
+        for (item = copy; item != NULL && st == AP_OK; item = save) {
+            const char *name;
+            uint32_t id;
+            save = strchr(item, ',');
+            if (save != NULL) {
+                *save++ = '\0';
+            }
+            while (*item == ' ') {
+                item++;
+            }
+            if (item[0] == '+' || item[0] == '-') {
+                item++;
+            }
+            if (item[0] == '\0') {
+                st = AP_ERR_PARSE;
+                break;
+            }
+            name = strcmp(item, "voice") == 0 ? "voiced" : api_resolve_alias(ctx, item);
+            if (api_prosody_name(name)) {
+                st = api_prosody_label(ctx, name, &id);
+            } else if (!api_strmap_get(&ctx->label_index, name, &id) || (uint32_t)id >= ctx->vocabulary_count) {
+                st = AP_ERR_PARSE; /* unknown feature */
+            }
+        }
+        free(copy);
+    }
+    if (st == AP_OK) {
+        st = api_modifier_parse(ctx, body, &m);
+    }
+    free(body);
+    if (st == AP_OK) {
+        st = api_modify_labels(ctx, m, &api_seg(ctx, base)->labels, &labels);
+    }
+    if (st == AP_OK) {
+        st = api_render_labels(ctx, gname, &labels, 0, 0, &out->seg);
+    }
+    api_modifier_free(m);
+    free(gname);
+    if (st == AP_OK) {
+        out->kind = API_TOK_SEGMENT;
+        out->stated = 1;
+    }
+    return st;
+}
+
 /* v2 extension: a feature bundle as a pattern, "[f,g]" or "CLASS[f,g]".
  * "+f" and "f" require the label f, "-f" requires its absence; "+voice" and
  * "-voice" are read as voiced and voiceless. The class's labels, if a class
  * is named, are required too. A feature the context does not know is an
  * error, never a pattern that silently matches nothing. */
-static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n, api_tok *out)
+static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n, api_tok *out, int allow_sound)
 {
     const char *open = strchr(atom, '[');
     size_t plen = (size_t)(open - atom);
@@ -146,7 +230,7 @@ static ap_status parse_feature_atom(ap_context *ctx, const char *atom, size_t n,
         ok = api_strmap_get(&ctx->class_index, cname, &cls);
         free(cname);
         if (!ok) {
-            return AP_ERR_PARSE; /* "x[...]" with x not a class */
+            return allow_sound ? parse_sound_atom(ctx, atom, n, plen, out) : AP_ERR_PARSE;
         }
         labels = ctx->classes[cls].labels;
     }
@@ -216,7 +300,7 @@ ap_status api_parse_bundle(ap_context *ctx, const char *text, ap_seg *out)
         return AP_ERR_PARSE;
     }
     memset(&tok, 0, sizeof(tok));
-    st = parse_feature_atom(ctx, text, n, &tok);
+    st = parse_feature_atom(ctx, text, n, &tok, 0);
     if (st == AP_OK) {
         *out = tok.seg;
     }
@@ -332,7 +416,7 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
         }
     }
     if (n > 2 && atom[n - 1] == ']' && atom[0] != '@' && strchr(atom, '[') != NULL) {
-        return parse_feature_atom(ctx, atom, n, out);
+        return parse_feature_atom(ctx, atom, n, out, 1);
     }
     if (n > 1 && (atom[n - 1] == '+' || atom[n - 1] == '?' || atom[n - 1] == '*')) {
         char *inner = api_strndup(atom, n - 1);

@@ -335,11 +335,17 @@ alteruphono reads both from the written marks:
 - tone: the Chao contour, `tone_NN` or `tone_NNN` (`tone_44`, `tone_51`,
   `tone_214`), read from IPA diacritics as merkmal reads them (`á` 44, `à`
   22, `ā` 33, `a̋` 55, `ȁ` 11, `â` 42, `ǎ` 24), from Chao letters (`a˥˩`) or
-  from superscript digits (`a³¹`). A level tone is written twice (`tone_44`,
-  not `tone_4`), and runs are collapsed (`a˥˥˩` is 51). From the contour come
-  `tone` (any tone), `H` (level 4 or 5), `M` (3), `L` (1 or 2), `rising` and
-  `falling`, and 1.x's names (`with_high_tone` and the others) where the
-  contour is one of 1.x's five. Tone is read on vowels only: `ś` is a
+  from superscript digits (`a³¹`). A level tone is written twice (`tone_44`),
+  and runs are collapsed (`a˥˥˩` is 51, `a⁵⁵⁵` is 55). One superscript digit
+  alone (`a⁵`) is Chao's short tone of checked syllables, `tone_5` (N6),
+  which is not `tone_55`: Xiamen's 陽入 5 and 陰平 55 are two tones. One
+  Chao letter (`a˥`) is the level tone, 55, as IPA has it. From the contour
+  come `tone` (any tone), `H` (level 4 or 5, short or not), `M` (3), `L` (1
+  or 2), `rising` and `falling`, and 1.x's names (`with_high_tone` and the
+  others) where the contour is one of 1.x's five. A name of the shape
+  `tone_…` that is not one of these (`tone_444`, `tone_6`) is a parse error,
+  in a match and in a modifier alike. Tone is read on vowels and on syllabic
+  consonants (`ŋ̍⁵⁵`, `m̩³¹`; N6), not on other consonants: `ś` is a
   consonant.
 
 Classes use them like any feature, and back-references change them:
@@ -384,10 +390,12 @@ V C > o                  p á n    →  p ó
 - A vowel the rule writes with its own tone (`j V > ý`) keeps it, and a
   back-reference (`j V > @2[front]`) keeps its own as before.
 - Nothing passes when the rule writes no vowel (`j V > w`) or more than one
-  (`V V > e o`): which vowel would carry it is not stated.
-- A rewrite of the same length is aligned position by position and is
-  applied as written, as in 1.x: `V > e` on `á` gives `e`. To keep the tone
-  there, write `@1[...]`.
+  (`V V n > e o`): which vowel would carry it is not stated. A vowel the
+  rule writes with its own tone counts (N6: `V V n > ý e` passes nothing to
+  `e`; before, it did).
+- A rewrite of the same length is aligned position by position (N6; before
+  N6 it was applied as written, as in 1.x, and `V > e` on `á` gave `e`); see
+  "An aligned rewrite keeps stress and tone (N6)" below.
 - Length is a feature of the segment (merkmal's `long`), not of the
   syllable, and is not passed on: `j V > y` on `uː` gives `y`; write `yː`.
 - Backward does not undo the carry: the written vowel is a literal and
@@ -396,6 +404,71 @@ V C > o                  p á n    →  p ó
   `k j u˥` from `k y˥`.
 - Gradient application below strength 1 (`engine.gradient`) runs 1.x's
   Python matcher, which knows neither N3's prosody nor this.
+
+**Tone-bearing consonants, one-digit tones, sounds with brackets (N6).**
+Six faults that histling's Sinitic cascades met, each fixed so that a rule
+either does what it says or is refused:
+
+- *Syllabic consonants bear tone.* `ŋ̍⁵⁵` has `tone_55`, `H` and `tone`, so
+  `[syllabic,tone_55]`, `C[tone_55]` and `[nasal,tone_55]` match it, and a
+  modifier changes its tone as on a vowel. `V` is still vowels only. Stress
+  written on one (`ˈn̩`) is read too. A fusion onto one keeps the tone as onto
+  a vowel: `V ŋ > ŋ̍` on `t ɔ⁵⁵ ŋ` gives `t ŋ̍⁵⁵` (before N6: `t ŋ̍`).
+- *One-digit tones are valid everywhere.* `V[tone_5]` matches `a⁵` and not
+  `a⁵⁵`; `@1[tone_5]` writes `a⁵`. Before N6 the match was a parse error
+  and the modifier was silently ignored. Neither Chao letters nor diacritics
+  write a short tone, so it is always written in digits.
+- *A sound with a bracket* is that sound so modified, read as a modifier
+  reads the bracket. `i[tone_213]` is i with tone 213: in a match it
+  matches by its features, whatever the spelling (`i²¹³`, `i˨˩˧`), and
+  never a sound with other features (`iː²¹³`, `i²⁴`, plain `i`); in an
+  output it is written as a modifier writes it (`e[tone_213]` gives `e˨˩˧`,
+  `a[-tone]` gives `a`). Every feature must be known, as in a bundle, and
+  the sound must have features (`Hq[+long]` is refused).
+
+**An aligned rewrite keeps stress and tone (N6).** The N5 reasoning applies
+to a rewrite that keeps the number of segments: the rule writes a vowel
+without saying anything about its tone, so the tone of the sound it replaces
+is not lost. The focus and the output are aligned position by position, and
+a vowel or syllabic consonant written there without stress or tone of its
+own takes those of the sound it replaces:
+
+```text
+V[close,front] > a       t i²¹³      →  t a²¹³    (before N6: t a)
+V > e                    p á         →  p é
+V ŋ > ŋ̍ ŋ                ɔ⁵⁵ ŋ       →  ŋ̍⁵⁵ ŋ
+V V > e o                p á ì       →  p é ò
+```
+
+What a rule states is kept as stated, here and in a fusion:
+
+- a sound matched as a literal states its marks, so nothing passes from it:
+  `{á|é} > {a|e}` and `ˈa > a` remove the tone and the stress, and
+  `ˈa ɯ > e` gives `e` (N5 gave `ˈe`). A class, a bundle or a negation is a
+  pattern and states only the features it names: `V[tone_5] > e` on `a⁵`
+  gives `e⁵`;
+- a sound written with its own tone (`V > é`) or with a bracket
+  (`V > a[-tone]`, `V > e[tone_33]`) keeps what it writes;
+- a sound a back-reference continues keeps its own (`V C > e @1` passes
+  nothing to `e`), and a consonant that is not syllabic bears nothing
+  (`V > j`).
+
+A rewrite to more segments than the focus (`V > e o`) is not aligned and
+passes nothing; a diphthongisation that should keep the stress is written
+with a back-reference (`V[+stress,open-mid] > j @1[close-mid]`). As for
+fusion, backward does not undo the carry, and `engine.gradient` below
+strength 1 does not do it.
+
+**How an added tone is written (N6).** A modifier rewrites one sound and does
+not see the others, so the tone it writes follows that sound: on a sound
+that has a tone, in the style its tone was written in (`a³¹` > `a²⁴`, `a˧˩`
+> `a˨˦`, `á` > `ǎ`); on a sound without one, a tone given by number in Chao
+letters (`a˨˦`) and one given by name as a diacritic where one fits (`ǎ`); a
+short tone always in digits (`a⁵`). Vowels and syllabic consonants follow
+the same rule (before N6, `[syllabic] > @1[tone_24]` wrote `ŋ̌̍`, now
+`ŋ̍˨˦`). A cascade that writes its forms in digits should therefore give its
+forms a tone to replace, rather than add one to an untoned sound, or
+normalise the spelling of its outputs.
 
 **Morphological conditioning (N3).** A law can be restricted to forms with
 given morphological tags. `only` lists tags of which a form needs one (all
