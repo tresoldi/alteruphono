@@ -101,6 +101,22 @@ def write_build_info() -> str:
     return os.path.join(BUILD_INFO, "ap_build_info.h")
 
 
+def drop_stale_sources_list() -> None:
+    """Remove an egg-info SOURCES.txt left by a build before 2026-12-24.
+
+    Builds before the merkmal mirror listed merkmal's sources by absolute
+    path. setuptools reads an existing SOURCES.txt back and refuses those
+    paths ("setup script specifies an absolute path"), so a stale file
+    breaks `pip install .` even though the setup script is fixed. The file
+    is regenerated on every build, so removing it loses nothing.
+    """
+    for path in glob.glob(os.path.join(HERE, "*.egg-info", "SOURCES.txt")):
+        with open(path, encoding="utf-8") as f:
+            if any(os.path.isabs(line.strip()) for line in f if line.strip()):
+                os.remove(path)
+
+
+drop_stale_sources_list()
 mirror_merkmal()
 build_info_header = write_build_info()
 
