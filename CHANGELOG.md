@@ -4,6 +4,27 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Blind runs on the F2 Romance bench (probatio item 2)
+Bench options only; the default bench results are unchanged (output files and
+printed statistics byte-identical, with and without `--drop-particle` and
+Collatinus). Expectations committed before any blind run was scored:
+docs/v2/bench/romance-blind-expectations.md; results:
+docs/v2/bench/romance-blind-results.md.
+- `romance_blind.py reconstruct --tree expert|upgma|feature|star --units
+  expert|infer|none [--run-info]`: the expert tree or one inferred with
+  `infer_tree`, and the declared units, none, or those `infer_units` finds with
+  its committed defaults; `--run-info` writes the tree, the units and the tree
+  note to `run.json`.
+- `score.py --per-set`: per-set distances and lengths in `per_set.jsonl`.
+- `blind_runs.py`: the nine declared runs, paired bootstrap intervals (10,000
+  resamples, seed 20261224) and the verdicts, as an aggregate report in the
+  git-ignored output directory.
+- Finding: the star tree without units keeps 89% [70%, 112%] of E0's gain over
+  majority, the star with inferred units (the primary blind run) 69% [42%, 95%];
+  the expert tree adds nothing measurable, the expert units 0.014 NED; UPGMA
+  with inferred units is no better than majority. No reconstruction default
+  changed.
+
 ### Blind trees and inferred units for the correspondence-set reconstruction
 New options for a caller without an expert tree or expert units; no change to
 default results (docs/v2/PARITY.md, N8). Design stated before any run:
