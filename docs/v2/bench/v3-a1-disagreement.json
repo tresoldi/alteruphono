@@ -1,0 +1,835 @@
+{
+ "romance": {
+  "E0": {
+   "disagreeing columns (columns alone)": {
+    "columns": {
+     "single minority tie": 33,
+     "block half tie": 27
+    },
+    "sets by kind": {
+     "neither class (pooling)": 163,
+     "only block half tie": 12,
+     "only single minority tie": 24
+    },
+    "sets": 199
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 14,
+     "v3 better": 1,
+     "A1 better": 3,
+     "summed error, v3 minus A1": 0.394
+    },
+    "by kind of set": {
+     "only block half tie": {
+      "sets": 4,
+      "scored": 2,
+      "v3 better": 0,
+      "A1 better": 2,
+      "equal": 0,
+      "mean length, v3 minus A1": -1.25,
+      "summed error, v3 minus A1": 0.192
+     },
+     "only single minority tie": {
+      "sets": 10,
+      "scored": 4,
+      "v3 better": 1,
+      "A1 better": 1,
+      "equal": 2,
+      "mean length, v3 minus A1": 1.3,
+      "summed error, v3 minus A1": 0.202
+     }
+    }
+   }
+  },
+  "B1": {
+   "disagreeing columns (columns alone)": {
+    "columns": {
+     "single minority tie": 35,
+     "block half tie": 70
+    },
+    "sets by kind": {
+     "both classes": 4,
+     "neither class (pooling)": 143,
+     "only block half tie": 27,
+     "only single minority tie": 25
+    },
+    "sets": 199
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 60,
+     "v3 better": 9,
+     "A1 better": 24,
+     "summed error, v3 minus A1": 2.093
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 4,
+      "scored": 3,
+      "v3 better": 1,
+      "A1 better": 2,
+      "equal": 0,
+      "mean length, v3 minus A1": -1.5,
+      "summed error, v3 minus A1": 0.09
+     },
+     "neither class (pooling)": {
+      "sets": 18,
+      "scored": 11,
+      "v3 better": 6,
+      "A1 better": 4,
+      "equal": 1,
+      "mean length, v3 minus A1": -0.389,
+      "summed error, v3 minus A1": -0.783
+     },
+     "only block half tie": {
+      "sets": 17,
+      "scored": 10,
+      "v3 better": 0,
+      "A1 better": 9,
+      "equal": 1,
+      "mean length, v3 minus A1": -1.471,
+      "summed error, v3 minus A1": 1.796
+     },
+     "only single minority tie": {
+      "sets": 21,
+      "scored": 15,
+      "v3 better": 2,
+      "A1 better": 9,
+      "equal": 4,
+      "mean length, v3 minus A1": 1.143,
+      "summed error, v3 minus A1": 0.989
+     }
+    }
+   }
+  },
+  "B3": {
+   "disagreeing columns (columns alone)": {
+    "columns": {
+     "single minority tie": 0,
+     "block half tie": 32
+    },
+    "sets by kind": {
+     "neither class (pooling)": 185,
+     "only block half tie": 14
+    },
+    "sets": 199
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 7,
+     "v3 better": 0,
+     "A1 better": 2,
+     "summed error, v3 minus A1": 0.175
+    },
+    "by kind of set": {
+     "neither class (pooling)": {
+      "sets": 2,
+      "scored": 0,
+      "v3 better": 0,
+      "A1 better": 0,
+      "equal": 0,
+      "mean length, v3 minus A1": -1,
+      "summed error, v3 minus A1": 0
+     },
+     "only block half tie": {
+      "sets": 5,
+      "scored": 3,
+      "v3 better": 0,
+      "A1 better": 2,
+      "equal": 1,
+      "mean length, v3 minus A1": -1.4,
+      "summed error, v3 minus A1": 0.175
+     }
+    }
+   }
+  },
+  "B4": {
+   "disagreeing columns (columns alone)": {
+    "columns": {
+     "single minority tie": 0,
+     "block half tie": 17
+    },
+    "sets by kind": {
+     "neither class (pooling)": 191,
+     "only block half tie": 8
+    },
+    "sets": 199
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 6,
+     "v3 better": 0,
+     "A1 better": 1,
+     "summed error, v3 minus A1": 0.125
+    },
+    "by kind of set": {
+     "neither class (pooling)": {
+      "sets": 1,
+      "scored": 0,
+      "v3 better": 0,
+      "A1 better": 0,
+      "equal": 0,
+      "mean length, v3 minus A1": -1,
+      "summed error, v3 minus A1": 0
+     },
+     "only block half tie": {
+      "sets": 5,
+      "scored": 2,
+      "v3 better": 0,
+      "A1 better": 1,
+      "equal": 1,
+      "mean length, v3 minus A1": -1.2,
+      "summed error, v3 minus A1": 0.125
+     }
+    }
+   }
+  },
+  "B5": {
+   "disagreeing columns (columns alone)": {
+    "columns": {
+     "single minority tie": 41,
+     "block half tie": 72
+    },
+    "sets by kind": {
+     "both classes": 3,
+     "neither class (pooling)": 133,
+     "only block half tie": 30,
+     "only single minority tie": 33
+    },
+    "sets": 199
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 69,
+     "v3 better": 6,
+     "A1 better": 30,
+     "summed error, v3 minus A1": 4.46
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 3,
+      "scored": 2,
+      "v3 better": 1,
+      "A1 better": 1,
+      "equal": 0,
+      "mean length, v3 minus A1": -0.667,
+      "summed error, v3 minus A1": -0.4
+     },
+     "neither class (pooling)": {
+      "sets": 17,
+      "scored": 6,
+      "v3 better": 0,
+      "A1 better": 5,
+      "equal": 1,
+      "mean length, v3 minus A1": -0.471,
+      "summed error, v3 minus A1": 0.958
+     },
+     "only block half tie": {
+      "sets": 19,
+      "scored": 15,
+      "v3 better": 1,
+      "A1 better": 13,
+      "equal": 1,
+      "mean length, v3 minus A1": -1.632,
+      "summed error, v3 minus A1": 2.554
+     },
+     "only single minority tie": {
+      "sets": 30,
+      "scored": 20,
+      "v3 better": 4,
+      "A1 better": 11,
+      "equal": 5,
+      "mean length, v3 minus A1": 1.033,
+      "summed error, v3 minus A1": 1.348
+     }
+    }
+   }
+  }
+ },
+ "synthetic": {
+  "loss regime, true tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 403,
+     "inherited": 369,
+     "share inherited": 0.916
+    },
+    "block half tie": {
+     "columns": 16,
+     "inherited": 10,
+     "share inherited": 0.625
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 347,
+     "v3 better": 246,
+     "A1 better": 76,
+     "summed error, v3 minus A1": -33.343
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 2,
+      "scored": 2,
+      "v3 better": 2,
+      "A1 better": 0,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.322,
+      "mean length, v3 minus A1": -0.5
+     },
+     "neither class (pooling)": {
+      "sets": 20,
+      "scored": 20,
+      "v3 better": 8,
+      "A1 better": 9,
+      "equal": 3,
+      "summed error, v3 minus A1": 0.399,
+      "mean length, v3 minus A1": 0.7
+     },
+     "only block half tie": {
+      "sets": 6,
+      "scored": 6,
+      "v3 better": 4,
+      "A1 better": 2,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.114,
+      "mean length, v3 minus A1": -1.667
+     },
+     "only single minority tie": {
+      "sets": 319,
+      "scored": 319,
+      "v3 better": 232,
+      "A1 better": 65,
+      "equal": 22,
+      "summed error, v3 minus A1": -33.306,
+      "mean length, v3 minus A1": 1.21
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 0,
+     "inherited": 0
+    },
+    "A2": {
+     "columns": 1,
+     "inherited": 1
+    }
+   },
+   "families": 10
+  },
+  "loss regime, upgma tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 729,
+     "inherited": 652,
+     "share inherited": 0.894
+    },
+    "block half tie": {
+     "columns": 82,
+     "inherited": 42,
+     "share inherited": 0.512
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 602,
+     "v3 better": 431,
+     "A1 better": 114,
+     "summed error, v3 minus A1": -69.319
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 22,
+      "scored": 22,
+      "v3 better": 13,
+      "A1 better": 6,
+      "equal": 3,
+      "summed error, v3 minus A1": -0.814,
+      "mean length, v3 minus A1": -0.364
+     },
+     "neither class (pooling)": {
+      "sets": 35,
+      "scored": 35,
+      "v3 better": 18,
+      "A1 better": 13,
+      "equal": 4,
+      "summed error, v3 minus A1": -1.193,
+      "mean length, v3 minus A1": 0.2
+     },
+     "only block half tie": {
+      "sets": 15,
+      "scored": 15,
+      "v3 better": 12,
+      "A1 better": 3,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.965,
+      "mean length, v3 minus A1": -2.067
+     },
+     "only single minority tie": {
+      "sets": 530,
+      "scored": 530,
+      "v3 better": 388,
+      "A1 better": 92,
+      "equal": 50,
+      "summed error, v3 minus A1": -66.349,
+      "mean length, v3 minus A1": 1.304
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 0,
+     "inherited": 0
+    }
+   },
+   "families": 10
+  },
+  "loss regime, star tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 0,
+     "inherited": 0,
+     "share inherited": null
+    },
+    "block half tie": {
+     "columns": 11,
+     "inherited": 2,
+     "share inherited": 0.182
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 11,
+     "v3 better": 9,
+     "A1 better": 2,
+     "summed error, v3 minus A1": -1.2
+    },
+    "by kind of set": {
+     "neither class (pooling)": {
+      "sets": 6,
+      "scored": 6,
+      "v3 better": 4,
+      "A1 better": 2,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.21,
+      "mean length, v3 minus A1": -0.167
+     },
+     "only block half tie": {
+      "sets": 5,
+      "scored": 5,
+      "v3 better": 5,
+      "A1 better": 0,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.99,
+      "mean length, v3 minus A1": -2.2
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 0,
+     "inherited": 0
+    }
+   },
+   "families": 10
+  },
+  "gain regime, true tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 370,
+     "inherited": 281,
+     "share inherited": 0.759
+    },
+    "block half tie": {
+     "columns": 177,
+     "inherited": 86,
+     "share inherited": 0.486
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 333,
+     "v3 better": 151,
+     "A1 better": 167,
+     "summed error, v3 minus A1": 0.312
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 22,
+      "scored": 22,
+      "v3 better": 12,
+      "A1 better": 8,
+      "equal": 2,
+      "summed error, v3 minus A1": 0.462,
+      "mean length, v3 minus A1": -0.773
+     },
+     "neither class (pooling)": {
+      "sets": 16,
+      "scored": 16,
+      "v3 better": 5,
+      "A1 better": 10,
+      "equal": 1,
+      "summed error, v3 minus A1": 1.168,
+      "mean length, v3 minus A1": 0.312
+     },
+     "only block half tie": {
+      "sets": 52,
+      "scored": 52,
+      "v3 better": 44,
+      "A1 better": 7,
+      "equal": 1,
+      "summed error, v3 minus A1": -9.262,
+      "mean length, v3 minus A1": -2.173
+     },
+     "only single minority tie": {
+      "sets": 243,
+      "scored": 243,
+      "v3 better": 90,
+      "A1 better": 142,
+      "equal": 11,
+      "summed error, v3 minus A1": 7.946,
+      "mean length, v3 minus A1": 1.362
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 1,
+     "inherited": 1
+    },
+    "v3": {
+     "columns": 1,
+     "inherited": 1
+    },
+    "A1": {
+     "columns": 1,
+     "inherited": 1
+    },
+    "A2": {
+     "columns": 1,
+     "inherited": 1
+    }
+   },
+   "families": 10
+  },
+  "gain regime, upgma tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 648,
+     "inherited": 429,
+     "share inherited": 0.662
+    },
+    "block half tie": {
+     "columns": 304,
+     "inherited": 145,
+     "share inherited": 0.477
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 555,
+     "v3 better": 189,
+     "A1 better": 319,
+     "summed error, v3 minus A1": 15.993
+    },
+    "by kind of set": {
+     "both classes": {
+      "sets": 49,
+      "scored": 49,
+      "v3 better": 22,
+      "A1 better": 16,
+      "equal": 11,
+      "summed error, v3 minus A1": -0.435,
+      "mean length, v3 minus A1": -0.653
+     },
+     "neither class (pooling)": {
+      "sets": 41,
+      "scored": 41,
+      "v3 better": 11,
+      "A1 better": 23,
+      "equal": 7,
+      "summed error, v3 minus A1": 2.355,
+      "mean length, v3 minus A1": -0.122
+     },
+     "only block half tie": {
+      "sets": 73,
+      "scored": 73,
+      "v3 better": 54,
+      "A1 better": 12,
+      "equal": 7,
+      "summed error, v3 minus A1": -6.982,
+      "mean length, v3 minus A1": -2.137
+     },
+     "only single minority tie": {
+      "sets": 392,
+      "scored": 392,
+      "v3 better": 102,
+      "A1 better": 268,
+      "equal": 22,
+      "summed error, v3 minus A1": 21.055,
+      "mean length, v3 minus A1": 1.416
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 0,
+     "inherited": 0
+    }
+   },
+   "families": 10
+  },
+  "gain regime, star tree": {
+   "disagreeing columns (columns alone)": {
+    "single minority tie": {
+     "columns": 0,
+     "inherited": 0,
+     "share inherited": null
+    },
+    "block half tie": {
+     "columns": 17,
+     "inherited": 3,
+     "share inherited": 0.176
+    }
+   },
+   "pooled outputs": {
+    "total": {
+     "sets differing": 7,
+     "v3 better": 7,
+     "A1 better": 0,
+     "summed error, v3 minus A1": -0.933
+    },
+    "by kind of set": {
+     "only block half tie": {
+      "sets": 7,
+      "scored": 7,
+      "v3 better": 7,
+      "A1 better": 0,
+      "equal": 0,
+      "summed error, v3 minus A1": -0.933,
+      "mean length, v3 minus A1": -1.857
+     }
+    }
+   },
+   "gap-free columns dropped by the pooled sets": {
+    "v2": {
+     "columns": 0,
+     "inherited": 0
+    }
+   },
+   "families": 10
+  }
+ },
+ "lexibank (descriptive)": {
+  "walworthpolynesian": {
+   "star": {
+    "disagreeing columns (columns alone)": {
+     "columns": {
+      "single minority tie": 0,
+      "block half tie": 171
+     },
+     "sets by kind": {
+      "neither class (pooling)": 610,
+      "only block half tie": 50
+     },
+     "sets": 660
+    },
+    "pooled outputs (error: |length - median reflex length|, descriptive)": {
+     "total": {
+      "sets differing": 16,
+      "v3 better": 7,
+      "A1 better": 3,
+      "summed error, v3 minus A1": -6.0
+     },
+     "by kind of set": {
+      "neither class (pooling)": {
+       "sets": 3,
+       "scored": 3,
+       "v3 better": 0,
+       "A1 better": 0,
+       "equal": 3,
+       "mean length, v3 minus A1": 0,
+       "summed error, v3 minus A1": 0.0
+      },
+      "only block half tie": {
+       "sets": 13,
+       "scored": 13,
+       "v3 better": 7,
+       "A1 better": 3,
+       "equal": 3,
+       "mean length, v3 minus A1": -1.846,
+       "summed error, v3 minus A1": -6.0
+      }
+     }
+    }
+   },
+   "upgma": {
+    "disagreeing columns (columns alone)": {
+     "columns": {
+      "single minority tie": 94,
+      "block half tie": 232
+     },
+     "sets by kind": {
+      "both classes": 3,
+      "neither class (pooling)": 515,
+      "only block half tie": 71,
+      "only single minority tie": 71
+     },
+     "sets": 660
+    },
+    "pooled outputs (error: |length - median reflex length|, descriptive)": {
+     "total": {
+      "sets differing": 178,
+      "v3 better": 72,
+      "A1 better": 76,
+      "summed error, v3 minus A1": 5.0
+     },
+     "by kind of set": {
+      "both classes": {
+       "sets": 3,
+       "scored": 3,
+       "v3 better": 1,
+       "A1 better": 2,
+       "equal": 0,
+       "mean length, v3 minus A1": -1.333,
+       "summed error, v3 minus A1": 0.0
+      },
+      "neither class (pooling)": {
+       "sets": 67,
+       "scored": 67,
+       "v3 better": 35,
+       "A1 better": 9,
+       "equal": 23,
+       "mean length, v3 minus A1": 0.821,
+       "summed error, v3 minus A1": -34.0
+      },
+      "only block half tie": {
+       "sets": 51,
+       "scored": 51,
+       "v3 better": 31,
+       "A1 better": 15,
+       "equal": 5,
+       "mean length, v3 minus A1": -0.745,
+       "summed error, v3 minus A1": -23.0
+      },
+      "only single minority tie": {
+       "sets": 57,
+       "scored": 57,
+       "v3 better": 5,
+       "A1 better": 50,
+       "equal": 2,
+       "mean length, v3 minus A1": 1.298,
+       "summed error, v3 minus A1": 62.0
+      }
+     }
+    }
+   }
+  },
+  "yanglalo": {
+   "star": {
+    "disagreeing columns (columns alone)": {
+     "columns": {
+      "single minority tie": 0,
+      "block half tie": 103
+     },
+     "sets by kind": {
+      "neither class (pooling)": 1045,
+      "only block half tie": 39
+     },
+     "sets": 1084
+    },
+    "pooled outputs (error: |length - median reflex length|, descriptive)": {
+     "total": {
+      "sets differing": 29,
+      "v3 better": 23,
+      "A1 better": 2,
+      "summed error, v3 minus A1": -29.0
+     },
+     "by kind of set": {
+      "neither class (pooling)": {
+       "sets": 9,
+       "scored": 9,
+       "v3 better": 7,
+       "A1 better": 2,
+       "equal": 0,
+       "mean length, v3 minus A1": -1,
+       "summed error, v3 minus A1": -5
+      },
+      "only block half tie": {
+       "sets": 20,
+       "scored": 20,
+       "v3 better": 16,
+       "A1 better": 0,
+       "equal": 4,
+       "mean length, v3 minus A1": -1.95,
+       "summed error, v3 minus A1": -24.0
+      }
+     }
+    }
+   },
+   "upgma": {
+    "disagreeing columns (columns alone)": {
+     "columns": {
+      "single minority tie": 308,
+      "block half tie": 332
+     },
+     "sets by kind": {
+      "both classes": 30,
+      "neither class (pooling)": 742,
+      "only block half tie": 100,
+      "only single minority tie": 212
+     },
+     "sets": 1084
+    },
+    "pooled outputs (error: |length - median reflex length|, descriptive)": {
+     "total": {
+      "sets differing": 361,
+      "v3 better": 72,
+      "A1 better": 228,
+      "summed error, v3 minus A1": 187.0
+     },
+     "by kind of set": {
+      "both classes": {
+       "sets": 30,
+       "scored": 30,
+       "v3 better": 16,
+       "A1 better": 10,
+       "equal": 4,
+       "mean length, v3 minus A1": -0.833,
+       "summed error, v3 minus A1": -10.0
+      },
+      "neither class (pooling)": {
+       "sets": 57,
+       "scored": 57,
+       "v3 better": 6,
+       "A1 better": 20,
+       "equal": 31,
+       "mean length, v3 minus A1": 0.158,
+       "summed error, v3 minus A1": 19.0
+      },
+      "only block half tie": {
+       "sets": 87,
+       "scored": 87,
+       "v3 better": 40,
+       "A1 better": 34,
+       "equal": 13,
+       "mean length, v3 minus A1": -2.138,
+       "summed error, v3 minus A1": -7.0
+      },
+      "only single minority tie": {
+       "sets": 187,
+       "scored": 187,
+       "v3 better": 10,
+       "A1 better": 164,
+       "equal": 13,
+       "mean length, v3 minus A1": 1.144,
+       "summed error, v3 minus A1": 185.0
+      }
+     }
+    }
+   }
+  }
+ }
+}
