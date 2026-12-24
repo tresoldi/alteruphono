@@ -7,9 +7,19 @@ from alteruphono.comparative.analysis import (
     CorrespondenceSet,
     needleman_wunsch,
 )
+from alteruphono.comparative.blind import (
+    apply_units,
+    infer_tree,
+    infer_units,
+    select_forms,
+    unit_candidates,
+)
 from alteruphono.comparative.correspondence import (
     ChangeCosts,
     CorrespondenceAnalysis,
+    TreeNote,
+    TreeShapeWarning,
+    plain_form,
     reconstruct_by_columns,
     reconstruct_by_correspondences,
 )
@@ -20,8 +30,16 @@ __all__ = [
     "ComparativeAnalysis",
     "CorrespondenceAnalysis",
     "CorrespondenceSet",
+    "TreeNote",
+    "TreeShapeWarning",
+    "apply_units",
+    "infer_tree",
+    "infer_units",
     "needleman_wunsch",
+    "plain_form",
     "reconstruct_by_columns",
     "reconstruct_by_correspondences",
     "reconstruct_proto",
+    "select_forms",
+    "unit_candidates",
 ]

@@ -394,3 +394,62 @@ No difference is unexplained. Induction on 3,000 random tables (the generator of
 - The five fuzzers ran 15 s each with no failure; seeds `fuzz/corpus/n6_*`.
 - The Python suite passes: 686 tests and 1 xfail (614 before; three N5 cases and two refusal tests updated, as above; one N5 case added; 71 new in `tests/test_notation_n6.py`).
 - histling (its working tree, against this build): `casebook_check` 0 errors, 425 examples, 193 executed and 1 contrast, as before; `sinitic_cascade`, `sinitic_laws`, `sinitic_t4`, `sinitic_xiamen --no-induce` and `sinitic_fuzhou --no-induce` all reproduce (`--check`). Their tone codes for one-digit tones (Xiamen ⁵ as tone_44, Fuzhou 陽入 4 as 55) still work; they are no longer needed.
+
+## N7: engineering for probatio, with no change to results (2026-12-24)
+
+probatio, the blinded benchmark, asked for four engineering changes to `alteruphono.comparative.correspondence` and the build: `pip install` (it failed: setuptools refuses the absolute paths setup.py gave merkmal's sources; setup.py now mirrors them into `build/merkmal-sources/`), `alteruphono.version_info()` (C: `ap_build_info_get()`), `plain=True` on the correspondence-set reconstruction, and per-group errors (`on_error="record"`, `CorrespondenceAnalysis.errors`). None may change a result. The base is master `875b482`; the C changes are additions only (`ap_build_info_get`, the `build_info` binding), and the defaults of the Python changes keep the old code paths.
+
+| check | base | N7 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `875b482` | `97477d0` (the last C change) | **0** differences in every stream |
+| F2 blind Proto-Romance, `romance_blind.py reconstruct` then `score.py`, with and without `--drop-particle` | | | the 12 output files (`reconstruction.jsonl`, `sets.jsonl`, `splits.json`, `stats.json`, `scored.jsonl`, `scores.json`, twice) and the printed statistics **byte-identical** |
+| Latin to Spanish, `latin_spanish.py --no-knockouts`, cascades v1 and v2 | | | reports and logs **byte-identical** |
+| induction on 3,000 random tables (the generator of `tests/test_induction_parity.py`, seed 20261222) | | | **identical** |
+
+The new options were also run on the F2 data (199 cognate sets): with `on_error="record"` the analysis (alignments, environments, set groups with members, proto-segments and costs, proto-forms) equals the default's and `errors` is empty; with `plain=True` the proto-forms equal `plain_form()` of the default ones (184 of 199 differ from the default, by the stress mark only: no F2 proto-segment is a unit), and alignments and set groups are unchanged; `reconstruct_by_columns(..., plain=True)` equals `plain_form()` of its default on every set.
+
+**pip.** At the base, `pip install .` in a fresh venv, from a fresh clone beside a merkmal checkout, fails ("setup script specifies an absolute path"). `scripts/check_pip_install.sh` (new) clones HEAD and installs it four ways in throwaway venvs: `pip install .` beside merkmal, `pip install .` with only `AP_MERKMAL_SOURCE_DIR`, `pip install -e .`, and `python setup.py build_ext --inplace`; for each it checks where `alteruphono` is imported from and that `version_info()` reports the clone's commit and the `cc-by` profile, then runs the Python suite from outside the tree. On `d2c019c`, Python 3.13, it passed with build isolation (pip fetched setuptools 77 or later and wheel) and with `--no-build-isolation` (the venvs given setuptools 77 or later and wheel first): 701 tests and 1 xfail in each of the four installs, both times. Objects stay under `build/`. A CI workflow running the script on Python 3.12 and 3.13 was written but is not committed (the session could not push workflow files); it awaits the maintainer.
+
+### Checks
+
+- The C tests (8 suites) pass under gcc (Debug) and clang (Release) with `-Werror`, and under gcc with ASan and UBSan; the five fuzzers ran 15 s each with no failure. `scripts/check.sh` as committed (gcc Release, `-Werror`) still stops on the `-Wmaybe-uninitialized` warnings in `src/induction.c`, as before N7 (N6). test_context checks `ap_build_info_get`.
+- The Python suite passes: 701 tests and 1 xfail (686 before; 5 new in `tests/test_version_info.py`, 10 new in `tests/test_correspondence.py`, among them deliberately bad groups).
+
+## N8: blind trees and inferred units, with no change to default results (2026-12-24)
+
+Two opt-in helpers for a caller without an expert tree or expert units (probatio's items 6 and 8): `infer_tree` (UPGMA on mean normalised or feature-weighted edit distance, or the star tree) and `infer_units` with `apply_units` and `units=` on `reconstruct_by_correspondences`. Every reconstruction also carries a diagnostic, `CorrespondenceAnalysis.tree_note`, and issues a `TreeShapeWarning` when the tree's shape kept segments found in one language only that a star tree would drop. The design, with the warning's arithmetic and the unit thresholds (k = 3, s = 2/3), was committed before any run (`c5b7e7a`, docs/v2/bench/reconstruction-trees-units-design.md). The change is Python only; the base is `ff0a769`, the change `f4ba6ab`.
+
+| check | base | N8 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `ff0a769` | `f4ba6ab` | **0** differences in every stream (no C change) |
+| F2 blind Proto-Romance, `romance_blind.py reconstruct` then `score.py`, with and without `--drop-particle` | | | the 12 output files and the printed statistics **byte-identical**; stderr gains one `TreeShapeWarning` per run (below) |
+
+On the F2 data (199 sets): `units={}` gives the default analysis (alignments, set groups with members, proto-segments and costs, proto-forms) and records `units == {}`, where the default records None; `units="infer"` equals reconstructing `apply_units()` of `infer_units()`'s output. No reconstruction was scored with an inferred tree or inferred units: that is the next step, with its expectations committed first.
+
+**The warning on the expert tree.** The bench's tree `((spa, por, cat, fra), ita, ron)` gives Italian and Romanian two sister clades each, so their lone vowels are reconstructed (0.8 × 2 = 1.6 < 2.0): the note counts 55 kept lone segments that a star tree's column arithmetic would drop (Italian 35, Romanian 20; 46 with `--drop-particle`). The output is unchanged; only the warning is new.
+
+### Checks
+
+- The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
+- The Python suite passes: 728 tests and 1 xfail (701 before; 27 new in `tests/test_blind.py`, among them the executed lone-segment arithmetic: a lone vowel kept at s ≤ 2 and inserted at s = 3, a lone consonant kept at s = 3 and inserted at s = 4, the star never warning, and the note leaving the proto-forms equal to `reconstruct_by_columns`).
+
+## N9: method version 2 of the correspondence-set reconstruction (2026-12-24)
+
+probatio's item 1 (long forms) and item 7 (several forms per language). **A new method version, and the new default**: whether a column or a set group has a proto-segment is decided by counting gains and losses (`ChangeCosts.presence = "counted"`); version 1 (`"weighted"`, `version=1`) is the method as before. The change is Python only (`alteruphono/comparative/`); the base is `c9ef458`. Diagnosis `d35d528`, pre-registration `d8989aa` (alone, before any code), version 2 opt-in `809eae0`, scoring and the default change `7f25e1f` (docs/v2/bench/long-forms-results.md), the commit probatio should test.
+
+| check | base | N9 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `c9ef458` | `7f25e1f` | **0** differences in every stream (no C change) |
+| F2 blind Proto-Romance with version 1 selected (`romance_blind.py reconstruct --presence weighted`, then `score.py`, Collatinus), with and without `--drop-particle` | | | the 12 output files and the printed statistics **byte-identical**; stderr differs only in the script path and line number of the `TreeShapeWarning` |
+| the nine blind runs of item 2 (`blind_runs.py`, which now passes `--presence weighted`) | | | every output file, `summary.json`, `report.md` and the printed report **byte-identical** |
+| the four item-1 runs E0, B1, B3, B4 under version 1 (`long_forms_runs.py`) | | | output files byte-identical to the same runs at the base |
+
+**Under the new default** the F2 bench changes (that is the point): sets 0.262 → 0.238 against Proto-Romance, 30 → 36 exact (with `--drop-particle` 0.255 → 0.241, 33 → 36); reconstruction sha256 ba4f3b44... (version 1: 9404511b..., as F2 reports).
+
+**One fix in both versions.** A group with forms but none in a language of the tree now raises (or is recorded with `on_error="record"`); it took the first set group's proto-segment. No F2 group is of that kind, so no version-1 output there changes.
+
+### Checks
+
+- The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
+- The Python suite passes: 778 tests and 1 xfail (728 before; 50 new in `tests/test_long_forms.py`: the star rule 2m ≥ n for every m < n ≤ 6 under version 2 and n < 2m under the alternative, version 1's weighted rule unchanged, the lone vowel on five trees, the segment chosen as version 1 wherever version 2 keeps the column, the tree note's threshold and warning, the bench case's 25 declared outputs, the out-of-tree group raised and recorded in both versions, `select_forms`, and the refusal of a list of forms). The version-1 arithmetic tests of `tests/test_blind.py` are pinned to `presence="weighted"`.
+- `minority_material.py`: 25 of 25 outputs as declared.

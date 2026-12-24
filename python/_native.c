@@ -1759,6 +1759,27 @@ static PyObject *version(PyObject *self, PyObject *args)
     return Py_BuildValue("(sk)", ap_version_string(), (unsigned long)ap_abi_version());
 }
 
+/* build_info([system]) -> (version, abi, commit, merkmal version, profile,
+ * behavior version, fingerprint); the last two are "" if merkmal cannot
+ * fingerprint the system. */
+static PyObject *build_info(PyObject *self, PyObject *args)
+{
+    const char *system = NULL;
+    ap_build_info info;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "|z", &system)) {
+        return NULL;
+    }
+    if (ap_build_info_get(system, &info) == AP_ERR_INVALID_ARGUMENT) {
+        PyErr_SetString(PyExc_RuntimeError, "ap_build_info_get failed");
+        return NULL;
+    }
+    return Py_BuildValue("(sksssss)", info.version, (unsigned long)info.abi_version,
+                         info.git_commit, info.merkmal_version, info.merkmal_data_profile,
+                         info.merkmal_behavior_version, info.merkmal_fingerprint);
+}
+
 /* watch_featureless(ctx, on) -> None */
 static PyObject *watch_featureless(PyObject *self, PyObject *args)
 {
@@ -1830,6 +1851,8 @@ static PyMethodDef methods[] = {
     { "watch_featureless", watch_featureless, METH_VARARGS, "watch_featureless(ctx, on) -> None" },
     { "featureless_tested", featureless_tested, METH_VARARGS, "featureless_tested(ctx) -> [id]" },
     { "version", version, METH_NOARGS, "version() -> (version, abi)" },
+    { "build_info", build_info, METH_VARARGS,
+      "build_info([system]) -> (version, abi, commit, merkmal, profile, behavior, fingerprint)" },
     { NULL, NULL, 0, NULL }
 };
 

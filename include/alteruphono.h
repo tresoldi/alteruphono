@@ -67,6 +67,31 @@ AP_API const char *ap_status_string(ap_status status);
 AP_API const char *ap_version_string(void);
 AP_API uint32_t ap_abi_version(void);
 
+/* What this build is, for the provenance of stored results. */
+typedef struct ap_build_info {
+    const char *version;              /* AP_VERSION_STRING */
+    uint32_t abi_version;             /* AP_ABI_VERSION */
+    /* The commit the library was built from, with "-dirty" if tracked files
+     * had uncommitted changes; "" when the build recorded none. setup.py
+     * records it; a CMake build only if configured with -DAP_GIT_COMMIT=... */
+    const char *git_commit;
+    const char *merkmal_version;      /* mk_version_string() of the linked merkmal */
+    const char *merkmal_data_profile; /* mk_data_profile(): "cc-by" or "full" */
+    /* The `behavior_version` of merkmal's semantic fingerprint of `system`
+     * ("" if the fingerprint could not be read), and the fingerprint's
+     * SHA-256 (64 hex digits, "" likewise). */
+    char merkmal_behavior_version[32];
+    char merkmal_fingerprint[65];
+} ap_build_info;
+
+/* Fills `out`. `system` is the merkmal system to fingerprint (NULL means
+ * "descriptive", the system alteruphono uses). The strings that are pointers
+ * are static; the arrays are copies. Each call builds a merkmal registry, so
+ * keep the result rather than calling it in a loop. Returns
+ * AP_ERR_INVALID_ARGUMENT for a NULL `out`, AP_ERR_MERKMAL if merkmal cannot
+ * give the fingerprint (`out` is filled all the same, the two arrays empty). */
+AP_API ap_status ap_build_info_get(const char *system, ap_build_info *out);
+
 /* Caller-owned error detail. Every parser takes one; NULL is allowed. */
 typedef struct ap_diagnosis {
     ap_status status;

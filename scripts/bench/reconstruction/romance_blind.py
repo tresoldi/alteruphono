@@ -40,9 +40,29 @@ Declared steps on the daughters' side (no Latin):
   Catalan, French) as three independent branches, the standard first split
   (Eastern versus Italo-Western, then Italo-Dalmatian versus Western).
 
+Blind runs (probatio item 2, docs/v2/bench/romance-blind-expectations.md):
+``--tree`` replaces the expert tree by one inferred from the daughters'
+plain forms (``upgma``: UPGMA on mean normalised edit distance; ``feature``:
+UPGMA on the feature-weighted distance; ``star``: the flat tree), and
+``--units`` replaces the declared units by none or by the units
+``infer_units`` finds with its committed defaults, aligned along the run's
+tree (``infer``). Both default to ``expert``, which is the bench as it was:
+its output files and printed statistics are byte-identical. ``--run-info``
+also writes ``run.json`` (the tree, the units applied, the tree note).
+
+Method version (probatio item 1, docs/v2/bench/long-forms-prereg.md):
+``--presence weighted`` is version 1, the method as F2 and the blind runs
+scored it (their numbers and output files are reproduced byte for byte with
+it); ``--presence counted`` is version 2, the library's default since it was
+scored (docs/v2/bench/long-forms-results.md); ``--presence counted-gap`` the
+alternative scored beside it. Without the option the library's default
+applies.
+
 IE-CoR (Heggarty et al. 2023) is CC BY 4.0.
 
     PYTHONPATH=. python3 scripts/bench/reconstruction/romance_blind.py reconstruct
+    PYTHONPATH=. python3 scripts/bench/reconstruction/romance_blind.py reconstruct \
+        --tree star --units infer --run-info --out bench/reconstruction/out/B4
 """
 
 from __future__ import annotations
@@ -51,12 +71,15 @@ import argparse
 import csv
 import json
 import unicodedata
+import warnings
 from collections import Counter
 from pathlib import Path
 
 from alteruphono.comparative import reconstruct_proto
+from alteruphono.comparative.blind import apply_units, infer_tree, infer_units
 from alteruphono.comparative.correspondence import (
-    GAP, JOIN, STRESS, ChangeCosts, reconstruct_by_columns, reconstruct_by_correspondences,
+    GAP, JOIN, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
+    reconstruct_by_correspondences,
 )
 
 IECOR = Path("/home/user/data/iecor/cldf")
@@ -76,6 +99,8 @@ RON_UNITS = {("e̯", "a"), ("o̯", "a"), ("j", "e")}
 
 
 DROP_PARTICLE = False  # set by --drop-particle (a correction made after the first scoring)
+TREES = ("expert", "upgma", "feature", "star")
+UNIT_MODES = ("expert", "infer", "none")
 
 
 def segments(raw: str, lang: str | None = None) -> list[str]:
@@ -144,11 +169,13 @@ def stressed(lang: str, form: str, segs: list[str]) -> int | None:
     return nu[-2] if pen else nu[-1]
 
 
-def tokenise(lang: str, form: str, raw: str) -> tuple[list[str], list[str]]:
-    """(plain segments, segments with stress mark and units)."""
+def tokenise(lang: str, form: str, raw: str, units: bool = True) -> tuple[list[str], list[str]]:
+    """(plain segments, segments with stress mark and, if ``units``, the declared units)."""
     segs = segments(raw, lang)
     st = stressed(lang, form, segs)
     marked = [(STRESS + s if i == st else s) for i, s in enumerate(segs)]
+    if not units:
+        return segs, marked
     out, i = [], 0
     while i < len(marked):
         s = marked[i]
@@ -186,17 +213,38 @@ def load_daughters(iecor: Path) -> tuple[dict, dict, dict]:
     return groups, concept, rows
 
 
-def reconstruct(iecor: Path, out: Path) -> None:
+def run_tree(tree: str, plain_forms: dict) -> tuple:
+    """The run's tree: the expert one, or one inferred from the plain forms."""
+    if tree == "expert":
+        return TREE
+    if tree == "star":
+        return infer_tree(plain_forms, method="star")
+    distance = "ned" if tree == "upgma" else "feature"
+    return infer_tree(plain_forms, method="upgma", distance=distance, system_name="ipa")
+
+
+def reconstruct(iecor: Path, out: Path, tree: str = "expert", units: str = "expert",
+                run_info: bool = False) -> None:
     groups, concept, _ = load_daughters(iecor)
     usable = {c: g for c, g in groups.items() if len(g) >= 2}
     plain_forms, marked_forms, raw_forms = {}, {}, {}
     for c, g in sorted(usable.items()):
         plain_forms[c], marked_forms[c], raw_forms[c] = {}, {}, {}
         for lang, row in g.items():
-            segs, marked = tokenise(lang, row["Form"], row["Phonemic_Segments"])
+            segs, marked = tokenise(lang, row["Form"], row["Phonemic_Segments"], units == "expert")
             plain_forms[c][lang], marked_forms[c][lang] = segs, marked
             raw_forms[c][lang] = row["Form"]
-    analysis = reconstruct_by_correspondences(marked_forms, TREE, COSTS)
+    tree_used = run_tree(tree, plain_forms)
+    inferred = None
+    if units == "infer":
+        inferred = infer_units(marked_forms, costs=COSTS, tree=tree_used)
+        marked_forms = apply_units(marked_forms, inferred)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", TreeShapeWarning)
+        analysis = reconstruct_by_correspondences(marked_forms, tree_used, COSTS)
+    for w in caught:  # re-issued, so the warning shows as before
+        warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
+    shape_warnings = sum(issubclass(w.category, TreeShapeWarning) for w in caught)
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "reconstruction.jsonl", "w", encoding="utf-8") as f:
         for c in sorted(usable):
@@ -204,7 +252,7 @@ def reconstruct(iecor: Path, out: Path) -> None:
                 "set": c, "concept": concept[c], "daughters": raw_forms[c],
                 "segments": {k: " ".join(v) for k, v in marked_forms[c].items()},
                 "majority": reconstruct_proto(plain_forms[c], method="majority", system_name="ipa"),
-                "columns": reconstruct_by_columns(marked_forms[c], TREE, COSTS),
+                "columns": reconstruct_by_columns(marked_forms[c], tree_used, COSTS),
                 "sets": analysis.proto_forms[c],
                 "alignment": {k: v for k, v in analysis.aligned[c].items()},
                 "environments": analysis.environments[c],
@@ -235,6 +283,21 @@ def reconstruct(iecor: Path, out: Path) -> None:
     }
     (out / "stats.json").write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
     (out / "splits.json").write_text(json.dumps(analysis.splits, ensure_ascii=False, indent=1), encoding="utf-8")
+    if run_info:
+        note = analysis.tree_note
+        info = {
+            "tree_option": tree, "units_option": units, "tree": tree_used,
+            "units": {lang: sorted(map(list, ps)) for lang, ps in sorted((inferred or {}).items())}
+            if units == "infer" else ({"declared": True} if units == "expert" else {}),
+            "tree_shape_warnings": shape_warnings,
+            "tree_note": {"languages": note.languages, "internal_nodes": note.internal_nodes,
+                          "max_depth": note.max_depth, "sister_clades": note.sister_clades,
+                          "threshold": note.threshold, "lone_columns": note.lone_columns,
+                          "lone_kept": note.lone_kept, "tree_driven": note.tree_driven,
+                          "tree_driven_by_language": note.tree_driven_by_language},
+        }
+        text = json.dumps(info, ensure_ascii=False, indent=1)
+        (out / "run.json").write_text(text, encoding="utf-8")
     print(json.dumps(stats, ensure_ascii=False))
 
 
@@ -246,10 +309,23 @@ def main() -> None:
     ap.add_argument("--drop-particle", action="store_true",
                     help="drop the Romanian infinitive particle a (and reflexive se); a correction "
                          "made after the first scoring, reported separately")
+    ap.add_argument("--tree", choices=TREES, default="expert",
+                    help="expert (default), or inferred from the daughters: upgma (mean "
+                         "normalised edit distance), feature (feature-weighted distance), star")
+    ap.add_argument("--units", choices=UNIT_MODES, default="expert",
+                    help="expert (the declared units, default), infer (infer_units, its "
+                         "committed defaults, along the run's tree), none")
+    ap.add_argument("--run-info", action="store_true",
+                    help="also write run.json: the tree, the units applied and the tree note")
+    ap.add_argument("--presence", choices=PRESENCE, default=None,
+                    help="the method version: weighted (version 1), counted (version 2), "
+                         "counted-gap (the alternative); default: the library's")
     a = ap.parse_args()
-    global DROP_PARTICLE
+    global DROP_PARTICLE, COSTS
     DROP_PARTICLE = a.drop_particle
-    reconstruct(a.iecor, a.out)
+    if a.presence is not None:
+        COSTS = ChangeCosts(system_name="ipa", presence=a.presence)
+    reconstruct(a.iecor, a.out, a.tree, a.units, a.run_info)
 
 
 if __name__ == "__main__":

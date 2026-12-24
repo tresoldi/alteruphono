@@ -4,7 +4,12 @@ from __future__ import annotations
 
 __version__ = "2.0.0.dev0"
 
-from alteruphono._core import FeaturelessReport, FeaturelessWarning, watch_featureless
+from alteruphono._core import (
+    FeaturelessReport,
+    FeaturelessWarning,
+    version_info,
+    watch_featureless,
+)
 from alteruphono.backward import backward
 from alteruphono.forward import forward
 from alteruphono.match import match_pattern
@@ -28,6 +33,7 @@ from alteruphono.types import (
 
 __all__ = [
     "__version__",
+    "version_info",
     # Primitives
     "Sound",
     "Boundary",

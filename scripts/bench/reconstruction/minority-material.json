@@ -1,0 +1,41 @@
+{
+ "about": "Hand-built groups (no data source) where minority material must not be reconstructed, with the outputs declared in docs/v2/bench/long-forms-prereg.md section 6 before the fix was written. Forms are space-separated segments; 'version 1' is the method as it was (presence weighted), 'version 2' presence counted.",
+ "inputs": [
+  {
+   "tree": [["A", "B"], "C", "D"],
+   "groups": {
+    "1-compound-member": {"A": "p a t a", "B": "p a t a", "C": "p a t a", "D": "p a t a m u l i"},
+    "2-suffix-in-a-clade": {"A": "k e l u s i", "B": "k e l u s i", "C": "k e l u", "D": "k e l u"},
+    "3-control-final-loss": {"A": "m a n u", "B": "m a n u", "C": "m a n u", "D": "m a n"}
+   },
+   "expected": {
+    "1-compound-member": {"version 1": "p a t a m u l i", "version 2": "p a t a"},
+    "2-suffix-in-a-clade": {"version 1": "k e l u s i", "version 2": "k e l u"},
+    "3-control-final-loss": {"version 1": "m a n u", "version 2": "m a n u"}
+   }
+  },
+  {
+   "tree": ["A", "B", "C", "D", "E", "F"],
+   "groups": {
+    "4-suffix-in-two-of-six": {"A": "t i r o", "B": "t i r o", "C": "t i r o", "D": "t i r o", "E": "t i r o n a", "F": "t i r o n a"}
+   },
+   "expected": {
+    "4-suffix-in-two-of-six": {"version 1": "t i r o n a", "version 2": "t i r o"}
+   }
+  },
+  {
+   "tree": ["A", "B", "C"],
+   "several_forms": {
+    "5-several-forms": {"A": ["s u l a", "s u l a k i t e"], "B": ["s u l a"], "C": ["s u l a"]}
+   },
+   "expected_selection": {"5-several-forms": {"A": 0}},
+   "groups": {
+    "5-several-forms-second-form": {"A": "s u l a k i t e", "B": "s u l a", "C": "s u l a"}
+   },
+   "expected": {
+    "5-several-forms": {"version 1": "s u l a", "version 2": "s u l a"},
+    "5-several-forms-second-form": {"version 1": "s u l a k i t e", "version 2": "s u l a"}
+   }
+  }
+ ]
+}

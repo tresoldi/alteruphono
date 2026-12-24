@@ -1106,6 +1106,130 @@ proto = reconstruct_proto(
 )
 ```
 
+#### Reconstruction by correspondence sets
+
+`reconstruct_by_correspondences(form_groups, tree, costs)` (in
+`alteruphono.comparative`) aligns every group of forms, pools the columns'
+correspondences into set groups, and gives each set group one proto-segment
+(the module's docstring states the steps). Its `proto_forms` keep one item per
+non-gap column: the stressed vowel carries `ˈ`, and a unit keeps its `·`
+(`["p", "ˈj·e", "d", "e"]`). `reconstruct_by_columns` decides each column of
+one group alone, with the same output.
+
+**Plain output.** With `plain=True` (on both functions), a proto-form is one
+segment per item, `["p", "j", "e", "d", "e"]`: no `ˈ`, units split at `·`, no
+empty items (`plain_form()` does this to any form, and
+`CorrespondenceAnalysis.plain_forms()` to a default analysis). Two things are
+lost: which vowel was stressed (the stress column), and which items formed one
+unit, so an item no longer stands for one column of the alignment. Nothing
+else changes: alignments, sets and proto-segments are the same. The default
+output is unchanged.
+
+**Per-group errors.** A group whose forms cannot be read, aligned or labelled
+(a segment that is not a string, say) raises by default, with a note naming
+the group (`"in the group of forms 'g7'"`). With `on_error="record"`, the
+failure goes into `CorrespondenceAnalysis.errors` (group id to
+`"TypeError: ..."`) and the other groups are reconstructed without it: the
+failed group has no alignment and no proto-form, and its columns are not
+pooled, so they neither vote nor form sets. The default stays `"raise"`
+because a dropped group changes the pooled sets of the others, which a caller
+should choose knowingly. A failure in the pooled steps belongs to no one group
+and raises in either mode.
+
+**A tree without an expert.** `infer_tree(form_groups, method="upgma",
+distance="ned")` (in `alteruphono.comparative`) returns a rooted tree of nested
+tuples, the format above. It is a convenience, not phylogenetic inference: it
+clusters languages by how alike their forms are (shared retentions, contact and
+chance included) and gives no support values. The distance of two languages is
+the mean, over the groups where both have a form, of the normalised edit
+distance of their forms read by `plain_form()` (no stress marks, units split,
+gaps dropped): Levenshtein over the longer length (`"ned"`), or with each
+substitution costing merkmal's feature distance of the two segments
+(`"feature"`, with `system_name`; a vowel against a consonant costs 1).
+`method="star"` returns the flat tree `tuple(languages)`. Two languages sharing
+fewer than `min_shared` (1) groups have no distance; clusters with no defined
+distance between them are never joined and end as children of the root, as
+does a language sharing no group with any other. A language without a form is
+left out. Ties go to the pair that comes first in the language order (sorted,
+or `languages=`).
+
+**Method versions: whether a column has a proto-segment.** Version 2, the
+default, counts gains and losses: on the tree, a column (or a set group) has a
+proto-segment when keeping one needs no more changes than its absence, each
+gain and each loss one change, a tie keeping the segment (loss is the natural
+direction, and direction only decides between equal counts). Which segment is
+then chosen is unchanged: the weighted parsimony among the attested segments.
+On a star a segment is kept when at least half the languages present have it,
+and a lone segment survives only in a leaf with one sister clade of evidence.
+Version 1, the method as first published, weighs the gap as one more Sankoff
+candidate (a loss 0.8, a gain 2.0 to 2.5), so material in a minority of the
+languages could win and forms ran long (docs/v2/bench/long-forms-diagnosis.md).
+Choose with `version=1` or `version=2` on `reconstruct_by_correspondences`
+and `reconstruct_by_columns`, or `ChangeCosts(presence="weighted")` /
+`"counted"`; version 1 reproduces every earlier output exactly. The results
+behind the change are in docs/v2/bench/long-forms-results.md.
+
+```python
+from alteruphono.comparative import reconstruct_by_columns
+
+forms = {x: ["t", "i", "r", "o"] for x in "ABCD"}
+forms |= {x: ["t", "i", "r", "o", "n", "a"] for x in "EF"}  # a suffix in two of six
+reconstruct_by_columns(forms, tuple("ABCDEF"))             # ['t', 'i', 'r', 'o']
+reconstruct_by_columns(forms, tuple("ABCDEF"), version=1)  # ['t', 'i', 'r', 'o', 'n', 'a']
+```
+
+**Several forms per language.** The reconstruction takes one form per
+language and group (its unit is the correspondence, one value per language at
+a column); a list of forms is refused with a `TypeError`. `select_forms(groups,
+method="medoid")` keeps, for a language with several forms, the one with the
+least mean normalised edit distance to the other languages' forms (ties and
+groups with no other language: the first; `"first"` always takes the first),
+and returns the choices made.
+
+**Groups outside the tree.** A group with forms but none in a language of the
+tree is an error (raised, or recorded with `on_error="record"`); before, it
+took the first set group's proto-segment. A group with no non-empty form is
+skipped.
+
+**Tree shape and lone segments.** The tree decides whether a segment found in
+one language only is reconstructed. Under version 1, with the gap in every
+other language present, reconstructing it costs one loss per sister clade on that language's
+path from the root (deletion 0.8 each), leaving it out costs one gain (vowel
+insertion 2.0; 2.5 for a consonant, 1.2 for a vowel breaking a cluster). So
+with s sister clades a lone vowel is reconstructed when 0.8 s < 2.0, s ≤ 2: a
+consonant at s ≤ 3, an epenthetic vowel at s ≤ 1. A star of n languages gives
+every leaf s = n - 1, so from n = 4 a lone vowel is inserted; a binary tree
+gives a leaf s equal to its depth, and the leaves near the root keep their lone
+segments: the deeper the tree for its number of languages, the longer the
+forms. The F2 tree `((spa, por, cat, fra), ita, ron)` gives Italian and
+Romanian s = 2 and the Western languages s = 5. Under version 2 the threshold
+is s ≤ 1 for every segment (one loss against one gain is a tie), whatever the
+costs. Reconstruction keeps the tree
+it is given (the defaults are unchanged), and reports instead:
+`CorrespondenceAnalysis.tree_note` (a `TreeNote`: languages, internal nodes,
+depth, `sister_clades` per leaf, the threshold K, the lone columns, how many
+were kept, and how many of those are *tree-driven*, kept by this tree's column
+arithmetic where the star tree's would drop them, by language), and a
+`TreeShapeWarning` when the tree-driven count is above zero. It never fires on
+a star tree. The design, stated before any run, is in
+docs/v2/bench/reconstruction-trees-units-design.md.
+
+**Units without an expert.** `infer_units(form_groups, min_count=3,
+min_share=2/3)` returns, per language, the adjacent segment pairs to read as
+one unit (`{"spa": {("j", "e"), ...}}`); `apply_units()` writes them with `·`,
+and `reconstruct_by_correspondences(..., units=...)` takes either such a
+mapping or `"infer"` (inferred from the same forms, aligned along the tree;
+`CorrespondenceAnalysis.units` records what was applied). A pair is a unit when
+it occurs in at least k = 3 groups and at least s = 2/3 of those occurrences
+are *single*: aligned against the other languages, at least as many of the
+languages with material over its two columns have one segment there as have
+two. The values were fixed in advance: a unit re-tokenises every occurrence of
+the pair, so it needs two single occurrences (the reconstruction's
+`min_support`) and recurrence beyond them, k = 3; at k = 3, s = 2/3 requires
+those two and allows one exception. Inference looks neither at stress nor at
+the segment before the pair, unlike the F2 bench's declared units. Without
+`units`, nothing is inferred.
+
 ### 7.7 Law Induction from Residue
 
 `alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade

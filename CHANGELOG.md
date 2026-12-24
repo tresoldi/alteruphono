@@ -4,6 +4,124 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 2 of the correspondence-set reconstruction: presence counted (probatio items 1 and 7)
+**A new method version, and the new default: reconstruction results change.**
+Version 1 stays available and reproduces every earlier output byte for byte, on
+every group with a language of the tree
+(docs/v2/PARITY.md, N9). Diagnosis, pre-registration (committed alone before
+the fix existed) and results: docs/v2/bench/long-forms-diagnosis.md,
+long-forms-prereg.md, long-forms-results.md.
+- Version 2: whether a column (or a set group) has a proto-segment is decided
+  by counting gains and losses on the tree, each one change, a tie keeping the
+  segment; the segment is then chosen as before (directional weighted
+  parsimony among the attested segments, then the vote). Version 1 weighed the
+  gap as one more Sankoff candidate, a gain costing 2.5 to 3.1 losses, so
+  material in a minority of the daughters (on a star, over 2/7 of those
+  present; on a tree, in a clade near the root) was reconstructed and forms ran
+  long. `ChangeCosts.presence` (`"counted"`, the default; `"weighted"`, version
+  1; `"counted-gap"`, ties to the gap, the alternative scored beside it) and
+  `version=1|2` on `reconstruct_by_correspondences` and
+  `reconstruct_by_columns`; `presence_changes()`, `versioned()`. Under version
+  2 the tree note's threshold K is 1 for every segment.
+- Scored on the F2 Romance bench (116 sets, against Proto-Romance): expert
+  configuration 0.262 → 0.238 (−0.024 [−0.044, −0.006]), length − gold +0.46
+  → −0.01; blind star 0.274 → 0.260, +0.28 → +0.04; UPGMA 0.337 → 0.332;
+  star with inferred units 0.296 → 0.290. Worse nowhere, so, by the
+  pre-registered rule, version 2 became the default. 31 of 36 expectations
+  hold; the five failures are reported in full.
+- The F2 bench run without options now gives version 2 (sets 0.238, 36
+  exact); `romance_blind.py --presence weighted` gives F2's numbers, and
+  `blind_runs.py` passes it, so item 2's runs are unchanged.
+- Fix, in both versions: a group with forms but none in a language of the
+  tree is an error (raised, or recorded with `on_error="record"`); it used to
+  take the first set group's proto-segment and count in its support.
+- `select_forms(groups, method="medoid"|"first")`: one form per language where
+  a group gives several (the medoid by normalised edit distance), with the
+  choices returned; the reconstruction refuses a list of forms with a
+  `TypeError` that names it. Weight splitting was considered and rejected
+  (results doc, item 7).
+- Bench: `long_forms_diagnosis.py` (reflexes only), `minority_material.py`
+  with `minority-material.json` (hand-built minority material, both versions'
+  declared outputs), `long_forms_runs.py` (the twelve declared runs).
+
+### Blind runs on the F2 Romance bench (probatio item 2)
+Bench options only; the default bench results are unchanged (output files and
+printed statistics byte-identical, with and without `--drop-particle` and
+Collatinus). Expectations committed before any blind run was scored:
+docs/v2/bench/romance-blind-expectations.md; results:
+docs/v2/bench/romance-blind-results.md.
+- `romance_blind.py reconstruct --tree expert|upgma|feature|star --units
+  expert|infer|none [--run-info]`: the expert tree or one inferred with
+  `infer_tree`, and the declared units, none, or those `infer_units` finds with
+  its committed defaults; `--run-info` writes the tree, the units and the tree
+  note to `run.json`.
+- `score.py --per-set`: per-set distances and lengths in `per_set.jsonl`.
+- `blind_runs.py`: the nine declared runs, paired bootstrap intervals (10,000
+  resamples, seed 20261224) and the verdicts, as an aggregate report in the
+  git-ignored output directory.
+- Finding: the star tree without units keeps 89% [70%, 112%] of E0's gain over
+  majority, the star with inferred units (the primary blind run) 69% [42%, 95%];
+  the expert tree adds nothing measurable, the expert units 0.014 NED; UPGMA
+  with inferred units is no better than majority. No reconstruction default
+  changed.
+
+### Blind trees and inferred units for the correspondence-set reconstruction
+New options for a caller without an expert tree or expert units; no change to
+default results (docs/v2/PARITY.md, N8). Design stated before any run:
+docs/v2/bench/reconstruction-trees-units-design.md.
+- `infer_tree(form_groups, method="upgma", distance="ned")`: a rooted tree in the
+  format the reconstruction functions take, from the mean normalised edit
+  distance of the languages' forms over the groups they share (`plain_form()`
+  tokenisation), or a merkmal feature-weighted edit distance (`"feature"`);
+  `method="star"` returns the flat tree. A convenience, not phylogenetic
+  inference; missing pairs, singleton languages and ties are handled by stated
+  rules (docs/guide.md 7.6). Also `form_distance()`, `language_distances()`.
+- `CorrespondenceAnalysis.tree_note` (`TreeNote`) and `TreeShapeWarning`: what
+  the tree's shape did to segments found in one language only. With s sister
+  clades on a leaf's root path, a lone vowel is reconstructed when 0.8 s < 2.0
+  (s ≤ 2) under the default costs; the note counts the lone columns, those kept,
+  and those kept by the tree's arithmetic where a star tree's would drop them;
+  the warning is issued when that count is above zero (never on a star tree).
+  The reconstruction is unchanged. On the F2 Romance bench's expert tree it
+  fires (55 such segments, Italian 35, Romanian 20); the bench's output files
+  and printed statistics are unchanged.
+- `infer_units(form_groups, min_count=3, min_share=2/3)`, `unit_candidates()`,
+  `apply_units()`, and `units=` (a mapping or `"infer"`) on
+  `reconstruct_by_correspondences`, recorded in `CorrespondenceAnalysis.units`:
+  adjacent pairs that recur in at least 3 groups and line up against a single
+  segment in at least 2/3 of them; thresholds fixed in advance, not fitted.
+  Units are inferred only when asked.
+
+### Engineering for probatio: pip install, version_info, plain output, per-group errors
+These are engineering changes with no change to results: no engine output, no
+induction result and no reconstruction changes (docs/v2/PARITY.md, N7).
+- `pip install .` and `pip install -e .` work, from a fresh checkout beside
+  merkmal or with `AP_MERKMAL_SOURCE_DIR`. setuptools refused the absolute paths
+  setup.py gave merkmal's C sources; setup.py now mirrors merkmal's `include/` and
+  `src/` into `build/merkmal-sources/` (changed files only, times kept; files
+  merkmal no longer has are removed) and compiles them by relative path.
+  `python setup.py build_ext --inplace` works as before.
+  `scripts/check_pip_install.sh` installs a fresh clone of HEAD four ways in
+  throwaway venvs and runs the Python tests against each install;
+  A CI workflow to run it on Python 3.12 and 3.13 is written but not committed: this session cannot push workflow files, so it awaits the maintainer.
+- `alteruphono.version_info()`: alteruphono's version and ABI, the commit the
+  extension was built from (recorded by setup.py in a generated header the
+  extension depends on; `-dirty` for uncommitted changes to tracked files; None
+  outside a git checkout), merkmal's version and data profile (`cc-by`), and the
+  behavior version and SHA-256 of merkmal's semantic fingerprint of the
+  `descriptive` system. C: `ap_build_info_get()`; a CMake build records a commit
+  only with `-DAP_GIT_COMMIT=...`.
+- `plain=True` on `reconstruct_by_correspondences` and `reconstruct_by_columns`:
+  proto-forms as one segment per item (no `ˈ`, units split at `·`, no empty
+  items; `plain_form()`, and `CorrespondenceAnalysis.plain_forms()` for a default
+  analysis). The stress column and the unit structure are lost from them, as
+  documented (docs/guide.md 7.6). The default output is unchanged.
+- `CorrespondenceAnalysis.errors`: with `on_error="record"`, a group of forms
+  that cannot be read, aligned or labelled is recorded (group id to the failure)
+  and the other groups are reconstructed without it. The default stays
+  `"raise"`, now with a note naming the group: a dropped group changes the
+  pooled sets of the others, so the caller opts in.
+
 ### N6: six tone faults found by the Sinitic cascades (docs/guide.md 2.5)
 - Syllabic consonants bear tone and stress: `ŋ̍⁵⁵` has `tone_55`, `H`, `tone`, so
   `[syllabic,tone_55]`, `C[tone_55]` and `[nasal,tone_55]` match it, a modifier
