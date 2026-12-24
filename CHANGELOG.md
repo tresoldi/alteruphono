@@ -15,7 +15,7 @@ induction result and no reconstruction changes (docs/v2/PARITY.md, N7).
   `python setup.py build_ext --inplace` works as before.
   `scripts/check_pip_install.sh` installs a fresh clone of HEAD four ways in
   throwaway venvs and runs the Python tests against each install;
-  `.github/workflows/pip-install.yml` runs it on Python 3.12 and 3.13.
+  A CI workflow to run it on Python 3.12 and 3.13 is written but not committed: this session cannot push workflow files, so it awaits the maintainer.
 - `alteruphono.version_info()`: alteruphono's version and ABI, the commit the
   extension was built from (recorded by setup.py in a generated header the
   extension depends on; `-dirty` for uncommitted changes to tracked files; None
