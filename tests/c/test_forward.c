@@ -61,10 +61,34 @@ int main(void)
     CHECK_FWD(ctx, "V C > o", "# p á n #", "# p o\xcc\x81 #");
     CHECK_FWD(ctx, "j V > ý", "# k j u˥˩ #", "# k y\xcc\x81 #");        /* the rule's own tone wins */
     CHECK_FWD(ctx, "j V > @2[front]", "# k j u˥ #", "# k y˥ #");       /* a back-reference keeps it */
-    CHECK_FWD(ctx, "V > e", "# p á #", "# p e #");                     /* equal length: as written */
-    CHECK_FWD(ctx, "V > y / j _", "# j u˥ #", "# j y #");
     CHECK_FWD(ctx, "j V > w", "# k j u˥ #", "# k w #");                /* no vowel written: lost */
-    CHECK_FWD(ctx, "V V > e o", "# p á i u #", "# p e o u #");         /* two written vowels: none chosen */
+    CHECK_FWD(ctx, "V V > e o j", "# p á i #", "# p e o j #");          /* more written than removed */
+    CHECK_FWD(ctx, "V V n > ý e", "# p á ì n #", "# p y\xcc\x81 e #");   /* fewer, but two vowels written */
+
+    /* N6: an equal-length rewrite is aligned position by position, and a
+     * vowel or syllabic consonant written without stress or tone takes that
+     * of the sound it replaces, unless that was matched as a literal */
+    CHECK_FWD(ctx, "V > e", "# p á #", "# p e\xcc\x81 #");             /* N5: "# p e #" */
+    CHECK_FWD(ctx, "V > y / j _", "# j u˥ #", "# j y˥ #");             /* N5: "# j y #" */
+    CHECK_FWD(ctx, "V V > e o", "# p á i u #", "# p e\xcc\x81 o u #");   /* N5: "# p e o u #" */
+    CHECK_FWD(ctx, "V[close,front] > a", "# t i²¹³ #", "# t a²¹³ #");
+    CHECK_FWD(ctx, "{á|é} > {a|e}", "# p á #", "# p a #");             /* a literal states its marks */
+    CHECK_FWD(ctx, "V > a[-tone]", "# p á #", "# p a #");              /* x[...] states its prosody */
+    CHECK_FWD(ctx, "V C > e @1", "# p á n #", "# p e a\xcc\x81 #");            /* continued: not carried */
+
+    /* N6: syllabic consonants bear tone; a fusion onto one carries it */
+    CHECK_FWD(ctx, "V ŋ > ŋ̍", "# t ɔ⁵⁵ ŋ #", "# t ŋ̍⁵⁵ #");
+    CHECK_FWD(ctx, "[syllabic,tone_55] > @1[tone_24]", "# ŋ̍⁵⁵ #", "# ŋ̍²⁴ #");
+    CHECK_FWD(ctx, "[syllabic] > @1[tone_24]", "# ŋ̍ #", "# ŋ̍˨˦ #");    /* letters, as on a vowel */
+
+    /* N6: one-digit tones (Chao's short tone, a⁵), apart from the level one */
+    CHECK_FWD(ctx, "V[tone_5] > @1[tone_21]", "# a⁵ a⁵⁵ #", "# a²¹ a⁵⁵ #");
+    CHECK_FWD(ctx, "V > @1[tone_5]", "# t a #", "# t a⁵ #");
+    CHECK_FWD(ctx, "V[tone_4] > @1[tone_44]", "# t a⁴ #", "# t a⁴⁴ #");
+
+    /* N6: a sound with a bracket, matched by its features */
+    CHECK_FWD(ctx, "i[tone_213] > e", "# i²¹³ i˨˩˧ iː²¹³ i #", "# e e iː²¹³ i #");   /* stated: no carry */
+    CHECK_FWD(ctx, "i[tone_213] > e[tone_213]", "# i²¹³ #", "# e˨˩˧ #");
     CHECK_FWD(ctx, "j V+ > y / _ #", "# k j u˥ #", "# k y˥ #");        /* quantified */
     CHECK_FWD(ctx, "V V > e", "# p a i #", "# p e #");                 /* nothing to carry */
 

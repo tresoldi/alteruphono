@@ -52,6 +52,16 @@ int api_match_one(
         return elem == AP_SEG_BOUNDARY
             && (tok->index == 0 || seq_len == 0 || position == 0 || position + 1 == seq_len);
     case API_TOK_SEGMENT:
+        if (tok->stated) {
+            /* "x[...]" (N6): the sound so modified, in any spelling */
+            const ap_segment *e;
+            if (elem == AP_SEG_BOUNDARY) {
+                return 0;
+            }
+            e = api_seg(ctx, elem);
+            return elem == tok->seg
+                || (!e->partial && api_labels_equal(&e->labels, &api_seg(ctx, tok->seg)->labels));
+        }
         return match_segment(ctx, elem, tok->seg);
     case API_TOK_CHOICE:
         for (i = 0; i < tok->child_count; i++) {

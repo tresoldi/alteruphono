@@ -103,10 +103,15 @@ def test_onex_tone_labels_agree_with_the_contour():
 
 
 def test_unknown_contour_is_a_parse_error():
-    with pytest.raises(Exception):
-        Law("V[tone_4] > X")
+    # N6: tone_4 is the short level tone (a⁴), valid; a non-canonical or
+    # out-of-range contour is refused in a match and in a modifier alike
+    Law("V[tone_4] > X")
     with pytest.raises(Exception):
         Law("V[tone_444] > X")
+    with pytest.raises(Exception):
+        Law("V > @1[tone_444]")
+    with pytest.raises(Exception):
+        Law("V > @1[tone_6]")
 
 
 # ---- morphological conditioning: tags ---------------------------------------

@@ -76,7 +76,7 @@ def test_feature_bundles(rule, form, expected):
 
 @pytest.mark.parametrize("rule", [
     "a > b / _ [nosuchfeature]",   # unknown feature: refused, never a silent no-match
-    "a > b / _ x[+long]",          # x is not a class
+    "a > b / _ Hq[+long]",         # Hq is neither a class nor a known sound (N6: x[+long] is x so modified)
     "a > b / _ [+]",
 ])
 def test_feature_bundles_refused(rule):

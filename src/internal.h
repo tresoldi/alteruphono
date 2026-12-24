@@ -95,6 +95,7 @@ struct ap_context {
      * (docs/v2/DESIGN.md 4.1, merkmal 1.0); -1 when absent; backness is 1.x's "centrality" */
     int lab_vowel, lab_consonant, lab_voiced, lab_voiceless, lab_devoiced, lab_revoiced;
     int lab_with_frication;
+    int lab_syllabic;             /* a syllabic consonant bears stress and tone (N6) */
     int cat_height, cat_backness, cat_roundedness;
     /* prosody (src/prosody.c): categories, -1 until api_prosody_init */
     int cat_stress, cat_contour;
@@ -157,6 +158,8 @@ int api_prosody_name(const char *name);
 ap_status api_prosody_label(ap_context *ctx, const char *name, uint32_t *out);
 ap_status api_prosody_init(ap_context *ctx);
 int api_prosody_has(const ap_context *ctx, const ap_labels *labels);
+/* 1 if the labels are a tone-bearing unit: a vowel or a syllabic consonant (N6) */
+int api_prosody_bearer(const ap_context *ctx, const ap_labels *labels);
 ap_status api_prosody_read(ap_context *ctx, const char *atom, ap_labels *labels);
 struct api_modifier;
 ap_status api_prosody_after_modifier(ap_context *ctx, const struct api_modifier *m, ap_labels *labels);
@@ -224,6 +227,9 @@ typedef struct api_tok {
     long index;                 /* BACKREF: 0-based, may be negative (1.x "@0");
                                  * BOUNDARY: 1 for "##", a pause (the form's edges only) */
     api_modifier *modifier;     /* BACKREF, or NULL */
+    int stated;                 /* SEGMENT written "x[...]" (N6): the sound x
+                                 * so modified, matched by its features
+                                 * (any spelling), its prosody stated */
     char quantifier;            /* QUANT: '+', '*' (zero or more, N4) or '?' */
     api_role role;              /* SYLLABLE */
     struct api_tok *children;   /* CHOICE, SET: n children; QUANT, NEGATION: 1 */

@@ -352,3 +352,45 @@ None of these streams has a rule that N5 changes: the random grammar writes no `
 - The Python suite passes: 614 tests (the refusal test of quantified simultaneous laws now checks that they apply; 40 new in `tests/test_notation_n5.py`).
 - histling's casebook gives the same report as on the base engine: 0 errors, 425 examples, 193 executed and 1 contrast. histling's Sinitic cascade (`tools/sinitic_cascade.py --check`) reproduces unchanged: it states its fusions with back-references and its affricates as `ʈʂ`, the workarounds these fixes make unnecessary.
 
+
+## N6: tone on syllabic consonants, one-digit tones, sounds with brackets, aligned carry (2026-12-24)
+
+N6 (guide §2.5) fixes six tone faults that histling's Sinitic cascades (Xiamen, Fuzhou) met. Outputs change, by design, for these inputs only:
+
+| fault | fix | outputs change for |
+|---|---|---|
+| 1. `V ŋ > ŋ̍` on `ɔ⁵⁵ ŋ` gave `ŋ̍` | syllabic consonants are tone-bearers, so the N5 fusion carry reaches them (`ŋ̍⁵⁵`) | fusions whose one written tone-bearer is a syllabic consonant, from a focus with a toned or stressed vowel |
+| 2. `@1[tone_5]` ignored, `V[tone_5]` refused | `tone_N` is Chao's short tone everywhere; `a⁵` is read as `tone_5`, not `tone_55`; it is always written in digits; any other `tone_…` name that is no canonical contour (`tone_444`, `tone_6`) is refused in a modifier as in a match | forms written with a single superscript digit (`a⁵`: features `tone_5` for `tone_55`; `V[tone_55]` no longer matches it; a rewrite keeps `⁵` where it wrote `⁵⁵`); rules writing `tone_N` (refused or ignored before); modifiers with a malformed `tone_` name (accepted before, now parse errors) |
+| 3. no tone pattern matched `ŋ̍⁵⁵` | a syllabic consonant carries the tone and stress features its marks write | forms with toned or stressed syllabic consonants (`ŋ̍⁵⁵`, `m̩³¹`, `ˈn̩`, `ŋ̌̍`): features, and any rule whose pattern now matches them |
+| 4. `i[tone_213]` did not parse | a sound with a bracket is that sound so modified; matched by its features in any spelling, written as a modifier writes it | rules that were parse errors |
+| 5. `V[…] > a` dropped the tone | an equal-length rewrite carries stress and tone position by position, as a fusion does; a sound matched as a literal (a grapheme or `x[...]`) states its marks and carries nothing, here and in fusion | a vowel or syllabic consonant matched by a pattern (class, bundle, negation, syllable position) with stress or tone, rewritten as a literal tone-bearer without its own (`V > e` on `á` gives `é`, was `e`); fusions whose removed toned vowel was matched as a literal (`ˈa ɯ > e` gives `e`, was `ˈe`); fusions writing a toned and an untoned vowel (`V V n > ý e` passes nothing, as the guide stated; it passed the tone to `e`) |
+| 6. an added tone written `a˨˦` or `ŋ̌̍` by segment type | vowels and syllabic consonants follow one rule (the sound's own style if toned; Chao letters for a number, a diacritic for a name if not; digits for a short tone); documented why it follows the sound, not the form | `[syllabic] > @1[tone_24]` on `ŋ̍` writes `ŋ̍˨˦` (was `ŋ̌̍`) |
+
+The N6 engine was run against the engine it was built on (`4140ad4`) through the CLI, on the harness's streams (random seed 20261113):
+
+| stream | cases | differences |
+|---|---|---|
+| catalogue | 1,602 | **0** |
+| regression | 5 | **0** |
+| blindrec: gate G1's rule stream | 50,000 | **0** |
+| random | 200,000 | **0** |
+
+None of these streams writes a syllabic consonant with a tone or stress mark, a one-digit superscript, a `tone_` name or a sound with a bracket; and none rewrites a toned vowel matched by a class as a literal vowel (the random stream's `é`, `â`, `ê̞` never meet such a rule). So a second stream was drawn for N6: the same grammar with fifteen prosodic sounds (`á`, `ˈa`, `a⁵⁵`, `a⁵`, `e³¹`, `i²¹³`, `o˥˩`, `ŋ̍`, `ŋ̍⁵⁵`, `m̩³¹`, `n̩`, `ˈn̩`, `u⁴`, ...) added to the segments, six prosodic modifiers and four prosodic patterns (`[syllabic]`, `V[tone]`, `V[tone_5]`, `[syllabic,tone_55]`) added to the classes, and one prosodic sound put in every word (50,000 cases, seed 6). 18,564 differ, every one classified:
+
+| kind | cases | cause |
+|---|---|---|
+| features only | 14,572 | a toned or stressed syllabic consonant or a one-digit tone, in the form or written by the rule, now carries `tone_…`/`stress` (3) or `tone_5` for `tone_55` (2) |
+| base refused, N6 accepts | 3,835 | `tone_N` or a sound with a bracket in the rule (2, 4) |
+| graphemes, tone and stress marks only | 118 | a syllabic consonant or one-digit tone involved: carry onto `ŋ̍` (1), `⁵` kept for `⁵⁵` (2), letters for a diacritic (6) |
+| graphemes, tone and stress marks only | 23 | the aligned carry (5), each a pattern-matched toned vowel rewritten as a literal vowel (`V+ → œ` on `i²¹³` gives `œ²¹³`; `!t' → ɛ` on `e³¹` gives `ɛ³¹`) |
+| graphemes, segments differ | 15 | a pattern now matching a toned syllabic consonant (`[syllabic,tone_55] -> x` on `ŋ̍⁵⁵`) (3), or backward on `u⁴` no longer proposing `u⁴⁴` (2) |
+| N6 refuses | 1 | `[syllabic,tone_55]` now matches `ŋ̍⁵⁵` at a set position that the output set lacks: the set-mismatch error of 1.x (3) |
+
+No difference is unexplained. Induction on 3,000 random tables (the generator of `tests/test_induction_parity.py`, seed 20261222) gives results identical to the base engine's; its inventory has no prosody. Latin > Spanish (`scripts/bench/induction/latin_spanish.py --no-knockouts`, cascades v1 and v2) gives byte-identical reports on both engines.
+
+### Checks
+
+- The C tests (8 suites) pass under gcc (Debug) and clang (Release) with `-Werror`, and under gcc with ASan and UBSan (gcc Release with `-Werror` still stops on the `-Wmaybe-uninitialized` warnings in `src/induction.c`, before and after N6). test_forward has 14 new cases, and the three N5 equal-length cases now carry (their N5 outputs noted beside them); test_parser has 9 new cases, and `x[+long]` now parses (x is a sound).
+- The five fuzzers ran 15 s each with no failure; seeds `fuzz/corpus/n6_*`.
+- The Python suite passes: 686 tests and 1 xfail (614 before; three N5 cases and two refusal tests updated, as above; one N5 case added; 71 new in `tests/test_notation_n6.py`).
+- histling (its working tree, against this build): `casebook_check` 0 errors, 425 examples, 193 executed and 1 contrast, as before; `sinitic_cascade`, `sinitic_laws`, `sinitic_t4`, `sinitic_xiamen --no-induce` and `sinitic_fuzhou --no-induce` all reproduce (`--check`). Their tone codes for one-digit tones (Xiamen ⁵ as tone_44, Fuzhou 陽入 4 as 55) still work; they are no longer needed.

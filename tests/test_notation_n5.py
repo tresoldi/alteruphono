@@ -51,12 +51,15 @@ FUSION = [
 ]
 
 KEPT_AS_WRITTEN = [
-    ("V > e", "p á", "p e"),                    # equal length: position by position, as 1.x
-    ("V > y / j _", "j u˥", "j y"),
+    # N6: an equal-length rewrite now carries position by position
+    # (tests/test_notation_n6.py); N5 gave "p e", "j y" and "p e o u"
+    ("V > e", "p á", "p e" + ACUTE),
+    ("V > y / j _", "j u˥", "j y˥"),
     ("j V > ý", "k j u˥˩", "k y" + ACUTE),      # the rule's own tone
     ("j V > @2[front]", "k j u˥", "k y˥"),      # a back-reference keeps its own
     ("j V > w", "k j u˥", "k w"),               # no vowel written
-    ("V V > e o", "p á i u", "p e o u"),        # two vowels written: no choice made
+    ("V V > e o", "p á i u", "p e" + ACUTE + " o u"),   # N6: aligned, á to e
+    ("V V n > e o", "p á i n", "p e o"),        # fewer, but two vowels written: no choice made
     ("V V > e", "p a i", "p e"),
     ("j u > y", "k j u˥", "k j u˥"),            # a literal does not match a toned vowel
 ]

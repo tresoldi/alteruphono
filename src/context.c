@@ -1069,7 +1069,7 @@ ap_status api_modify_labels(ap_context *ctx, const api_modifier *m, const ap_lab
 {
     ctx->prosody_hint = 0;
     api_apply_modifier(ctx, m, in, out);
-    if (!api_labels_empty(out) && ctx->lab_vowel >= 0 && api_labels_has(out, (uint32_t)ctx->lab_vowel)) {
+    if (!api_labels_empty(out) && api_prosody_bearer(ctx, out)) {
         return api_prosody_after_modifier(ctx, m, out);
     }
     return AP_OK;
@@ -1217,6 +1217,7 @@ static ap_status context_init(ap_context *ctx)
         ctx->lab_devoiced = api_strmap_get(&ctx->label_index, "devoiced", &id) ? (int)id : -1;
         ctx->lab_revoiced = api_strmap_get(&ctx->label_index, "revoiced", &id) ? (int)id : -1;
         ctx->lab_with_frication = api_strmap_get(&ctx->label_index, "with-frication", &id) ? (int)id : -1;
+        ctx->lab_syllabic = api_strmap_get(&ctx->label_index, "syllabic", &id) ? (int)id : -1;
         ctx->cat_height = ctx->cat_backness = ctx->cat_roundedness = -1;
         for (i = 0; i < ctx->category_count; i++) {
             if (strcmp(ctx->category_names[i], "height") == 0) {

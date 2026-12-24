@@ -4,6 +4,37 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### N6: six tone faults found by the Sinitic cascades (docs/guide.md 2.5)
+- Syllabic consonants bear tone and stress: `ŋ̍⁵⁵` has `tone_55`, `H`, `tone`, so
+  `[syllabic,tone_55]`, `C[tone_55]` and `[nasal,tone_55]` match it, a modifier
+  changes its tone as on a vowel, and the N5 fusion carry reaches it (`V ŋ > ŋ̍` on
+  `t ɔ⁵⁵ ŋ` gives `t ŋ̍⁵⁵`, where it gave `t ŋ̍`). `V` is still vowels only.
+- One-digit tones: `tone_N` is Chao's short tone of checked syllables, valid in a
+  match and in a modifier (`V[tone_5]` was a parse error, `@1[tone_5]` was silently
+  ignored). A written `a⁵` is `tone_5`, no longer `tone_55`, and is written back in
+  digits; one Chao letter (`a˥`) is still the level tone 55. Any other `tone_…` name
+  that is not a canonical contour (`tone_444`, `tone_6`) is a parse error in a
+  modifier too, where it was accepted as an unknown label.
+- A sound with a bracket, `i[tone_213]`, is that sound so modified: matched by its
+  features in any spelling (`i²¹³`, `i˨˩˧`, not `iː²¹³`), written as a modifier writes
+  it (`e[tone_213]` gives `e˨˩˧`, `a[-tone]` gives `a`). It was a parse error. Its
+  features must be known and the sound must have features (`Hq[+long]` is refused).
+- An equal-length rewrite keeps stress and tone, position by position, as a fusion
+  does: `V[close,front] > a` on `t i²¹³` gives `t a²¹³` and `V > e` on `á` gives `é`,
+  where they dropped the tone. A sound matched as a literal (a grapheme, `x[...]`)
+  states its marks and passes nothing, here and in fusion: `{á|é} > {a|e}` removes the
+  tone, and `ˈa ɯ > e` now gives `e` (N5: `ˈe`). A fusion that writes a toned and an
+  untoned vowel passes nothing, as the guide stated (`V V n > ý e`).
+- An added tone is written by one rule on vowels and syllabic consonants (the sound's
+  own style if it has a tone; Chao letters for a number and a diacritic for a name if
+  not; digits for a short tone): `[syllabic] > @1[tone_24]` on `ŋ̍` gives `ŋ̍˨˦`, where
+  it gave `ŋ̌̍`. Why it follows the sound and not the rest of the form is documented.
+- Parity: the base and N6 engines agree on every case of the parity streams
+  (catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000); a prosodic
+  stream of 50,000 cases differs in 18,564, every one classified by cause; induction
+  on 3,000 random tables and the Latin > Spanish reports are identical
+  (docs/v2/PARITY.md, N6).
+
 ### N5: three silent failures found by a Sinitic cascade (docs/guide.md 2.5)
 - Fusion keeps stress and tone. When a focus of two or more segments is rewritten as
   fewer, the stress and tone of the focus vowels that no back-reference continues pass

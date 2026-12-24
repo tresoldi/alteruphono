@@ -7,16 +7,17 @@
  * vocabulary:
  *
  *   stress, secondary_stress   ˈ ˌ before the vowel ("ˈa")
- *   tone_NN, tone_NNN          the Chao contour (tone_51, tone_214), one
- *                              category, so adding one replaces another
+ *   tone_N, tone_NN, tone_NNN  the Chao contour (tone_51, tone_214; tone_5
+ *                              the short tone a⁵, N6), one category, so
+ *                              adding one replaces another
  *   tone, H, M, L, rising, falling
  *                              derived from the contour: H is a level tone
  *                              of Chao 4 or 5, M of 3, L of 1 or 2
  *
  * Tone is read from IPA diacritics as merkmal reads them (á 44, à 22, ā 33,
  * a̋ 55, ȁ 11, â 42, ǎ 24, a᷄ 35, a᷅ 13, a᷆ 31, a᷇ 53), from Chao letters
- * (a˥˩) and from superscript digits (a³¹), on vowels only: ś stays a
- * consonant. The 1.x rendering universe never sees these labels, so a
+ * (a˥˩) and from superscript digits (a³¹), on vowels and syllabic
+ * consonants (ŋ̍⁵⁵, N6) only: ś stays a consonant. The 1.x rendering universe never sees these labels, so a
  * sound is rendered by stripping them, rendering the rest as 1.x does, and
  * writing the marks back. */
 
@@ -131,8 +132,10 @@ static int is_stress_mark(uint32_t cp)
 
 /* Canonical contour: runs collapsed; one level written twice ("44");
  * a three-point contour kept only if it is not monotone (214, 242);
- * longer ones reduced to their first and last level. "" if none. */
-static void canonical_contour(const char *raw, char *out)
+ * longer ones reduced to their first and last level. "" if none. With
+ * short set, a single level written once is kept as one digit: Chao's
+ * short (checked) tone, "5" beside "55" (N6). */
+static void canonical_contour_short(const char *raw, char *out, int short_ok)
 {
     char c[16];
     size_t n = 0, i;
@@ -145,6 +148,9 @@ static void canonical_contour(const char *raw, char *out)
     c[n] = '\0';
     if (n == 0) {
         out[0] = '\0';
+    } else if (n == 1 && short_ok && raw[1] == '\0') {
+        out[0] = c[0];
+        out[1] = '\0';
     } else if (n == 1) {
         out[0] = c[0];
         out[1] = c[0];
@@ -175,20 +181,34 @@ static ap_status label_in(ap_context *ctx, const char *name, int category, uint3
     return st;
 }
 
+/* "tone_" and anything after it is a contour name (N6): a name of that
+ * shape that is not a valid contour is a parse error wherever a feature is
+ * written, never a label a modifier silently adds. */
 static int is_contour_name(const char *name)
 {
+    return strncmp(name, "tone_", 5) == 0;
+}
+
+/* The canonical contour a tone name stands for, or 0 if it is not one:
+ * tone_NN or tone_NNN in canonical form (tone_44, tone_51, tone_214), or
+ * tone_N, the short level tone that a written "a⁵" is (N6), which is not
+ * tone_NN. */
+static int contour_of_name(const char *name, char *canon)
+{
     size_t n, i;
-    if (strncmp(name, "tone_", 5) != 0) {
-        return 0;
-    }
-    n = strlen(name + 5);
-    if (n < 2 || n > 3) {
+    const char *d = name + 5;
+    n = strlen(d);
+    if (n < 1 || n > 3) {
         return 0;
     }
     for (i = 0; i < n; i++) {
-        if (name[5 + i] < '1' || name[5 + i] > '5') {
+        if (d[i] < '1' || d[i] > '5') {
             return 0;
         }
+    }
+    canonical_contour_short(d, canon, 1);
+    if (strcmp(canon, d) != 0) {
+        return 0; /* tone_44, not tone_444; tone_51, not tone_551 */
     }
     return 1;
 }
@@ -212,9 +232,8 @@ ap_status api_prosody_label(ap_context *ctx, const char *name, uint32_t *out)
     if (is_contour_name(name)) {
         char canon[8];
         char full[16];
-        canonical_contour(name + 5, canon);
-        if (strcmp(canon, name + 5) != 0) {
-            return AP_ERR_PARSE; /* tone_44, not tone_4 or tone_444 */
+        if (!contour_of_name(name, canon)) {
+            return AP_ERR_PARSE; /* tone_44 or tone_4, not tone_444 or tone_6 */
         }
         snprintf(full, sizeof full, "tone_%s", canon);
         return label_in(ctx, full, ctx->cat_contour, out);
@@ -347,7 +366,7 @@ static ap_status set_tone(ap_context *ctx, ap_labels *l, const char *contour)
     api_labels_set(l, ctx->lab_tone_derived[0]);
     a = contour[0];
     b = contour[n - 1];
-    if (n == 2 && a == b) {
+    if (n <= 2 && a == b) {
         api_labels_set(l, ctx->lab_tone_derived[a >= '4' ? 1 : a == '3' ? 2 : 3]);
     } else if (b > a) {
         api_labels_set(l, ctx->lab_tone_derived[4]);
@@ -364,6 +383,12 @@ static ap_status set_tone(ap_context *ctx, ap_labels *l, const char *contour)
         }
     }
     return AP_OK;
+}
+
+int api_prosody_bearer(const ap_context *ctx, const ap_labels *l)
+{
+    return (ctx->lab_vowel >= 0 && api_labels_has(l, (uint32_t)ctx->lab_vowel))
+        || (ctx->lab_syllabic >= 0 && api_labels_has(l, (uint32_t)ctx->lab_syllabic));
 }
 
 int api_prosody_has(const ap_context *ctx, const ap_labels *l)
@@ -396,6 +421,7 @@ static ap_status read_marks(const char *atom, int *stress, char *contour, char *
     char raw[32];
     size_t r = 0;
     char *b = NULL;
+    int digits_only = 1; /* every tone mark a superscript digit */
 
     *stress = 0;
     if (style != NULL) {
@@ -416,6 +442,7 @@ static ap_status read_marks(const char *atom, int *stress, char *contour, char *
             *stress = cp == 0x02C8 ? 1 : 2;
         } else if ((d = diacritic_digits(cp)) != NULL) {
             size_t m = strlen(d);
+            digits_only = 0;
             if (style != NULL) {
                 *style = STYLE_DIACRITIC;
             }
@@ -424,6 +451,9 @@ static ap_status read_marks(const char *atom, int *stress, char *contour, char *
                 r += m;
             }
         } else if ((lv = level_digit(cp)) > 0) {
+            if (cp >= 0x02E5 && cp <= 0x02E9) {
+                digits_only = 0; /* one Chao letter is a level tone, ˥ = 55 */
+            }
             if (style != NULL) {
                 *style = cp >= 0x02E5 && cp <= 0x02E9 ? STYLE_LETTERS : STYLE_DIGITS;
             }
@@ -437,7 +467,7 @@ static ap_status read_marks(const char *atom, int *stress, char *contour, char *
         i += k;
     }
     raw[r] = '\0';
-    canonical_contour(raw, contour);
+    canonical_contour_short(raw, contour, digits_only);
     if (b != NULL) {
         b[w] = '\0';
         *base = b;
@@ -445,14 +475,15 @@ static ap_status read_marks(const char *atom, int *stress, char *contour, char *
     return AP_OK;
 }
 
-/* Add the prosodic labels of a written sound to its labels (a vowel only). */
+/* Add the prosodic labels of a written sound to its labels (a vowel or a
+ * syllabic consonant, N6). */
 ap_status api_prosody_read(ap_context *ctx, const char *atom, ap_labels *labels)
 {
     int stress;
     char contour[8];
     ap_status st;
 
-    if (ctx->cat_contour < 0 || ctx->lab_vowel < 0 || !api_labels_has(labels, (uint32_t)ctx->lab_vowel)) {
+    if (ctx->cat_contour < 0 || !api_prosody_bearer(ctx, labels)) {
         return AP_OK;
     }
     if ((st = read_marks(atom, &stress, contour, NULL, NULL)) != AP_OK) {
@@ -592,6 +623,9 @@ ap_status api_prosody_compose(
     }
     contour_of(ctx, labels, want);
     m = strlen(want);
+    if (m == 1) {
+        style = STYLE_DIGITS; /* a short tone: neither letters nor diacritics write it (N6) */
+    }
     if (style == STYLE_NONE && m > 0 && ctx->prosody_hint == 2) {
         style = STYLE_LETTERS; /* a contour given by number ("@1[tone_35]") */
     }
@@ -682,7 +716,7 @@ int api_prosody_vowel(const ap_context *ctx, ap_seg seg, int *has_prosody)
         return 0;
     }
     s = api_seg(ctx, seg);
-    if (s->partial || !api_labels_has(&s->labels, (uint32_t)ctx->lab_vowel)) {
+    if (s->partial || !api_prosody_bearer(ctx, &s->labels)) {
         return 0;
     }
     *has_prosody = api_prosody_has(ctx, &s->labels);
