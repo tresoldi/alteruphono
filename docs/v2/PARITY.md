@@ -453,3 +453,21 @@ probatio's item 1 (long forms) and item 7 (several forms per language). **A new 
 - The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
 - The Python suite passes: 778 tests and 1 xfail (728 before; 50 new in `tests/test_long_forms.py`: the star rule 2m ≥ n for every m < n ≤ 6 under version 2 and n < 2m under the alternative, version 1's weighted rule unchanged, the lone vowel on five trees, the segment chosen as version 1 wherever version 2 keeps the column, the tree note's threshold and warning, the bench case's 25 declared outputs, the out-of-tree group raised and recorded in both versions, `select_forms`, and the refusal of a list of forms). The version-1 arithmetic tests of `tests/test_blind.py` are pinned to `presence="weighted"`.
 - `minority_material.py`: 25 of 25 outputs as declared.
+
+## N10: method version 3 of the correspondence-set reconstruction, opt-in (2026-12-24)
+
+probatio's reply on method version 2 (P5, part 2). **A new method version, opt-in; the default is unchanged**: version 3 (`ChangeCosts.presence = "counted-blocks"`, `version=3`) sends a tie in a block of columns to the gap, and `boundaries=True` reads `+` as a morpheme boundary for it. The pre-registered rule kept version 2 as the default (docs/v2/bench/v3-results.md). The change is Python only (`alteruphono/comparative/`); the base is `97c53dd`. Diagnosis `98654da`, pre-registration `9cd02ae` (alone, before any code), version 3 opt-in `9f73da8`, results and these notes in the commit that adds this section.
+
+| check | base | N10 | result |
+|---|---|---|---|
+| engine, through the CLI (`run_parity.py`'s streams; random seed 20261113): catalogue 1,602, regression 5, blindrec G1 50,000, random 200,000 | `97c53dd` | `9f73da8` | **0** differences in every stream; the two Release CLI binaries are byte-identical (no C change) |
+| F2 blind Proto-Romance under the default (version 2), with version 1 selected (`--presence weighted`), and with `--drop-particle`, then `score.py` with Collatinus | | | every output file and the printed statistics **byte-identical** |
+| the twelve long-forms runs (`long_forms_runs.py`: E0, B1, B3, B4 under versions 1 and 2 and the alternative) | | | every output file and the report **byte-identical** |
+| the nine blind runs of item 2 (`blind_runs.py`) | | | every output file, `summary.json`, `report.md` and the printed report **byte-identical** |
+| `v3_runs.py`'s runs of versions 1 and 2 and of `counted-gap` on E0, B1, B3, B4 | | | `reconstruction.jsonl` byte-identical to the long-forms runs' v1, v2 and A |
+
+### Checks
+
+- The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
+- The Python suite passes: 794 tests and 1 xfail (778 before; new in `tests/test_v3.py`: the method versions, `block_columns` with and without boundaries, the bench case's 64 declared outputs, version 3 only dropping segments version 2 keeps, A1 = version 2 on a star, `boundaries` without `+` giving version 2's ties, the pooled tie by attestations, the tree note, `boundaries` errors outside version 3).
+- `tied_blocks.py`: 64 of 64 outputs as declared; `minority_material.py`: 25 of 25 (and under version 3, as declared).

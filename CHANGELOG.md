@@ -4,6 +4,46 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 3 of the correspondence-set reconstruction: tied blocks to the gap (probatio P5, part 2)
+**A new method version, opt-in: the default stays version 2, and no default
+result changes.** Versions 1 and 2 reproduce every earlier output byte for
+byte (docs/v2/PARITY.md, N10). Diagnosis, pre-registration (committed alone
+before the code existed) and results: docs/v2/bench/v3-diagnosis.md,
+v3-prereg.md, v3-results.md.
+- Version 3 (`version=3`, `ChangeCosts(presence="counted-blocks")`) changes
+  only version 2's tie between keeping and dropping a proto-segment. A tie in
+  a single column still keeps it; a column in a *block* (an adjacent column
+  with material in exactly the same languages, some language present having
+  the gap) is read as a morpheme gained or lost whole, and its tie goes to the
+  gap. A set group's tie is decided by its attestations, single against in a
+  block. `block_columns()` in `alteruphono.comparative.correspondence`.
+- `boundaries=True` (version 3 only; an error otherwise) on
+  `reconstruct_by_correspondences` and `reconstruct_by_columns`: `+` in the
+  forms is read as a morpheme boundary of that language's form, removed before
+  alignment, and a block is material that is a whole morpheme in every
+  language having it. No morpheme of one language is compared with another's.
+- The two pre-registered alternatives, scored beside and never defaults:
+  `presence="counted-languages"` (a tie keeps the segment iff at least half
+  the languages present have it) and `"counted-gap"` (every tie to the gap,
+  as before).
+- Scored: on synthetic deep families version 3 is better than version 2 in
+  five of six configurations and worse in none (UPGMA, both regimes, −0.011
+  [−0.014, −0.009]), and shorter in all six; on the seen Polynesian and Lalo
+  reflexes it brings UPGMA forms close to the median reflex length. On the F2
+  Romance bench it is measurably worse on the inferred binary trees (UPGMA
+  0.332 → 0.360, feature tree 0.309 → 0.337): French and Portuguese lose
+  adjacent inherited segments together, which adjacency reads as a block. By
+  the pre-registered rule version 2 stays the default. 64 of 88 expectations
+  hold; the 24 failures are reported in full.
+- Pooling (sets against columns) was worse than columns even on a family built
+  for it; the guide now says pooling is kept for its set groups and reports,
+  not for accuracy.
+- The tree note's threshold under version 3 is 1, as under version 2.
+- Bench: `v3_diagnosis.py`, `deep_families.py` (synthetic caterpillar
+  families with gained morphemes, and a sparse pooling family),
+  `tied_blocks.py` with `tied-blocks.json` (hand-built tied blocks, every
+  rule's declared outputs), `v3_runs.py` (the declared runs and verdicts).
+
 ### Method version 2 of the correspondence-set reconstruction: presence counted (probatio items 1 and 7)
 **A new method version, and the new default: reconstruction results change.**
 Version 1 stays available and reproduces every earlier output byte for byte, on

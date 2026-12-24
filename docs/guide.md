@@ -1178,6 +1178,40 @@ reconstruct_by_columns(forms, tuple("ABCDEF"))             # ['t', 'i', 'r', 'o'
 reconstruct_by_columns(forms, tuple("ABCDEF"), version=1)  # ['t', 'i', 'r', 'o', 'n', 'a']
 ```
 
+**Version 3 (opt-in): tied blocks to the gap.** Version 3 changes only version
+2's tie. A tie in a single column still keeps the segment. A column in a
+*block* (an adjacent column has material in exactly the same languages, and
+some language present has the gap) is read as a morpheme gained or lost whole,
+to which the direction of sound change does not speak, so its tie goes to the
+gap. A set group's tie is decided by its attestations, single against in a
+block (`alteruphono.comparative.correspondence.block_columns()`;
+`ChangeCosts(presence="counted-blocks")` or
+`version=3`). With `boundaries=True` (version 3 only), `+` in the forms is read
+as a morpheme boundary instead: it is removed before alignment, and a block is
+material that is a whole morpheme in every language having it; adjacency no
+longer counts. It is not the default: on the Romance bench it drops inherited
+segments that two languages lost side by side by sound change (French above
+all), which adjacency cannot tell from a morpheme, and its NED is measurably
+worse on the UPGMA and feature trees (docs/v2/bench/v3-results.md). It
+shortens forms on deep inferred trees and is better on synthetic families
+with gained morphemes.
+
+```python
+tree = (("A", "B"), ("C", "D"))
+forms = {x: ["t", "i", "r", "o"] for x in "AB"} | {x: ["t", "i", "r", "o", "n", "a"] for x in "CD"}
+reconstruct_by_columns(forms, tree)             # ['t', 'i', 'r', 'o', 'n', 'a']  (tie keeps)
+reconstruct_by_columns(forms, tree, version=3)  # ['t', 'i', 'r', 'o']  (a tied block)
+lost = {x: ["t", "r", "o"] for x in "AB"} | {x: ["t", "i", "n", "r", "o"] for x in "CD"}
+reconstruct_by_columns(lost, tree, version=3)   # ['t', 'r', 'o']  (adjacent losses read as a block too)
+```
+
+**Pooling.** Pooling columns into set groups has not been seen to help NED in
+any configuration measured, including a family built for it (six languages,
+most sets attested in two or three, recurring correspondences; sets were
+worse than columns there, docs/v2/bench/v3-results.md). It is kept for the set
+groups and the reports it gives, not for accuracy; `reconstruct_by_columns`
+decides each column alone.
+
 **Several forms per language.** The reconstruction takes one form per
 language and group (its unit is the correspondence, one value per language at
 a column); a list of forms is refused with a `TypeError`. `select_forms(groups,
