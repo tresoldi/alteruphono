@@ -44,6 +44,7 @@ HEAD="$(git -C "$ROOT" rev-parse HEAD)"
 clone() {  # clone <dir> [beside]: a fresh clone; with `beside`, merkmal next to it
     mkdir -p "$1"
     git clone -q "$ROOT" "$1/alteruphono"
+    git -C "$1/alteruphono" checkout -q --detach "$HEAD"  # HEAD as the script began
     [[ "${2:-}" == beside ]] && ln -s "$MERKMAL" "$1/merkmal"
     return 0
 }

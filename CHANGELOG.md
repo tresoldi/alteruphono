@@ -4,6 +4,36 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Engineering for probatio: pip install, version_info, plain output, per-group errors
+These are engineering changes with no change to results: no engine output, no
+induction result and no reconstruction changes (docs/v2/PARITY.md, N7).
+- `pip install .` and `pip install -e .` work, from a fresh checkout beside
+  merkmal or with `AP_MERKMAL_SOURCE_DIR`. setuptools refused the absolute paths
+  setup.py gave merkmal's C sources; setup.py now mirrors merkmal's `include/` and
+  `src/` into `build/merkmal-sources/` (changed files only, times kept; files
+  merkmal no longer has are removed) and compiles them by relative path.
+  `python setup.py build_ext --inplace` works as before.
+  `scripts/check_pip_install.sh` installs a fresh clone of HEAD four ways in
+  throwaway venvs and runs the Python tests against each install;
+  `.github/workflows/pip-install.yml` runs it on Python 3.12 and 3.13.
+- `alteruphono.version_info()`: alteruphono's version and ABI, the commit the
+  extension was built from (recorded by setup.py in a generated header the
+  extension depends on; `-dirty` for uncommitted changes to tracked files; None
+  outside a git checkout), merkmal's version and data profile (`cc-by`), and the
+  behavior version and SHA-256 of merkmal's semantic fingerprint of the
+  `descriptive` system. C: `ap_build_info_get()`; a CMake build records a commit
+  only with `-DAP_GIT_COMMIT=...`.
+- `plain=True` on `reconstruct_by_correspondences` and `reconstruct_by_columns`:
+  proto-forms as one segment per item (no `ˈ`, units split at `·`, no empty
+  items; `plain_form()`, and `CorrespondenceAnalysis.plain_forms()` for a default
+  analysis). The stress column and the unit structure are lost from them, as
+  documented (docs/guide.md 7.6). The default output is unchanged.
+- `CorrespondenceAnalysis.errors`: with `on_error="record"`, a group of forms
+  that cannot be read, aligned or labelled is recorded (group id to the failure)
+  and the other groups are reconstructed without it. The default stays
+  `"raise"`, now with a note naming the group: a dropped group changes the
+  pooled sets of the others, so the caller opts in.
+
 ### N6: six tone faults found by the Sinitic cascades (docs/guide.md 2.5)
 - Syllabic consonants bear tone and stress: `ŋ̍⁵⁵` has `tone_55`, `H`, `tone`, so
   `[syllabic,tone_55]`, `C[tone_55]` and `[nasal,tone_55]` match it, a modifier
