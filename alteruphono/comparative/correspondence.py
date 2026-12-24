@@ -75,6 +75,7 @@ This is a pure-Python first implementation.
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -474,6 +475,102 @@ class SetGroup:
         return [self.head] + [m for m, rel in self.members if rel != "missing"]
 
 
+class TreeShapeWarning(UserWarning):
+    """The tree's shape, not the data, put lone segments into the proto-forms.
+
+    See :class:`TreeNote`; filter with ``warnings.filterwarnings("ignore",
+    category=TreeShapeWarning)``.
+    """
+
+
+def sister_clades(tree: Tree) -> dict[str, int]:
+    """Per leaf, the number of sister clades on its path from the root.
+
+    A node with c children gives each of its leaves c - 1 sisters. A segment
+    found in one leaf only is lost once per sister clade if it is
+    reconstructed, and gained once if it is not.
+    """
+    out: dict[str, int] = {}
+
+    def walk(node: Tree, s: int) -> None:
+        if isinstance(node, str):
+            out[node] = s
+            return
+        for child in node:
+            walk(child, s + len(node) - 1)
+
+    walk(tree, 0)
+    return out
+
+
+def _internal_nodes(tree: Tree) -> int:
+    return 0 if isinstance(tree, str) else 1 + sum(_internal_nodes(c) for c in tree)
+
+
+def _depth(tree: Tree) -> int:
+    return 0 if isinstance(tree, str) else 1 + max((_depth(c) for c in tree), default=0)
+
+
+def lone_threshold(costs: ChangeCosts, insertion: float | None = None) -> int:
+    """K: the largest number of sister clades s with s x deletion < insertion.
+
+    A segment found in one leaf only, with the gap in every other language
+    present, is reconstructed (Sankoff) when its leaf has at most K sister
+    clades with evidence. Default costs: K = 2 for a vowel (0.8 s < 2.0),
+    3 for a consonant (2.5), 1 for an epenthetic vowel (1.2).
+    """
+    ins = costs.insertion if insertion is None else insertion
+    if costs.deletion <= 0:
+        return 10**9
+    k = int(ins // costs.deletion)
+    while k > 0 and round(k * costs.deletion, 9) >= round(ins, 9):
+        k -= 1
+    return k
+
+
+@dataclass
+class TreeNote:
+    """What the tree's shape did to segments found in one language only.
+
+    Structural: ``languages``, ``internal_nodes``, ``max_depth`` (internal
+    nodes on the longest root path), ``sister_clades`` per leaf (s) and
+    ``threshold`` (K, :func:`lone_threshold` for a vowel under the costs):
+    with every language present, a vowel found only in a leaf with s <= K is
+    reconstructed, at s > K inserted. In a star of n languages s = n - 1.
+
+    From the data: ``lone_columns``, the aligned columns where one language
+    has a segment and every other language with a form in the group has the
+    gap; ``lone_kept``, those whose proto-segment is not the gap; and
+    ``tree_driven``, the kept ones where the column decided alone (Sankoff,
+    the column's costs, the vote tie-break of :func:`reconstruct_by_columns`)
+    gives the segment on this tree and the gap on the star tree of the same
+    languages, with ``tree_driven_by_language``. It is zero on a star tree.
+    Proto-segments come from pooled set groups, so ``lone_kept`` also counts
+    columns kept by pooling. Diagnostic only: nothing in the reconstruction
+    reads it.
+    """
+
+    languages: int
+    internal_nodes: int
+    max_depth: int
+    sister_clades: dict[str, int]
+    threshold: int
+    lone_columns: int = 0
+    lone_kept: int = 0
+    tree_driven: int = 0
+    tree_driven_by_language: dict[str, int] = field(default_factory=dict)
+
+    def message(self) -> str:
+        langs = ", ".join(f"{k} {v}" for k, v in self.tree_driven_by_language.items())
+        return (
+            f"the tree put {self.tree_driven} segment(s) found in one language only into "
+            f"the proto-forms that a star tree would leave out ({langs}): a leaf with at "
+            f"most {self.threshold} sister clades on its root path loses a lone vowel more "
+            "cheaply than it inserts it; consonants and epenthetic vowels have their own "
+            "thresholds (CorrespondenceAnalysis.tree_note)"
+        )
+
+
 @dataclass
 class CorrespondenceAnalysis:
     """The aligned groups, their correspondences, the set groups and proto-forms."""
@@ -491,6 +588,9 @@ class CorrespondenceAnalysis:
     # (``on_error="record"``); such a group has no alignment and no proto-form
     errors: dict[str, str] = field(default_factory=dict)
     plain: bool = False  # proto_forms are plain (:func:`plain_form`)
+    tree_note: TreeNote | None = None  # diagnostic (:class:`TreeNote`)
+    # the units applied (``units=``): language -> sorted pairs; None if none asked
+    units: dict[str, list[tuple[str, str]]] | None = None
 
     def plain_forms(self) -> dict[str, list[str]]:
         """``proto_forms`` as plain forms (:func:`plain_form`), whatever ``plain`` is."""
@@ -742,6 +842,54 @@ def group_correspondences(
     return groups, {k: sorted(v) for k, v in splits.items()}, contrasts
 
 
+def _column_choice(tree: Tree, leaves: dict, costs: ChangeCosts) -> str:
+    cands = sorted({v for v in leaves.values() if v is not None} | {GAP})
+    table = sankoff(tree, leaves, cands, costs)
+    votes = Counter(v for v in leaves.values() if v is not None)
+    return min(cands, key=lambda s: (round(table[s], 9), -votes[s], s))
+
+
+def tree_note(
+    tree: Tree,
+    costs: ChangeCosts,
+    aligned: Mapping[str, Mapping[str, Sequence[str]]] | None = None,
+    environments: Mapping[str, Sequence[str]] | None = None,
+    column_proto=None,
+) -> TreeNote:
+    """The :class:`TreeNote` of ``tree``; with an analysis's alignments, also its
+    lone columns (``column_proto(group_id, column)`` gives the proto-segment)."""
+    languages = tree_languages(tree)
+    note = TreeNote(
+        languages=len(languages),
+        internal_nodes=_internal_nodes(tree),
+        max_depth=_depth(tree),
+        sister_clades=sister_clades(tree),
+        threshold=lone_threshold(costs),
+    )
+    if aligned is None:
+        return note
+    star = tuple(languages)
+    by_lang: Counter = Counter()
+    for gid in sorted(aligned):
+        al = aligned[gid]
+        for i, env in enumerate(environments[gid]):
+            leaves = {lang: (_unmarked(al[lang][i]) if lang in al else None) for lang in languages}
+            present = [lang for lang, v in leaves.items() if v is not None]
+            filled = [lang for lang in present if leaves[lang] != GAP]
+            if len(filled) != 1 or len(present) < 2:
+                continue
+            note.lone_columns += 1
+            if column_proto(gid, i) == GAP:
+                continue
+            note.lone_kept += 1
+            c = costs_for(env, costs)
+            if _column_choice(tree, leaves, c) != GAP and _column_choice(star, leaves, c) == GAP:
+                note.tree_driven += 1
+                by_lang[filled[0]] += 1
+    note.tree_driven_by_language = dict(sorted(by_lang.items()))
+    return note
+
+
 def reconstruct_by_correspondences(
     form_groups: Mapping[str, Mapping[str, Sequence[str]]],
     tree: Tree,
@@ -751,6 +899,7 @@ def reconstruct_by_correspondences(
     *,
     plain: bool = False,
     on_error: str = "raise",
+    units: Mapping[str, set[tuple[str, str]] | Sequence[tuple[str, str]]] | str | None = None,
 ) -> CorrespondenceAnalysis:
     """Reconstruct every group's proto-form from the set groups of its columns.
 
@@ -771,11 +920,33 @@ def reconstruct_by_correspondences(
     the other groups without it (its columns are not pooled, so they neither
     vote nor form sets). A failure in the pooled steps, which belong to no
     one group, raises in either mode.
+
+    ``units`` (default None: the forms as given) writes units into the forms
+    before anything else: a mapping of language to adjacent pairs, as
+    :func:`alteruphono.comparative.blind.infer_units` returns, applied by
+    :func:`~alteruphono.comparative.blind.apply_units`; or ``"infer"``, to
+    infer them from these forms with that function's stated defaults, aligned
+    along ``tree``. The units applied are in ``units`` of the result.
+
+    ``tree_note`` of the result (:class:`TreeNote`) reports what the tree's
+    shape did to segments found in one language only; when it put any into
+    the proto-forms that a star tree would leave out, a
+    :class:`TreeShapeWarning` is issued. Neither changes the reconstruction.
     """
     if on_error not in ON_ERROR:
         raise ValueError(f"on_error must be one of {ON_ERROR}, not {on_error!r}")
     costs = costs or ChangeCosts()
     languages = tree_languages(tree)
+    applied = None
+    if units is not None:
+        from alteruphono.comparative.blind import apply_units, infer_units
+
+        if isinstance(units, str):
+            if units != "infer":
+                raise ValueError(f"units must be a mapping, 'infer' or None, not {units!r}")
+            units = infer_units(form_groups, costs=costs, tree=tree)
+        applied = {lang: sorted(tuple(p) for p in ps) for lang, ps in sorted(units.items())}
+        form_groups = apply_units(form_groups, units)
     errors: dict[str, str] | None = {} if on_error == "record" else None
     aligned, envs, corr = collect_correspondences(form_groups, languages, costs, tree, errors)
     groups, splits, contrasts = group_correspondences(
@@ -792,7 +963,7 @@ def reconstruct_by_correspondences(
                 continue
             out.append(STRESS + p if env.startswith("VS") and costs.is_vowel(p) else p)
         protos[gid] = plain_form(out) if plain else out
-    return CorrespondenceAnalysis(
+    analysis = CorrespondenceAnalysis(
         languages,
         aligned,
         envs,
@@ -804,7 +975,12 @@ def reconstruct_by_correspondences(
         protos,
         errors=errors or {},
         plain=plain,
+        units=applied,
     )
+    analysis.tree_note = tree_note(tree, costs, aligned, envs, analysis.column_proto)
+    if analysis.tree_note.tree_driven:
+        warnings.warn(analysis.tree_note.message(), TreeShapeWarning, stacklevel=2)
+    return analysis
 
 
 def reconstruct_by_columns(

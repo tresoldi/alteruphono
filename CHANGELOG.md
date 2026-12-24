@@ -4,6 +4,33 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Blind trees and inferred units for the correspondence-set reconstruction
+New options for a caller without an expert tree or expert units; no change to
+default results (docs/v2/PARITY.md, N8). Design stated before any run:
+docs/v2/bench/reconstruction-trees-units-design.md.
+- `infer_tree(form_groups, method="upgma", distance="ned")`: a rooted tree in the
+  format the reconstruction functions take, from the mean normalised edit
+  distance of the languages' forms over the groups they share (`plain_form()`
+  tokenisation), or a merkmal feature-weighted edit distance (`"feature"`);
+  `method="star"` returns the flat tree. A convenience, not phylogenetic
+  inference; missing pairs, singleton languages and ties are handled by stated
+  rules (docs/guide.md 7.6). Also `form_distance()`, `language_distances()`.
+- `CorrespondenceAnalysis.tree_note` (`TreeNote`) and `TreeShapeWarning`: what
+  the tree's shape did to segments found in one language only. With s sister
+  clades on a leaf's root path, a lone vowel is reconstructed when 0.8 s < 2.0
+  (s ≤ 2) under the default costs; the note counts the lone columns, those kept,
+  and those kept by the tree's arithmetic where a star tree's would drop them;
+  the warning is issued when that count is above zero (never on a star tree).
+  The reconstruction is unchanged. On the F2 Romance bench's expert tree it
+  fires (55 such segments, Italian 35, Romanian 20); the bench's output files
+  and printed statistics are unchanged.
+- `infer_units(form_groups, min_count=3, min_share=2/3)`, `unit_candidates()`,
+  `apply_units()`, and `units=` (a mapping or `"infer"`) on
+  `reconstruct_by_correspondences`, recorded in `CorrespondenceAnalysis.units`:
+  adjacent pairs that recur in at least 3 groups and line up against a single
+  segment in at least 2/3 of them; thresholds fixed in advance, not fitted.
+  Units are inferred only when asked.
+
 ### Engineering for probatio: pip install, version_info, plain output, per-group errors
 These are engineering changes with no change to results: no engine output, no
 induction result and no reconstruction changes (docs/v2/PARITY.md, N7).

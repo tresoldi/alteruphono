@@ -80,9 +80,10 @@ change. It reports instead:
   with s × deletion < insertion under the costs given (2 under the defaults);
   and, from the data, the lone columns (one language with a segment, the others
   present with the gap), how many of them were reconstructed, and how many of
-  those the star tree over the same languages would have given as the gap
-  (decided column by column, by Sankoff, with the column's own costs), by
-  language.
+  those are tree-driven: decided column by column (Sankoff, with the column's
+  own costs and the vote tie-break of `reconstruct_by_columns`), the tree
+  gives the segment and the star tree over the same languages gives the gap;
+  by language.
 * a `TreeShapeWarning` (a `UserWarning`) when that last count is above zero: the
   tree, not the data, put segments into the proto-forms that a star would have
   left out. The rule has no free threshold: zero tree-driven lone segments is
@@ -92,8 +93,12 @@ change. It reports instead:
 
 The tree-driven count is read column by column; the proto-segment itself comes
 from the pooled set group, so a column can be kept for reasons of pooling as
-well. The note counts what was kept, and among those, the ones a star would
-have dropped by the column's own arithmetic.
+well (that happens under a star too). The note counts what was kept, and among
+those, the ones the tree's own column arithmetic keeps and a star's drops; on
+a star tree the two agree, so the count is zero. (This paragraph and the
+definition above were made exact before any run: the first wording, kept
+segments that a star would drop, would have counted pooling under a star
+tree too.)
 
 ## 3. `infer_units`: adjacent pairs that answer to one segment
 
