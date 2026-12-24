@@ -191,3 +191,14 @@ both put French, the most divergent in form, at the root (s = 1, so French lone
 segments are kept). Tree notes, with the bench's units: expert tree 55
 tree-driven lone segments (ita 35, ron 20); UPGMA NED 25 (ron 18, fra 5, por 2);
 UPGMA feature 25 (ron 10, ita 7, fra 5, cat 2, por 1); star 0 by construction.
+
+## 6. Decisions (2026-12-24, Tiago)
+
+1. `TreeShapeWarning` stays on by default. It changes no output, and it
+   flags a real effect even on the expert tree. Callers can silence it
+   with Python's warnings filter.
+2. The blind Romance score (item 2) uses the unit criterion exactly as
+   committed in §4. Its confusion with shared loss (§5) is reported
+   beside the score. Any revised criterion is pre-registered separately,
+   after item 2, so that the first blind number is not fitted to data
+   already seen.
