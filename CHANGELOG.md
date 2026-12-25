@@ -4,6 +4,124 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 4 of the correspondence-set reconstruction: gap-free members kept, now the default (probatio P5, part 3)
+**A new method version, and the new default.** Versions 1, 2 and 3 and the
+alternatives A1 and A2 reproduce every earlier output byte for byte
+(docs/v2/PARITY.md, N12); `version=2` gives the former default exactly.
+Plan and maintainer's decisions: docs/v2/bench/gapfree-prereg.md (not
+pre-registered: the maintainer waived it; the decisions were fixed before any
+scoring). Results: docs/v2/bench/v4-results.md.
+- Version 4 (`version=4`; `ChangeCosts(presence="counted",
+  members="gap-free")`; now `ChangeCosts()`) is version 2 with one change: a
+  correspondence with a segment in every language it attests is never sent
+  to the gap by its set group's decision. When the group's proto-segment is
+  the gap, such a member takes the proto-segment of its own attestations.
+  The groups, their proto-segments and voters, and every other member are
+  unchanged. Under versions 1 to 3 a member attached by the *missing*
+  relation, which does not vote, could lose material that every language of
+  its own set has (probatio's `h e v a` / `ʔ e v a`: empty under A1, `h e`
+  under version 2).
+- `ChangeCosts.members` (new): `"group"` (versions 1 to 3, A1, A2),
+  `"gap-free"` (R1, version 4; it applies to any presence rule), and two
+  measured alternatives, not versions: `"own-presence"` (R2: a member
+  attached by the missing relation, or by a split that also differs from the
+  head by a gap, decides presence from its own attestations) and
+  `"at-formation"` (R3: such a member joins a head only if their own
+  decisions on presence agree). `SetGroup.own` and `SetGroup.proto_of()`
+  give a member's own proto-segment; `CorrespondenceAnalysis.column_proto()`
+  reads it.
+- Defaults: `ChangeCosts()` is version 4. A `presence` given alone keeps
+  members `"group"`, so `ChangeCosts(presence="counted")` is still version 2
+  and `ChangeCosts(presence="counted-languages")` still A1: every presence
+  rule named as before means what it meant. `reconstruct_by_columns` is
+  unchanged by `members` (each column is its own group).
+- Why it became the default (the maintainer's rule, applied mechanically):
+  no Romance run is measurably worse than version 2 (E0, B3, B4 identical on
+  the scored sets; B1 and B5 +0.002, intervals [0.000, +0.005], one set),
+  and on the new wide sparse synthetic family version 4 is measurably better
+  (true tree −0.022 [−0.027, −0.019], UPGMA −0.003 [−0.005, −0.002]). On
+  the synthetic deep families version 4 equals version 2 (no gap-free column
+  is dropped there). On the seen Polynesian reflexes it restores 150 gap-free
+  columns in 94 of 660 sets on the UPGMA tree.
+- R2 and R3 are better than version 4 on the wide sparse family, but R3 is
+  measurably worse than version 2 on Romance B1 (+0.016 [+0.005, +0.029]);
+  both stay opt-in.
+- Bench: `make_wide_sparse_family` in `deep_families.py` (the gain regime, a
+  leaf lacking a word with probability 0.7); `romance_blind.py --members`;
+  `v4_runs.py`.
+
+### Empty proto-forms are refused, not returned (probatio P5, part 3)
+**A guard, with no change to any non-empty output.** probatio found two empty
+proto-forms: a two-language Polynesian set (`ʔ e v a` / `h e v a`) under the
+alternative A1 on its UPGMA tree, and one simulated set under version 3.
+Diagnosis: docs/v2/bench/empty-forms-diagnosis.md.
+- `reconstruct_by_correspondences` no longer returns a proto-form with no
+  segment. By default it raises `EmptyProtoFormError` (a `ValueError`, in
+  `alteruphono.comparative`) with a note naming the group, as the other
+  per-group errors do; with `on_error="record"` the group is recorded in
+  `errors` ("the presence rule ... removed every column") and has no
+  proto-form. Its columns were pooled and voted as before, so every other
+  group's output is unchanged. `reconstruct_by_columns` raises the same error
+  where its output would be empty.
+- The cause, not fixed here: a correspondence attached to a set group by the
+  *missing* relation takes the group's decision without voting, so a column
+  with material in every language of its own set can be sent to the gap by a
+  head that is a column of other, longer forms. This happens in every version,
+  the default included (on the Polynesian reflexes, version 2 drops 150 such
+  columns in 94 of 660 sets on the UPGMA tree); only when it takes every
+  column is the output empty. A second, rarer cause: a group with no column
+  in which every language has a segment, under a rule that sends every tie to
+  the gap (A2). Changing which columns are dropped would change version 2's
+  default output: a draft pre-registration for the maintainer is in
+  docs/v2/bench/gapfree-prereg.md.
+- Checked (docs/v2/PARITY.md, N11): under versions 1, 2, 3, A1 and A2, every
+  output that had a segment is identical on the F2 Romance bench, the
+  synthetic deep families and the seen Polynesian and Lalo reflexes; only the
+  formerly empty outputs change. None of version 1, 2 or 3 was empty on these
+  benches.
+- Bench: `empty_forms_diagnosis.py`, `empty_forms_guard_check.py`,
+  `v3_a1_disagreement.py`.
+
+### Method version 3 of the correspondence-set reconstruction: tied blocks to the gap (probatio P5, part 2)
+**A new method version, opt-in: the default stays version 2, and no default
+result changes.** Versions 1 and 2 reproduce every earlier output byte for
+byte (docs/v2/PARITY.md, N10). Diagnosis, pre-registration (committed alone
+before the code existed) and results: docs/v2/bench/v3-diagnosis.md,
+v3-prereg.md, v3-results.md.
+- Version 3 (`version=3`, `ChangeCosts(presence="counted-blocks")`) changes
+  only version 2's tie between keeping and dropping a proto-segment. A tie in
+  a single column still keeps it; a column in a *block* (an adjacent column
+  with material in exactly the same languages, some language present having
+  the gap) is read as a morpheme gained or lost whole, and its tie goes to the
+  gap. A set group's tie is decided by its attestations, single against in a
+  block. `block_columns()` in `alteruphono.comparative.correspondence`.
+- `boundaries=True` (version 3 only; an error otherwise) on
+  `reconstruct_by_correspondences` and `reconstruct_by_columns`: `+` in the
+  forms is read as a morpheme boundary of that language's form, removed before
+  alignment, and a block is material that is a whole morpheme in every
+  language having it. No morpheme of one language is compared with another's.
+- The two pre-registered alternatives, scored beside and never defaults:
+  `presence="counted-languages"` (a tie keeps the segment iff at least half
+  the languages present have it) and `"counted-gap"` (every tie to the gap,
+  as before).
+- Scored: on synthetic deep families version 3 is better than version 2 in
+  five of six configurations and worse in none (UPGMA, both regimes, −0.011
+  [−0.014, −0.009]), and shorter in all six; on the seen Polynesian and Lalo
+  reflexes it brings UPGMA forms close to the median reflex length. On the F2
+  Romance bench it is measurably worse on the inferred binary trees (UPGMA
+  0.332 → 0.360, feature tree 0.309 → 0.337): French and Portuguese lose
+  adjacent inherited segments together, which adjacency reads as a block. By
+  the pre-registered rule version 2 stays the default. 64 of 88 expectations
+  hold; the 24 failures are reported in full.
+- Pooling (sets against columns) was worse than columns even on a family built
+  for it; the guide now says pooling is kept for its set groups and reports,
+  not for accuracy.
+- The tree note's threshold under version 3 is 1, as under version 2.
+- Bench: `v3_diagnosis.py`, `deep_families.py` (synthetic caterpillar
+  families with gained morphemes, and a sparse pooling family),
+  `tied_blocks.py` with `tied-blocks.json` (hand-built tied blocks, every
+  rule's declared outputs), `v3_runs.py` (the declared runs and verdicts).
+
 ### Method version 2 of the correspondence-set reconstruction: presence counted (probatio items 1 and 7)
 **A new method version, and the new default: reconstruction results change.**
 Version 1 stays available and reproduces every earlier output byte for byte, on

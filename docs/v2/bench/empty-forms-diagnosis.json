@@ -1,0 +1,918 @@
+{
+ "Romance": {
+  "B1": {
+   "A1": {
+    "columns": 1235,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 614,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 7,
+    "relation: missing": 7,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 7
+   },
+   "A2": {
+    "columns": 1235,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 614,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 69,
+    "relation: missing": 69,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 43
+   },
+   "v1": {
+    "columns": 1235,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 614,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   },
+   "v2": {
+    "columns": 1235,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 614,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 7,
+    "relation: missing": 7,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 7
+   },
+   "v3": {
+    "columns": 1235,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 614,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 14,
+    "relation: missing": 14,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 14
+   }
+  },
+  "B3": {
+   "A1": {
+    "columns": 1238,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 632,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 1238,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 632,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 10,
+    "relation: missing": 10,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 9
+   },
+   "v1": {
+    "columns": 1238,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 632,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 1
+   },
+   "v2": {
+    "columns": 1238,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 632,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 1238,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 632,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   }
+  },
+  "B4": {
+   "A1": {
+    "columns": 1136,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 607,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 1
+   },
+   "A2": {
+    "columns": 1136,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 607,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 12,
+    "relation: missing": 12,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 11
+   },
+   "v1": {
+    "columns": 1136,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 607,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 1
+   },
+   "v2": {
+    "columns": 1136,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 607,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 1
+   },
+   "v3": {
+    "columns": 1136,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 607,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 3,
+    "relation: missing": 3,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 3
+   }
+  },
+  "B5": {
+   "A1": {
+    "columns": 1236,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 620,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 9,
+    "relation: missing": 9,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 7
+   },
+   "A2": {
+    "columns": 1236,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 620,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 73,
+    "relation: missing": 73,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 43
+   },
+   "v1": {
+    "columns": 1236,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 620,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   },
+   "v2": {
+    "columns": 1236,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 620,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 9,
+    "relation: missing": 9,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 7
+   },
+   "v3": {
+    "columns": 1236,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 620,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 18,
+    "relation: missing": 18,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 16
+   }
+  },
+  "E0": {
+   "A1": {
+    "columns": 1206,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 633,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   },
+   "A2": {
+    "columns": 1206,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 633,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 8,
+    "relation: missing": 8,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 8
+   },
+   "v1": {
+    "columns": 1206,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 633,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   },
+   "v2": {
+    "columns": 1206,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 633,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   },
+   "v3": {
+    "columns": 1206,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 633,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 2,
+    "relation: missing": 2,
+    "runs": 1,
+    "sets": 199,
+    "sets with a dropped gap-free column": 2
+   }
+  }
+ },
+ "synthetic gain": {
+  "star": {
+   "A1": {
+    "columns": 13922,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4073,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 13922,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4073,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v1": {
+    "columns": 13922,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4073,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 13922,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4073,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 13922,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4073,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   }
+  },
+  "true": {
+   "A1": {
+    "columns": 13914,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4092,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 1
+   },
+   "A2": {
+    "columns": 13914,
+    "empty sets with a gap-free column": 0,
+    "empty, columns": 2,
+    "empty, sets": 1,
+    "gap-free columns": 4092,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 1
+   },
+   "v1": {
+    "columns": 13914,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4092,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 13914,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4092,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 1
+   },
+   "v3": {
+    "columns": 13914,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4092,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 1
+   }
+  },
+  "upgma": {
+   "A1": {
+    "columns": 13923,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4267,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 13923,
+    "empty sets with a gap-free column": 0,
+    "empty, columns": 3,
+    "empty, sets": 3,
+    "gap-free columns": 4267,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v1": {
+    "columns": 13923,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4267,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 13923,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4267,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 13923,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 4267,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   }
+  }
+ },
+ "synthetic loss": {
+  "star": {
+   "A1": {
+    "columns": 10098,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2373,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 10098,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2373,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v1": {
+    "columns": 10098,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2373,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 10098,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2373,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 10098,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2373,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   }
+  },
+  "true": {
+   "A1": {
+    "columns": 10117,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2533,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 10117,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2533,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 1
+   },
+   "v1": {
+    "columns": 10117,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2533,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 10117,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2533,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 10117,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2533,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   }
+  },
+  "upgma": {
+   "A1": {
+    "columns": 10096,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2494,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "A2": {
+    "columns": 10096,
+    "empty sets with a gap-free column": 0,
+    "empty, columns": 2,
+    "empty, sets": 2,
+    "gap-free columns": 2494,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v1": {
+    "columns": 10096,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2494,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v2": {
+    "columns": 10096,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2494,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   },
+   "v3": {
+    "columns": 10096,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2494,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "runs": 10,
+    "sets": 1500,
+    "sets with a dropped gap-free column": 0
+   }
+  }
+ },
+ "walworthpolynesian": {
+  "star": {
+   "A1": {
+    "columns": 4142,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2270,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 120,
+    "relation: missing": 120,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "f e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 72
+   },
+   "A2": {
+    "columns": 4142,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2270,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 131,
+    "relation: missing": 131,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "f e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 81
+   },
+   "v1": {
+    "columns": 4142,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2270,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 19,
+    "relation: missing": 19,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "f e k a",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 14
+   },
+   "v2": {
+    "columns": 4142,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2270,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 120,
+    "relation: missing": 120,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "f e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 72
+   },
+   "v3": {
+    "columns": 4142,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2270,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 120,
+    "relation: missing": 120,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "f e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 72
+   }
+  },
+  "upgma": {
+   "A1": {
+    "columns": 4147,
+    "empty sets with a gap-free column": 1,
+    "empty, sets": 1,
+    "gap-free columns": 2260,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 202,
+    "relation: missing": 202,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "(empty)",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 111
+   },
+   "A2": {
+    "columns": 4147,
+    "empty sets with a gap-free column": 3,
+    "empty, columns": 1,
+    "empty, sets": 3,
+    "gap-free columns": 2260,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 242,
+    "relation: missing": 242,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "(empty)",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 139
+   },
+   "v1": {
+    "columns": 4147,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2260,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 9,
+    "relation: missing": 9,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "h e v a",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 6
+   },
+   "v2": {
+    "columns": 4147,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2260,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 150,
+    "relation: missing": 150,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "h e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 94
+   },
+   "v3": {
+    "columns": 4147,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 2260,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 153,
+    "relation: missing": 153,
+    "reported set 1255: columns output": "ʔ e v a",
+    "reported set 1255: sets output": "h e",
+    "runs": 1,
+    "sets": 660,
+    "sets with a dropped gap-free column": 96
+   }
+  }
+ },
+ "yanglalo": {
+  "star": {
+   "A1": {
+    "columns": 8002,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3416,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 6,
+    "relation: missing": 5,
+    "relation: split, head has the gap there": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 6
+   },
+   "A2": {
+    "columns": 8002,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3416,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 6,
+    "relation: missing": 5,
+    "relation: split, head has the gap there": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 6
+   },
+   "v1": {
+    "columns": 8002,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3416,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 6,
+    "relation: missing": 5,
+    "relation: split, head has the gap there": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 6
+   },
+   "v2": {
+    "columns": 8002,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3416,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 6,
+    "relation: missing": 5,
+    "relation: split, head has the gap there": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 6
+   },
+   "v3": {
+    "columns": 8002,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3416,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 6,
+    "relation: missing": 5,
+    "relation: split, head has the gap there": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 6
+   }
+  },
+  "upgma": {
+   "A1": {
+    "columns": 8003,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3425,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 5,
+    "relation: missing": 5,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 5
+   },
+   "A2": {
+    "columns": 8003,
+    "empty sets with a gap-free column": 0,
+    "empty, columns": 1,
+    "empty, sets": 1,
+    "gap-free columns": 3425,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 16,
+    "relation: missing": 16,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 13
+   },
+   "v1": {
+    "columns": 8003,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3425,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 5,
+    "relation: missing": 5,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 5
+   },
+   "v2": {
+    "columns": 8003,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3425,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 1,
+    "relation: missing": 1,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 1
+   },
+   "v3": {
+    "columns": 8003,
+    "empty sets with a gap-free column": 0,
+    "empty, sets": 0,
+    "gap-free columns": 3425,
+    "gap-free dropped by reconstruct_by_columns": 0,
+    "gap-free dropped, set group": 10,
+    "relation: missing": 10,
+    "runs": 1,
+    "sets": 1084,
+    "sets with a dropped gap-free column": 9
+   }
+  }
+ }
+}

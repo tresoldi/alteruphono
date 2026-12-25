@@ -53,10 +53,10 @@ also writes ``run.json`` (the tree, the units applied, the tree note).
 Method version (probatio item 1, docs/v2/bench/long-forms-prereg.md):
 ``--presence weighted`` is version 1, the method as F2 and the blind runs
 scored it (their numbers and output files are reproduced byte for byte with
-it); ``--presence counted`` is version 2, the library's default since it was
-scored (docs/v2/bench/long-forms-results.md); ``--presence counted-gap`` the
-alternative scored beside it. Without the option the library's default
-applies.
+it); ``--presence counted`` is version 2 (long-forms-results.md), a presence alone keeping
+members ``group``; ``--presence counted-gap`` the alternative scored beside it; ``--members
+gap-free`` with counted is version 4, the library's default since v4-results.md. Without
+either option the library's default applies.
 
 IE-CoR (Heggarty et al. 2023) is CC BY 4.0.
 
@@ -78,7 +78,7 @@ from pathlib import Path
 from alteruphono.comparative import reconstruct_proto
 from alteruphono.comparative.blind import apply_units, infer_tree, infer_units
 from alteruphono.comparative.correspondence import (
-    GAP, JOIN, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
+    GAP, JOIN, MEMBERS, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
     reconstruct_by_correspondences,
 )
 
@@ -264,6 +264,7 @@ def reconstruct(iecor: Path, out: Path, tree: str = "expert", units: str = "expe
             members = [{"values": list(k), "relation": rel, "support": corr[k].support,
                         "environments": dict(corr[k].environments),
                         "sets": sorted({a for a, _ in corr[k].attestations})}
+                       | ({"own_proto": g.own[k]} if k in g.own else {})
                        for k, rel in [(g.head, "head")] + g.members]
             f.write(json.dumps({"group": gi, "proto": g.proto, "cost": round(g.cost, 3),
                                 "support": sum(m["support"] for m in members),
@@ -320,11 +321,18 @@ def main() -> None:
     ap.add_argument("--presence", choices=PRESENCE, default=None,
                     help="the method version: weighted (version 1), counted (version 2), "
                          "counted-gap (the alternative); default: the library's")
+    ap.add_argument("--members", choices=MEMBERS, default=None,
+                    help="how a set group's decision reaches its members: group (versions 1 "
+                         "to 3), gap-free (version 4 with --presence counted), own-presence, "
+                         "at-formation (the alternatives); default: the library's")
     a = ap.parse_args()
     global DROP_PARTICLE, COSTS
     DROP_PARTICLE = a.drop_particle
     if a.presence is not None:
         COSTS = ChangeCosts(system_name="ipa", presence=a.presence)
+    if a.members is not None:
+        from dataclasses import replace  # here, so the lines above keep their numbers
+        COSTS = replace(COSTS, members=a.members)
     reconstruct(a.iecor, a.out, a.tree, a.units, a.run_info)
 
 

@@ -1,0 +1,35 @@
+name: pip install
+
+# Installs alteruphono with pip from a fresh clone, beside a merkmal checkout
+# and through AP_MERKMAL_SOURCE_DIR, editable and in place, and runs the Python
+# tests against each install (scripts/check_pip_install.sh).
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  pip-install:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: alteruphono
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: tresoldi/merkmal
+          # merkmal 1.0.0
+          ref: 4afaf59269a125a3dab84e1c109fdcedffad0220
+          path: merkmal
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install from a fresh clone, four ways, and test each
+        working-directory: alteruphono
+        env:
+          PYTHON: python
+        run: scripts/check_pip_install.sh

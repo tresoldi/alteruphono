@@ -1,0 +1,1077 @@
+{
+ "romance": {
+  "E0": {
+   "tree": [
+    [
+     "spa",
+     "por",
+     "cat",
+     "fra"
+    ],
+    "ita",
+    "ron"
+   ],
+   "max depth": 2,
+   "sets": 199,
+   "kept columns per set, version 2": {
+    "majority": 4.663,
+    "majority, tie": 0.025,
+    "half, tie": 0.342,
+    "half, strict": 0.06,
+    "minority, root tie": 0.08,
+    "minority, nested": 0.111,
+    "minority, pooling": 0.02,
+    "total kept non-majority": 0.638
+   },
+   "kept columns, counts": {
+    "majority": 928,
+    "majority, tie": 5,
+    "half, tie": 68,
+    "half, strict": 12,
+    "minority, root tie": 16,
+    "minority, nested": 22,
+    "minority, pooling": 4
+   },
+   "of them in a block": {
+    "majority": 61,
+    "majority, tie": 0,
+    "half, tie": 17,
+    "half, strict": 0,
+    "minority, root tie": 1,
+    "minority, nested": 2,
+    "minority, pooling": 1
+   }
+  },
+  "B1": {
+   "tree": [
+    [
+     [
+      [
+       "cat",
+       [
+        "ita",
+        "spa"
+       ]
+      ],
+      "por"
+     ],
+     "ron"
+    ],
+    "fra"
+   ],
+   "max depth": 5,
+   "sets": 199,
+   "kept columns per set, version 2": {
+    "majority": 3.729,
+    "majority, tie": 0.92,
+    "half, tie": 0.276,
+    "half, strict": 0.03,
+    "minority, root tie": 0.166,
+    "minority, nested": 0.03,
+    "minority, pooling": 0.035,
+    "total kept non-majority": 1.457
+   },
+   "kept columns, counts": {
+    "majority": 742,
+    "majority, tie": 183,
+    "half, tie": 55,
+    "half, strict": 6,
+    "minority, root tie": 33,
+    "minority, nested": 6,
+    "minority, pooling": 7
+   },
+   "of them in a block": {
+    "majority": 10,
+    "majority, tie": 43,
+    "half, tie": 18,
+    "half, strict": 0,
+    "minority, root tie": 2,
+    "minority, nested": 0,
+    "minority, pooling": 1
+   }
+  },
+  "B3": {
+   "tree": [
+    "cat",
+    "fra",
+    "ita",
+    "por",
+    "ron",
+    "spa"
+   ],
+   "max depth": 1,
+   "sets": 199,
+   "kept columns per set, version 2": {
+    "majority": 4.754,
+    "half, tie": 0.553,
+    "minority, pooling": 0.055,
+    "total kept non-majority": 0.608
+   },
+   "kept columns, counts": {
+    "majority": 946,
+    "majority, tie": 0,
+    "half, tie": 110,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 11
+   },
+   "of them in a block": {
+    "majority": 50,
+    "majority, tie": 0,
+    "half, tie": 23,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 3
+   }
+  },
+  "B4": {
+   "tree": [
+    "cat",
+    "fra",
+    "ita",
+    "por",
+    "ron",
+    "spa"
+   ],
+   "max depth": 1,
+   "sets": 199,
+   "kept columns per set, version 2": {
+    "majority": 4.513,
+    "half, tie": 0.497,
+    "minority, pooling": 0.035,
+    "total kept non-majority": 0.533
+   },
+   "kept columns, counts": {
+    "majority": 898,
+    "majority, tie": 0,
+    "half, tie": 99,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 7
+   },
+   "of them in a block": {
+    "majority": 33,
+    "majority, tie": 0,
+    "half, tie": 14,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 0
+   }
+  }
+ },
+ "walworthpolynesian": {
+  "sets": 660,
+  "star": {
+   "max depth": 1,
+   "kept columns per set, version 2 (columns alone)": {
+    "majority": 4.497,
+    "half, tie": 0.405,
+    "total kept non-majority": 0.405
+   },
+   "kept columns, counts": {
+    "majority": 2968,
+    "majority, tie": 0,
+    "half, tie": 267,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 0
+   },
+   "of them in a block": {
+    "majority": 247,
+    "majority, tie": 0,
+    "half, tie": 171,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 0
+   },
+   "mean length minus median reflex length": 0.299
+  },
+  "upgma": {
+   "max depth": 13,
+   "kept columns per set, version 2 (columns alone)": {
+    "majority": 4.135,
+    "majority, tie": 0.279,
+    "half, tie": 0.347,
+    "half, strict": 0.027,
+    "minority, root tie": 0.276,
+    "minority, nested": 0.08,
+    "total kept non-majority": 1.009
+   },
+   "kept columns, counts": {
+    "majority": 2729,
+    "majority, tie": 184,
+    "half, tie": 229,
+    "half, strict": 18,
+    "minority, root tie": 182,
+    "minority, nested": 53,
+    "minority, pooling": 0
+   },
+   "of them in a block": {
+    "majority": 170,
+    "majority, tie": 76,
+    "half, tie": 156,
+    "half, strict": 3,
+    "minority, root tie": 88,
+    "minority, nested": 12,
+    "minority, pooling": 0
+   },
+   "mean length minus median reflex length": 0.542
+  },
+  "example set 48": {
+   "star": {
+    "version 1": "n a m u",
+    "version 2": "n a m u",
+    "kept columns, version 2": [
+     "majority (m 26 of 26, p 0, a 26)",
+     "majority (m 26 of 26, p 0, a 26)",
+     "majority (m 23 of 26, p 3, a 23)",
+     "majority (m 24 of 26, p 2, a 24)"
+    ]
+   },
+   "upgma": {
+    "version 1": "n n a o m a u",
+    "version 2": "n n a m u",
+    "kept columns, version 2": [
+     "minority, root tie (m 3 of 26, p 2, a 2)",
+     "majority, tie (m 24 of 26, p 1, a 1)",
+     "majority (m 26 of 26, p 0, a 2)",
+     "majority (m 26 of 26, p 0, a 2)",
+     "majority (m 26 of 26, p 0, a 2)"
+    ]
+   }
+  }
+ },
+ "yanglalo": {
+  "sets": 1084,
+  "star": {
+   "max depth": 1,
+   "kept columns per set, version 2 (columns alone)": {
+    "majority": 5.398,
+    "half, tie": 0.185,
+    "total kept non-majority": 0.185
+   },
+   "kept columns, counts": {
+    "majority": 5851,
+    "majority, tie": 0,
+    "half, tie": 200,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 0
+   },
+   "of them in a block": {
+    "majority": 1174,
+    "majority, tie": 0,
+    "half, tie": 103,
+    "half, strict": 0,
+    "minority, root tie": 0,
+    "minority, nested": 0,
+    "minority, pooling": 0
+   },
+   "mean length minus median reflex length": 0.405
+  },
+  "upgma": {
+   "max depth": 5,
+   "kept columns per set, version 2 (columns alone)": {
+    "majority": 4.805,
+    "majority, tie": 0.495,
+    "half, tie": 0.142,
+    "half, strict": 0.037,
+    "minority, root tie": 0.586,
+    "minority, nested": 0.101,
+    "total kept non-majority": 1.362
+   },
+   "kept columns, counts": {
+    "majority": 5209,
+    "majority, tie": 537,
+    "half, tie": 154,
+    "half, strict": 40,
+    "minority, root tie": 635,
+    "minority, nested": 110,
+    "minority, pooling": 0
+   },
+   "of them in a block": {
+    "majority": 868,
+    "majority, tie": 242,
+    "half, tie": 90,
+    "half, strict": 26,
+    "minority, root tie": 327,
+    "minority, nested": 64,
+    "minority, pooling": 0
+   },
+   "mean length minus median reflex length": 0.99
+  }
+ },
+ "synthetic deep, loss regime (development seeds 1-10)": {
+  "majority": {
+   "sets": 1500,
+   "NED": 0.304,
+   "length minus gold": 1.409
+  },
+  "modal": {
+   "sets": 1500,
+   "NED": 0.3455,
+   "length minus gold": -0.715
+  },
+  "true v1": {
+   "sets": 1500,
+   "NED": 0.1181,
+   "length minus gold": 0.421,
+   "max depth, mean": 12.5
+  },
+  "true v2": {
+   "sets": 1500,
+   "NED": 0.0883,
+   "length minus gold": 0.135,
+   "max depth, mean": 12.5,
+   "kept columns per set": {
+    "majority": 3.992,
+    "majority, tie": 0.263,
+    "half, tie": 0.005,
+    "half, strict": 0.047,
+    "minority, root tie": 0.295,
+    "minority, nested": 0.644,
+    "minority, pooling": 0.006,
+    "total kept non-majority": 1.259
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.012,
+    "majority, tie": 0.044,
+    "minority, root tie": 0.046,
+    "minority, nested": 0.001,
+    "minority, pooling": 0.004,
+    "total kept non-majority": 0.095
+   },
+   "kept gained columns, per set, all classes": 0.107,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.005,
+    "majority, tie": 0.007,
+    "minority, root tie": 0.008,
+    "minority, nested": 0.001,
+    "total kept non-majority": 0.015
+   },
+   "dropped inherited columns per set": 0.309,
+   "counts [kept, of them gained]": {
+    "majority": [
+     5988,
+     18
+    ],
+    "majority | in a block": [
+     66,
+     0
+    ],
+    "majority | single": [
+     5922,
+     18
+    ],
+    "majority, tie": [
+     394,
+     66
+    ],
+    "majority, tie | in a block": [
+     32,
+     17
+    ],
+    "majority, tie | single": [
+     362,
+     49
+    ],
+    "half, tie": [
+     7,
+     0
+    ],
+    "half, tie | in a block": [
+     0,
+     0
+    ],
+    "half, tie | single": [
+     7,
+     0
+    ],
+    "half, strict": [
+     70,
+     0
+    ],
+    "half, strict | in a block": [
+     0,
+     0
+    ],
+    "half, strict | single": [
+     70,
+     0
+    ],
+    "minority, root tie": [
+     443,
+     69
+    ],
+    "minority, root tie | in a block": [
+     69,
+     39
+    ],
+    "minority, root tie | single": [
+     374,
+     30
+    ],
+    "minority, nested": [
+     966,
+     2
+    ],
+    "minority, nested | in a block": [
+     45,
+     0
+    ],
+    "minority, nested | single": [
+     921,
+     2
+    ],
+    "minority, pooling": [
+     9,
+     6
+    ],
+    "minority, pooling | in a block": [
+     3,
+     3
+    ],
+    "minority, pooling | single": [
+     6,
+     3
+    ]
+   }
+  },
+  "upgma v1": {
+   "sets": 1500,
+   "NED": 0.2456,
+   "length minus gold": 0.593,
+   "max depth, mean": 6.9
+  },
+  "upgma v2": {
+   "sets": 1500,
+   "NED": 0.2527,
+   "length minus gold": 0.03,
+   "max depth, mean": 6.9,
+   "kept columns per set": {
+    "majority": 4.093,
+    "majority, tie": 0.367,
+    "half, tie": 0.049,
+    "half, strict": 0.011,
+    "minority, root tie": 0.59,
+    "minority, nested": 0.029,
+    "minority, pooling": 0.007,
+    "total kept non-majority": 1.053
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.081,
+    "majority, tie": 0.081,
+    "half, tie": 0.005,
+    "half, strict": 0.001,
+    "minority, root tie": 0.057,
+    "minority, nested": 0.001,
+    "minority, pooling": 0.001,
+    "total kept non-majority": 0.147
+   },
+   "kept gained columns, per set, all classes": 0.229,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.013,
+    "majority, tie": 0.012,
+    "half, tie": 0.002,
+    "minority, root tie": 0.013,
+    "total kept non-majority": 0.027
+   },
+   "dropped inherited columns per set": 0.486,
+   "counts [kept, of them gained]": {
+    "majority": [
+     6139,
+     122
+    ],
+    "majority | in a block": [
+     79,
+     25
+    ],
+    "majority | single": [
+     6060,
+     97
+    ],
+    "majority, tie": [
+     550,
+     122
+    ],
+    "majority, tie | in a block": [
+     59,
+     35
+    ],
+    "majority, tie | single": [
+     491,
+     87
+    ],
+    "half, tie": [
+     74,
+     8
+    ],
+    "half, tie | in a block": [
+     2,
+     0
+    ],
+    "half, tie | single": [
+     72,
+     8
+    ],
+    "half, strict": [
+     16,
+     2
+    ],
+    "half, strict | in a block": [
+     2,
+     2
+    ],
+    "half, strict | single": [
+     14,
+     0
+    ],
+    "minority, root tie": [
+     885,
+     85
+    ],
+    "minority, root tie | in a block": [
+     56,
+     22
+    ],
+    "minority, root tie | single": [
+     829,
+     63
+    ],
+    "minority, nested": [
+     44,
+     2
+    ],
+    "minority, nested | in a block": [
+     7,
+     0
+    ],
+    "minority, nested | single": [
+     37,
+     2
+    ],
+    "minority, pooling": [
+     11,
+     2
+    ],
+    "minority, pooling | in a block": [
+     3,
+     2
+    ],
+    "minority, pooling | single": [
+     8,
+     0
+    ]
+   }
+  },
+  "star v1": {
+   "sets": 1500,
+   "NED": 0.2827,
+   "length minus gold": 0.022,
+   "max depth, mean": 1
+  },
+  "star v2": {
+   "sets": 1500,
+   "NED": 0.3298,
+   "length minus gold": -0.551,
+   "max depth, mean": 1,
+   "kept columns per set": {
+    "majority": 4.489,
+    "half, tie": 0.072,
+    "minority, pooling": 0.004,
+    "total kept non-majority": 0.076
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.141,
+    "half, tie": 0.005,
+    "total kept non-majority": 0.005
+   },
+   "kept gained columns, per set, all classes": 0.145,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.025,
+    "half, tie": 0.002,
+    "total kept non-majority": 0.002
+   },
+   "dropped inherited columns per set": 1.097,
+   "counts [kept, of them gained]": {
+    "majority": [
+     6734,
+     211
+    ],
+    "majority | in a block": [
+     160,
+     38
+    ],
+    "majority | single": [
+     6574,
+     173
+    ],
+    "majority, tie": [
+     0,
+     0
+    ],
+    "majority, tie | in a block": [
+     0,
+     0
+    ],
+    "majority, tie | single": [
+     0,
+     0
+    ],
+    "half, tie": [
+     108,
+     7
+    ],
+    "half, tie | in a block": [
+     6,
+     2
+    ],
+    "half, tie | single": [
+     102,
+     5
+    ],
+    "half, strict": [
+     0,
+     0
+    ],
+    "half, strict | in a block": [
+     0,
+     0
+    ],
+    "half, strict | single": [
+     0,
+     0
+    ],
+    "minority, root tie": [
+     0,
+     0
+    ],
+    "minority, root tie | in a block": [
+     0,
+     0
+    ],
+    "minority, root tie | single": [
+     0,
+     0
+    ],
+    "minority, nested": [
+     0,
+     0
+    ],
+    "minority, nested | in a block": [
+     0,
+     0
+    ],
+    "minority, nested | single": [
+     0,
+     0
+    ],
+    "minority, pooling": [
+     6,
+     0
+    ],
+    "minority, pooling | in a block": [
+     0,
+     0
+    ],
+    "minority, pooling | single": [
+     6,
+     0
+    ]
+   }
+  }
+ },
+ "synthetic deep, gain regime (development seeds 1-10)": {
+  "majority": {
+   "sets": 1500,
+   "NED": 0.4822,
+   "length minus gold": 4.05
+  },
+  "modal": {
+   "sets": 1500,
+   "NED": 0.2794,
+   "length minus gold": 0.399
+  },
+  "true v1": {
+   "sets": 1500,
+   "NED": 0.2135,
+   "length minus gold": 1.457,
+   "max depth, mean": 12.5
+  },
+  "true v2": {
+   "sets": 1500,
+   "NED": 0.1226,
+   "length minus gold": 0.616,
+   "max depth, mean": 12.5,
+   "kept columns per set": {
+    "majority": 4.567,
+    "majority, tie": 0.467,
+    "half, tie": 0.013,
+    "half, strict": 0.034,
+    "minority, root tie": 0.367,
+    "minority, nested": 0.282,
+    "minority, pooling": 0.002,
+    "total kept non-majority": 1.165
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.013,
+    "majority, tie": 0.134,
+    "half, tie": 0.001,
+    "minority, root tie": 0.131,
+    "minority, nested": 0.006,
+    "minority, pooling": 0.002,
+    "total kept non-majority": 0.274
+   },
+   "kept gained columns, per set, all classes": 0.287,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.009,
+    "majority, tie": 0.045,
+    "half, tie": 0.001,
+    "minority, root tie": 0.079,
+    "minority, nested": 0.005,
+    "total kept non-majority": 0.13
+   },
+   "dropped inherited columns per set": 0.7,
+   "counts [kept, of them gained]": {
+    "majority": [
+     6850,
+     19
+    ],
+    "majority | in a block": [
+     259,
+     4
+    ],
+    "majority | single": [
+     6591,
+     15
+    ],
+    "majority, tie": [
+     701,
+     201
+    ],
+    "majority, tie | in a block": [
+     218,
+     105
+    ],
+    "majority, tie | single": [
+     483,
+     96
+    ],
+    "half, tie": [
+     19,
+     1
+    ],
+    "half, tie | in a block": [
+     4,
+     0
+    ],
+    "half, tie | single": [
+     15,
+     1
+    ],
+    "half, strict": [
+     51,
+     0
+    ],
+    "half, strict | in a block": [
+     4,
+     0
+    ],
+    "half, strict | single": [
+     47,
+     0
+    ],
+    "minority, root tie": [
+     551,
+     197
+    ],
+    "minority, root tie | in a block": [
+     206,
+     122
+    ],
+    "minority, root tie | single": [
+     345,
+     75
+    ],
+    "minority, nested": [
+     423,
+     9
+    ],
+    "minority, nested | in a block": [
+     56,
+     5
+    ],
+    "minority, nested | single": [
+     367,
+     4
+    ],
+    "minority, pooling": [
+     3,
+     3
+    ],
+    "minority, pooling | in a block": [
+     3,
+     3
+    ],
+    "minority, pooling | single": [
+     0,
+     0
+    ]
+   }
+  },
+  "upgma v1": {
+   "sets": 1500,
+   "NED": 0.3892,
+   "length minus gold": 2.33,
+   "max depth, mean": 6.9
+  },
+  "upgma v2": {
+   "sets": 1500,
+   "NED": 0.3173,
+   "length minus gold": 1.261,
+   "max depth, mean": 6.9,
+   "kept columns per set": {
+    "majority": 4.937,
+    "majority, tie": 0.731,
+    "half, tie": 0.08,
+    "half, strict": 0.014,
+    "minority, root tie": 0.552,
+    "minority, nested": 0.058,
+    "minority, pooling": 0.005,
+    "total kept non-majority": 1.44
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.24,
+    "majority, tie": 0.311,
+    "half, tie": 0.035,
+    "half, strict": 0.002,
+    "minority, root tie": 0.196,
+    "minority, nested": 0.014,
+    "minority, pooling": 0.002,
+    "total kept non-majority": 0.56
+   },
+   "kept gained columns, per set, all classes": 0.8,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.067,
+    "majority, tie": 0.075,
+    "half, tie": 0.012,
+    "half, strict": 0.001,
+    "minority, root tie": 0.084,
+    "minority, nested": 0.005,
+    "total kept non-majority": 0.176
+   },
+   "dropped inherited columns per set": 0.461,
+   "counts [kept, of them gained]": {
+    "majority": [
+     7406,
+     360
+    ],
+    "majority | in a block": [
+     467,
+     173
+    ],
+    "majority | single": [
+     6939,
+     187
+    ],
+    "majority, tie": [
+     1097,
+     467
+    ],
+    "majority, tie | in a block": [
+     414,
+     249
+    ],
+    "majority, tie | single": [
+     683,
+     218
+    ],
+    "half, tie": [
+     120,
+     52
+    ],
+    "half, tie | in a block": [
+     44,
+     35
+    ],
+    "half, tie | single": [
+     76,
+     17
+    ],
+    "half, strict": [
+     21,
+     3
+    ],
+    "half, strict | in a block": [
+     0,
+     0
+    ],
+    "half, strict | single": [
+     21,
+     3
+    ],
+    "minority, root tie": [
+     828,
+     294
+    ],
+    "minority, root tie | in a block": [
+     238,
+     132
+    ],
+    "minority, root tie | single": [
+     590,
+     162
+    ],
+    "minority, nested": [
+     87,
+     21
+    ],
+    "minority, nested | in a block": [
+     23,
+     14
+    ],
+    "minority, nested | single": [
+     64,
+     7
+    ],
+    "minority, pooling": [
+     7,
+     3
+    ],
+    "minority, pooling | in a block": [
+     2,
+     1
+    ],
+    "minority, pooling | single": [
+     5,
+     2
+    ]
+   }
+  },
+  "star v1": {
+   "sets": 1500,
+   "NED": 0.3279,
+   "length minus gold": 1.419,
+   "max depth, mean": 1
+  },
+  "star v2": {
+   "sets": 1500,
+   "NED": 0.2936,
+   "length minus gold": 0.733,
+   "max depth, mean": 1,
+   "kept columns per set": {
+    "majority": 5.724,
+    "half, tie": 0.121,
+    "minority, pooling": 0.003,
+    "total kept non-majority": 0.125
+   },
+   "of them gained (not in the gold) per set": {
+    "majority": 0.522,
+    "half, tie": 0.041,
+    "minority, pooling": 0.002,
+    "total kept non-majority": 0.043
+   },
+   "kept gained columns, per set, all classes": 0.565,
+   "of the gained, stacked (material of two or more gain events) per set": {
+    "majority": 0.149,
+    "half, tie": 0.017,
+    "minority, pooling": 0.001,
+    "total kept non-majority": 0.017
+   },
+   "dropped inherited columns per set": 0.992,
+   "counts [kept, of them gained]": {
+    "majority": [
+     8586,
+     783
+    ],
+    "majority | in a block": [
+     768,
+     341
+    ],
+    "majority | single": [
+     7818,
+     442
+    ],
+    "majority, tie": [
+     0,
+     0
+    ],
+    "majority, tie | in a block": [
+     0,
+     0
+    ],
+    "majority, tie | single": [
+     0,
+     0
+    ],
+    "half, tie": [
+     182,
+     62
+    ],
+    "half, tie | in a block": [
+     51,
+     31
+    ],
+    "half, tie | single": [
+     131,
+     31
+    ],
+    "half, strict": [
+     0,
+     0
+    ],
+    "half, strict | in a block": [
+     0,
+     0
+    ],
+    "half, strict | single": [
+     0,
+     0
+    ],
+    "minority, root tie": [
+     0,
+     0
+    ],
+    "minority, root tie | in a block": [
+     0,
+     0
+    ],
+    "minority, root tie | single": [
+     0,
+     0
+    ],
+    "minority, nested": [
+     0,
+     0
+    ],
+    "minority, nested | in a block": [
+     0,
+     0
+    ],
+    "minority, nested | single": [
+     0,
+     0
+    ],
+    "minority, pooling": [
+     5,
+     3
+    ],
+    "minority, pooling | in a block": [
+     1,
+     1
+    ],
+    "minority, pooling | single": [
+     4,
+     2
+    ]
+   }
+  }
+ }
+}
