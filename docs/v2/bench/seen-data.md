@@ -47,6 +47,14 @@ are probatio families is for probatio to say.
 The proto-language check used here was a crude one: a row in
 `languages.csv` whose ID or name contains "proto". It is a lower bound.
 
+## Read in full, with no proto-language row
+
+- **beidazihui** (Beijing Daxue 1962, 18 Sinitic dialects and the
+  Zhongyuan Yinyun of 1324): read in full by histling's Sinitic work
+  (S0–S4), including its Middle Chinese positions. It has no
+  proto-language row, so the rule above does not cover it. But if
+  probatio ever scores a Sinitic family, this dataset is seen.
+
 ## probatio's reading of this register (its reply of 2026-12-24)
 
 probatio set the register against its own families and reported:
