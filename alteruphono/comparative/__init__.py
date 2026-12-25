@@ -17,6 +17,7 @@ from alteruphono.comparative.blind import (
 from alteruphono.comparative.correspondence import (
     ChangeCosts,
     CorrespondenceAnalysis,
+    EmptyProtoFormError,
     TreeNote,
     TreeShapeWarning,
     plain_form,
@@ -30,6 +31,7 @@ __all__ = [
     "ComparativeAnalysis",
     "CorrespondenceAnalysis",
     "CorrespondenceSet",
+    "EmptyProtoFormError",
     "TreeNote",
     "TreeShapeWarning",
     "apply_units",

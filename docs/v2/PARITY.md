@@ -471,3 +471,20 @@ probatio's reply on method version 2 (P5, part 2). **A new method version, opt-i
 - The C tests (8 suites) pass (gcc, Debug); the C code is unchanged.
 - The Python suite passes: 794 tests and 1 xfail (778 before; new in `tests/test_v3.py`: the method versions, `block_columns` with and without boundaries, the bench case's 64 declared outputs, version 3 only dropping segments version 2 keeps, A1 = version 2 on a star, `boundaries` without `+` giving version 2's ties, the pooled tie by attestations, the tree note, `boundaries` errors outside version 3).
 - `tied_blocks.py`: 64 of 64 outputs as declared; `minority_material.py`: 25 of 25 (and under version 3, as declared).
+
+## N11: empty proto-forms refused, with no change to any other output (2026-12-25)
+
+probatio's reply on version 3 (P5, part 3): an empty proto-form under the alternative A1 on its UPGMA tree, for a two-language Polynesian set. **A guard, not a method change**: `reconstruct_by_correspondences` no longer returns a proto-form with no segment (it raises `EmptyProtoFormError`, a `ValueError`, with a note naming the group, or with `on_error="record"` records it in `errors` and gives no proto-form), and `reconstruct_by_columns` raises the same error. **Only formerly empty outputs change**; every output that had a segment is identical under every version and alternative. The cause (a correspondence attached by the missing relation takes its set group's decision without voting) is diagnosed in docs/v2/bench/empty-forms-diagnosis.md and not fixed: fixing it would change version 2's default outputs (draft pre-registration: docs/v2/bench/gapfree-prereg.md). The change is Python only (`alteruphono/comparative/`); the base is `af4b2d4`, diagnosis `656849e`.
+
+| check | base | N11 | result |
+|---|---|---|---|
+| `empty_forms_guard_check.py`: every output of the diagnosis's 345 analyses, recorded at the base, against the same analyses with the guard (`on_error="record"`; and `reconstruct_by_columns` per group): Romance E0, B1, B3, B4, B5; synthetic deep families, seeds 1001 to 1010, both regimes, true, UPGMA and star trees; walworthpolynesian and yanglalo reflexes, star and UPGMA; each under versions 1, 2, 3, A1 and A2 | `af4b2d4` | guard | 67,415 pooled outputs: 67,404 identical, the 11 formerly empty ones now recorded errors, no other error; 67,415 column outputs: 67,406 identical, the 9 formerly empty ones now raise; **0 differences** |
+| F2 blind Proto-Romance, `romance_blind.py reconstruct --run-info` for E0, B1, B3, B4, B5 under each of the five presence rules (25 runs) | | | every output file (`reconstruction.jsonl`, `sets.jsonl`, `stats.json`, `splits.json`, `run.json`) and stderr **byte-identical**; no Romance output was empty |
+| `tied_blocks.py`, `minority_material.py` | | | 64 of 64 and 25 of 25 as declared |
+
+The formerly empty outputs: under A1, walworthpolynesian set 1255 on the UPGMA tree (probatio's case); under A2, three Polynesian and one Lalo set on UPGMA and six synthetic sets (true and UPGMA trees). No output of versions 1, 2 or 3 was empty on these benches, so no version-1, 2 or 3 result recorded on them changes.
+
+### Checks
+
+- The C tests (8 suites) pass; the C code is unchanged.
+- The Python suite passes: 825 tests and 1 xfail (794 before; 31 new in `tests/test_empty_forms.py`: probatio's reflexes in a minimal family of our own, empty under the counted rules on a star and under the tie rules at a binary root, kept by version 1 (star) and version 2 (root tie), kept whole by the columns alone; the missing relation as the cause; the default raising with the group named; the record mode; plain output; non-empty outputs unchanged; the columns path's guard).

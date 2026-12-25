@@ -4,6 +4,38 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Empty proto-forms are refused, not returned (probatio P5, part 3)
+**A guard, with no change to any non-empty output.** probatio found two empty
+proto-forms: a two-language Polynesian set (`ʔ e v a` / `h e v a`) under the
+alternative A1 on its UPGMA tree, and one simulated set under version 3.
+Diagnosis: docs/v2/bench/empty-forms-diagnosis.md.
+- `reconstruct_by_correspondences` no longer returns a proto-form with no
+  segment. By default it raises `EmptyProtoFormError` (a `ValueError`, in
+  `alteruphono.comparative`) with a note naming the group, as the other
+  per-group errors do; with `on_error="record"` the group is recorded in
+  `errors` ("the presence rule ... removed every column") and has no
+  proto-form. Its columns were pooled and voted as before, so every other
+  group's output is unchanged. `reconstruct_by_columns` raises the same error
+  where its output would be empty.
+- The cause, not fixed here: a correspondence attached to a set group by the
+  *missing* relation takes the group's decision without voting, so a column
+  with material in every language of its own set can be sent to the gap by a
+  head that is a column of other, longer forms. This happens in every version,
+  the default included (on the Polynesian reflexes, version 2 drops 150 such
+  columns in 94 of 660 sets on the UPGMA tree); only when it takes every
+  column is the output empty. A second, rarer cause: a group with no column
+  in which every language has a segment, under a rule that sends every tie to
+  the gap (A2). Changing which columns are dropped would change version 2's
+  default output: a draft pre-registration for the maintainer is in
+  docs/v2/bench/gapfree-prereg.md.
+- Checked (docs/v2/PARITY.md, N11): under versions 1, 2, 3, A1 and A2, every
+  output that had a segment is identical on the F2 Romance bench, the
+  synthetic deep families and the seen Polynesian and Lalo reflexes; only the
+  formerly empty outputs change. None of version 1, 2 or 3 was empty on these
+  benches.
+- Bench: `empty_forms_diagnosis.py`, `empty_forms_guard_check.py`,
+  `v3_a1_disagreement.py`.
+
 ### Method version 3 of the correspondence-set reconstruction: tied blocks to the gap (probatio P5, part 2)
 **A new method version, opt-in: the default stays version 2, and no default
 result changes.** Versions 1 and 2 reproduce every earlier output byte for

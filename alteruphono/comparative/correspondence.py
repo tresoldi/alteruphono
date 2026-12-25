@@ -693,6 +693,25 @@ class SetGroup:
         return [self.head] + [m for m, rel in self.members if rel != "missing"]
 
 
+class EmptyProtoFormError(ValueError):
+    """The presence rule removed every column of a group: no proto-segment is left.
+
+    A group's columns are decided by their set groups; a column whose
+    correspondence joined a set group by the *missing* relation takes the
+    group's decision without voting, so a group with material in every
+    language present can still be sent to the gap column by column
+    (docs/v2/bench/empty-forms-diagnosis.md). Such a proto-form is never
+    returned: it raises, or is recorded with ``on_error="record"``.
+    """
+
+
+def _empty_message(costs: ChangeCosts) -> str:
+    return (
+        f"the presence rule (presence {costs.presence!r}) removed every column: "
+        "the proto-form would have no segment"
+    )
+
+
 class TreeShapeWarning(UserWarning):
     """The tree's shape, not the data, put lone segments into the proto-forms.
 
@@ -1265,6 +1284,12 @@ def reconstruct_by_correspondences(
     not a list of segments (several forms per language: see
     :func:`alteruphono.comparative.select_forms`). A group with no non-empty
     form is skipped.
+
+    A group whose every column the presence rule sends to the gap is an
+    error too (:class:`EmptyProtoFormError`, a ``ValueError``): it raises,
+    with a note naming the group, or with ``on_error="record"`` is recorded
+    in ``errors`` and has no proto-form. Its columns were pooled and voted
+    like any other group's, so no other group's output changes.
     """
     if on_error not in ON_ERROR:
         raise ValueError(f"on_error must be one of {ON_ERROR}, not {on_error!r}")
@@ -1307,6 +1332,15 @@ def reconstruct_by_correspondences(
             if p == GAP:
                 continue
             out.append(STRESS + p if env.startswith("VS") and costs.is_vowel(p) else p)
+        if not plain_form(out):
+            # never returned silently: the group's columns stay pooled (they
+            # voted as before), only its output is refused
+            e = EmptyProtoFormError(_empty_message(costs))
+            if errors is None:
+                e.add_note(f"in the group of forms {gid!r}")
+                raise e
+            errors[gid] = f"{type(e).__name__}: {e}"
+            continue
         protos[gid] = plain_form(out) if plain else out
     analysis = CorrespondenceAnalysis(
         languages,
@@ -1342,7 +1376,8 @@ def reconstruct_by_columns(
     ``plain=True`` returns the plain form (:func:`plain_form`), as in
     :func:`reconstruct_by_correspondences`; so do ``version`` and
     ``boundaries``. A group with forms but none in a language of the tree
-    raises ``ValueError``.
+    raises ``ValueError``, and so (:class:`EmptyProtoFormError`) does a group
+    whose every column the presence rule sends to the gap.
     """
     costs = versioned(costs, version)
     _check_boundaries(costs, boundaries)
@@ -1364,4 +1399,6 @@ def reconstruct_by_columns(
         p = _column_choice(tree, leaves, costs_for(e, costs), i in blocks)
         if p != GAP:
             out.append(STRESS + p if e.startswith("VS") and costs.is_vowel(p) else p)
+    if present and not plain_form(out):
+        raise EmptyProtoFormError(_empty_message(costs))
     return plain_form(out) if plain else out

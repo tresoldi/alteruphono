@@ -1136,6 +1136,18 @@ because a dropped group changes the pooled sets of the others, which a caller
 should choose knowingly. A failure in the pooled steps belongs to no one group
 and raises in either mode.
 
+**Empty proto-forms.** A group whose every column the presence rule sends to
+the gap has no proto-form to return, and none is returned silently: by default
+`EmptyProtoFormError` (a `ValueError`) is raised, with a note naming the
+group; with `on_error="record"` the group goes into `errors`
+(`"EmptyProtoFormError: the presence rule (presence 'counted-languages')
+removed every column: ..."`) and has no proto-form. Unlike a group that fails
+to align, its columns were pooled and voted as usual, so recording it changes
+no other group's output. `reconstruct_by_columns` raises the same error. How a
+column with material in every language can be sent to the gap (a
+correspondence attached by the *missing* relation takes its set group's
+decision without voting) is in docs/v2/bench/empty-forms-diagnosis.md.
+
 **A tree without an expert.** `infer_tree(form_groups, method="upgma",
 distance="ned")` (in `alteruphono.comparative`) returns a rooted tree of nested
 tuples, the format above. It is a convenience, not phylogenetic inference: it
