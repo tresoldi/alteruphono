@@ -77,9 +77,23 @@ class TestVersions:
 
     def test_members(self):
         assert MEMBERS == ("group", "gap-free", "own-presence", "at-formation")
-        assert ChangeCosts().members == "group"
         with pytest.raises(ValueError, match="members"):
             ChangeCosts(members="sometimes")
+
+    def test_default_is_version_4(self):
+        assert ChangeCosts() == versioned(None, 4)
+        assert ChangeCosts(system_name="ipa").members == "gap-free"
+        # a presence rule given by name means what it meant before version 4
+        for presence in PRESENCE:
+            assert ChangeCosts(presence=presence).members == "group"
+        assert ChangeCosts(presence="counted") == versioned(None, 2)
+        assert ChangeCosts(members="own-presence").presence == "counted"
+
+    def test_default_output(self):
+        assert _run(STAR_GROUPS, STAR).proto_forms == _run(
+            STAR_GROUPS, STAR, version=4).proto_forms
+        with pytest.raises(EmptyProtoFormError):
+            _run(STAR_GROUPS, STAR, ChangeCosts(presence="counted"))
 
 
 class TestTheCase:

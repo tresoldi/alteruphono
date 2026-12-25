@@ -91,8 +91,9 @@ all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
   the rule the costs state for every other change). Which segment is then
   chosen is unchanged: the weighted parsimony among the attested segments.
   On a star a segment is kept when at least half the languages present have
-  it. This is the default. ``presence="counted-gap"`` sends ties to the gap
-  (a measured alternative, not a version);
+  it. It was the default until version 4 was scored.
+  ``presence="counted-gap"`` sends ties to the gap (a measured alternative,
+  not a version);
 * version 3 (``presence="counted-blocks"``): as version 2, except that a tie
   goes to the gap for a column *in a block*: a column next to which another
   column has material in exactly the same languages, with at least one
@@ -107,7 +108,8 @@ all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
   ``presence="counted-languages"`` breaks every tie by the languages instead
   (kept when at least half the languages present have material), a measured
   alternative, not a version;
-* version 4 (``presence="counted"``, ``members="gap-free"``): as version 2,
+* version 4 (``presence="counted"``, ``members="gap-free"``), the default
+  since it was scored: as version 2,
   except that a correspondence with a segment in every language it attests
   (a *gap-free* one) is never sent to the gap by its set group's decision:
   when the group's proto-segment is the gap, such a member takes the
@@ -154,6 +156,9 @@ MEMBERS = ("group", "gap-free", "own-presence", "at-formation")
 METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted"}
 # version -> ChangeCosts.members
 METHOD_MEMBERS = {1: "group", 2: "group", 3: "group", 4: "gap-free"}
+DEFAULT_VERSION = 4  # docs/v2/bench/v4-results.md
+DEFAULT_PRESENCE = METHOD_VERSIONS[DEFAULT_VERSION]
+DEFAULT_MEMBERS = METHOD_MEMBERS[DEFAULT_VERSION]
 BOUNDARY = "+"
 
 Tree = str | tuple  # nested tuples of language names
@@ -233,6 +238,13 @@ class ChangeCosts:
     head's. The last two are measured alternatives, not versions. It does
     not change :meth:`cost`, nor anything in
     :func:`reconstruct_by_columns`, where each column is its own group.
+
+    Defaults: with neither ``presence`` nor ``members`` given, version 4
+    (``"counted"``, ``"gap-free"``), the default since it was scored; with
+    ``members`` alone, presence ``"counted"``; with ``presence`` alone,
+    members ``"group"``, so that ``ChangeCosts(presence="counted")`` is
+    version 2 and every presence rule given by name means what it meant
+    before version 4 (``ChangeCosts(presence="counted-languages")`` is A1).
     """
 
     insertion: float = 2.0
@@ -244,10 +256,18 @@ class ChangeCosts:
     floor: float = 0.5
     cv: float = 2.0
     system_name: str | None = None
-    presence: str = "counted"  # version 2, the default since it was scored
-    members: str = "group"  # versions 1 to 3; "gap-free" is version 4
+    # neither given: version 4, the default since it was scored; a presence
+    # given alone keeps its own members ("group": versions 1 to 3, A1, A2)
+    presence: str | None = None
+    members: str | None = None
 
     def __post_init__(self) -> None:
+        if self.presence is None:
+            presence, members = DEFAULT_PRESENCE, self.members or DEFAULT_MEMBERS
+            object.__setattr__(self, "presence", presence)
+            object.__setattr__(self, "members", members)
+        elif self.members is None:
+            object.__setattr__(self, "members", "group")
         if self.presence not in PRESENCE:
             raise ValueError(f"presence must be one of {PRESENCE}, not {self.presence!r}")
         if self.members not in MEMBERS:

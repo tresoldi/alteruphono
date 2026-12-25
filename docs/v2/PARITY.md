@@ -488,3 +488,24 @@ The formerly empty outputs: under A1, walworthpolynesian set 1255 on the UPGMA t
 
 - The C tests (8 suites) pass; the C code is unchanged.
 - The Python suite passes: 825 tests and 1 xfail (794 before; 31 new in `tests/test_empty_forms.py`: probatio's reflexes in a minimal family of our own, empty under the counted rules on a star and under the tie rules at a binary root, kept by version 1 (star) and version 2 (root tie), kept whole by the columns alone; the missing relation as the cause; the default raising with the group named; the record mode; plain output; non-empty outputs unchanged; the columns path's guard).
+
+## N12: method version 4 of the correspondence-set reconstruction, the new default (2026-12-25)
+
+probatio's reply on version 3 (P5, part 3) and the empty-forms diagnosis. **A new method version, made the default by the maintainer's rule**: version 4 (`version=4`, `ChangeCosts(presence="counted", members="gap-free")`, now `ChangeCosts()`) is version 2 except that a correspondence with a segment in every language it attests is never sent to the gap by its set group's decision (docs/v2/bench/v4-results.md). The alternatives R2 (`members="own-presence"`) and R3 (`members="at-formation"`) are opt-in. A presence rule given by name keeps members `"group"`, so `ChangeCosts(presence="counted")` and `version=2` are version 2. Not pre-registered (waived by the maintainer; decisions fixed before scoring, in docs/v2/bench/gapfree-prereg.md). The change is Python only (`alteruphono/comparative/`); the base is `141f5d5`, version 4 opt-in `872fed0`, the default change in the commit that adds this section.
+
+| check | base | N12 | result |
+|---|---|---|---|
+| engine | `141f5d5` | N12 | no C change (`git diff` of `src/`, `include/`, `CMakeLists.txt`, `python/`, `setup.py` empty); the two Release CLI binaries are byte-identical, so every `run_parity.py` stream is unchanged (the 1.x oracle checkout was not set up again here, so the streams themselves were not re-run) |
+| `empty_forms_guard_check.py`, every output of the diagnosis's 345 analyses (Romance E0, B1, B3, B4, B5; synthetic deep seeds 1001 to 1010, both regimes, three trees; walworthpolynesian and yanglalo, star and UPGMA; each under versions 1, 2, 3, A1 and A2), against the work files recorded at `af4b2d4` | | `872fed0` (opt-in) | 67,415 pooled outputs: 67,404 identical, the 11 formerly empty ones recorded errors as in N11; 67,415 column outputs: 67,406 identical, 9 raise as in N11; **0 differences** |
+| the same, after the default change | | N12 | the same 345 analyses, each presence rule named as before: the same counts, **0 differences** (every per-job result file identical to the `872fed0` run's) |
+| F2 blind Proto-Romance, `romance_blind.py reconstruct --run-info` for E0, B1, B3, B4, B5 under each of the five presence rules (25 runs) | | `872fed0` and N12 | every output file (`reconstruction.jsonl`, `sets.jsonl`, `stats.json`, `splits.json`, `run.json`) and stderr (up to the checkout's path) **byte-identical** |
+| F2, `romance_blind.py reconstruct` and `score.py` with Collatinus: the default, `--presence weighted`, `--drop-particle` | | `872fed0` | every output file and the printed statistics **byte-identical** |
+| the same after the default change | | N12 | `--presence weighted` byte-identical; the base's default and `--drop-particle` runs reproduced byte for byte by `--presence counted` (and `--drop-particle --presence counted`); the new default's output is version 4's E0 run (2 of 199 sets change, none scored; the printed set-method scores are unchanged) |
+| the twelve long-forms runs (`long_forms_runs.py`), the nine blind runs (`blind_runs.py`) | | `872fed0` and N12 | every output file, `summary.json`, `report.md` and the printed reports **byte-identical** |
+| `tied_blocks.py`, `minority_material.py` | | `872fed0` and N12 | 64 of 64 and 25 of 25 as declared |
+
+### Checks
+
+- The C tests (8 suites) pass; the C code is unchanged.
+- The Python suite passes: 897 tests and 1 xfail (825 before; 72 new, in `tests/test_v4.py`: the version mapping and the defaults, version 4 on probatio's reflexes in the minimal family of `test_empty_forms.py` on a star and at a binary root, every presence rule with R1, R2 and R3 keeping it, the group untouched, the columns path unchanged, R2 and R3 on a converse case, and R1 only adding segments, exactly where a gap-free column was dropped, on random sparse families under every presence rule).
+- On every bench scored (Romance, the synthetic deep and wide sparse families, the seen reflexes), R1 changes exactly the sets with a dropped gap-free column, each new output a supersequence of the old, and no output with a gap-free column is empty under R1 (G1 in docs/v2/bench/v4-results.md).

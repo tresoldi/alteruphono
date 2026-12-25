@@ -521,10 +521,14 @@ def expectations(rom, romw, syn, wide, lex, g0: dict) -> list[dict]:
                 neg(t[f"D({r} A2R1 − A2)"]))
     for reg in REGIMES:
         for tname, res in syn.get(reg, {}).items():
+            if "tests" not in res:
+                continue
             for x, y in R1_PAIRS.items():
                 e = res["tests"][f"D({x} − {y})"]
                 add("G4", f"D({x} − {y}), deep {reg}, {tname}, includes zero", e, zero(e))
     for tname, res in (wide or {}).items():
+        if "tests" not in res:
+            continue
         for x, y in (("v4", "v2"), ("A1R1", "A1")):
             e = res["tests"][f"D({x} − {y})"]
             add("G5", f"D({x} − {y}), wide sparse, {tname}, < 0", e, neg(e))
@@ -559,7 +563,8 @@ def expectations(rom, romw, syn, wide, lex, g0: dict) -> list[dict]:
 
 def default_rule(rom, wide, g0, cases_ok) -> dict:
     harm = [r for r in RUNS if rom and rom["tests"][f"D({r} v4 − v2)"][1] > 0]
-    gain = {t: (res["tests"]["D(v4 − v2)"][2] < 0) for t, res in (wide or {}).items()}
+    gain = {t: ("tests" in res and res["tests"]["D(v4 − v2)"][2] < 0)
+            for t, res in (wide or {}).items()}
     ok = bool(rom) and not harm and bool(gain) and all(gain.values())
     return {"Romance runs where v4 is measurably worse than v2": harm,
             "wide sparse family: v4 measurably better than v2, per tree": gain,

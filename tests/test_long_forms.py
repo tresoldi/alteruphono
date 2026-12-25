@@ -47,9 +47,12 @@ def _quiet(f, *a, **k):
 
 
 class TestVersions:
-    def test_default_is_version_2(self):
+    def test_default_is_version_4(self):
+        # the default became version 4 (docs/v2/bench/v4-results.md); a presence
+        # given by name keeps its own members, so "counted" alone is version 2
         assert ChangeCosts().presence == "counted"
-        assert ChangeCosts().members == "group"
+        assert ChangeCosts().members == "gap-free"
+        assert ChangeCosts(presence="counted").members == "group"
         assert METHOD_VERSIONS == {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted"}
 
     def test_versioned(self):

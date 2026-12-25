@@ -53,10 +53,10 @@ also writes ``run.json`` (the tree, the units applied, the tree note).
 Method version (probatio item 1, docs/v2/bench/long-forms-prereg.md):
 ``--presence weighted`` is version 1, the method as F2 and the blind runs
 scored it (their numbers and output files are reproduced byte for byte with
-it); ``--presence counted`` is version 2, the library's default since it was
-scored (docs/v2/bench/long-forms-results.md); ``--presence counted-gap`` the
-alternative scored beside it. Without the option the library's default
-applies.
+it); ``--presence counted`` is version 2 (long-forms-results.md), a presence alone keeping
+members ``group``; ``--presence counted-gap`` the alternative scored beside it; ``--members
+gap-free`` with counted is version 4, the library's default since v4-results.md. Without
+either option the library's default applies.
 
 IE-CoR (Heggarty et al. 2023) is CC BY 4.0.
 

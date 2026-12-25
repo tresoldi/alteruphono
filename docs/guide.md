@@ -1146,7 +1146,9 @@ to align, its columns were pooled and voted as usual, so recording it changes
 no other group's output. `reconstruct_by_columns` raises the same error. How a
 column with material in every language can be sent to the gap (a
 correspondence attached by the *missing* relation takes its set group's
-decision without voting) is in docs/v2/bench/empty-forms-diagnosis.md.
+decision without voting) is in docs/v2/bench/empty-forms-diagnosis.md;
+version 4, the default, no longer does it (below), so its empty outputs are
+only groups with no such column at all.
 
 **A tree without an expert.** `infer_tree(form_groups, method="upgma",
 distance="ned")` (in `alteruphono.comparative`) returns a rooted tree of nested
@@ -1165,8 +1167,8 @@ does a language sharing no group with any other. A language without a form is
 left out. Ties go to the pair that comes first in the language order (sorted,
 or `languages=`).
 
-**Method versions: whether a column has a proto-segment.** Version 2, the
-default, counts gains and losses: on the tree, a column (or a set group) has a
+**Method versions: whether a column has a proto-segment.** Version 2 (the
+default until version 4, which keeps its rule) counts gains and losses: on the tree, a column (or a set group) has a
 proto-segment when keeping one needs no more changes than its absence, each
 gain and each loss one change, a tie keeping the segment (loss is the natural
 direction, and direction only decides between equal counts). Which segment is
@@ -1178,7 +1180,8 @@ candidate (a loss 0.8, a gain 2.0 to 2.5), so material in a minority of the
 languages could win and forms ran long (docs/v2/bench/long-forms-diagnosis.md).
 Choose with `version=1` or `version=2` on `reconstruct_by_correspondences`
 and `reconstruct_by_columns`, or `ChangeCosts(presence="weighted")` /
-`"counted"`; version 1 reproduces every earlier output exactly. The results
+`"counted"`; version 1 reproduces every earlier output exactly, and so does
+version 2 for the outputs of the earlier default. The results
 behind the change are in docs/v2/bench/long-forms-results.md.
 
 ```python
@@ -1215,6 +1218,44 @@ reconstruct_by_columns(forms, tree)             # ['t', 'i', 'r', 'o', 'n', 'a']
 reconstruct_by_columns(forms, tree, version=3)  # ['t', 'i', 'r', 'o']  (a tied block)
 lost = {x: ["t", "r", "o"] for x in "AB"} | {x: ["t", "i", "n", "r", "o"] for x in "CD"}
 reconstruct_by_columns(lost, tree, version=3)   # ['t', 'r', 'o']  (adjacent losses read as a block too)
+```
+
+**Version 4, the default: a set group never drops a gap-free member.** In the
+pooled reconstruction a correspondence attached to a set group only because
+it lacks some languages (the *missing* relation) does not vote, and under
+versions 1 to 3 it took the group's decision. So material that every language
+of a set has could be dropped by a decision about other, fuller sets: a
+two-language set `h e v a` / `ʔ e v a` joins, column by column, the columns of
+a long form that most of thirty languages lack, and came back `h e` (or empty,
+under A1). Version 4 is version 2 with one change: when a group's
+proto-segment is the gap, each member with a segment in every language it
+attests takes the proto-segment of its own attestations instead. Nothing else
+moves: the groups, their proto-segments and voters, every other member, and
+`reconstruct_by_columns` (each column is its own group). The rule is
+`ChangeCosts(members="gap-free")`, and it applies to any presence rule
+(`ChangeCosts(presence="counted-blocks", members="gap-free")` is version 3
+with it). `ChangeCosts()` and `version=None` give version 4; a presence named
+alone keeps the old members rule (`"group"`), so `ChangeCosts(presence="counted")`
+and `version=2` are version 2 byte for byte, and `"counted-languages"` is
+still A1. Two measured alternatives stay opt-in: `members="own-presence"` (a
+member attached by the missing relation decides presence from its own
+attestations, in both directions) and `members="at-formation"` (it joins a
+head only if their own decisions agree). Version 4 became the default by the
+maintainer's rule: no Romance run measurably worse than version 2, and a
+measured gain on a wide sparse synthetic family (many languages, most sets
+attested in a few); it changes nothing on families where sets lacking most
+languages are rare (docs/v2/bench/v4-results.md).
+
+```python
+from alteruphono.comparative import reconstruct_by_correspondences
+
+star = tuple("ABCDRS")
+groups = {"long": {x: ["t", "u"] for x in "ABCD"}
+          | {"R": ["t", "u", "h", "e", "v", "a"], "S": ["t", "u", "ʔ", "e", "v", "a"]},
+          "eva": {"R": ["h", "e", "v", "a"], "S": ["ʔ", "e", "v", "a"]}}
+reconstruct_by_correspondences(groups, star).proto_forms["eva"]  # ['ʔ', 'e', 'v', 'a']
+reconstruct_by_correspondences(groups, star, version=2, on_error="record").errors
+# {'eva': 'EmptyProtoFormError: the presence rule ... removed every column: ...'}
 ```
 
 **Pooling.** Pooling columns into set groups has not been seen to help NED in

@@ -17,6 +17,7 @@ first and telling probatio which one.
 | walworthpolynesian | reflexes only; proto-languages dropped as read | 2026-12-24 | long-forms diagnosis (method version 2) |
 | yanglalo | reflexes only; proto-languages dropped as read | 2026-12-24 | long-forms diagnosis (method version 2) |
 | walworthpolynesian, yanglalo | the same reflexes again, proto-languages dropped as read | 2026-12-24 | method version 3 diagnosis and its descriptive check (no new dataset) |
+| walworthpolynesian, yanglalo | the same reflexes again, proto-languages dropped as read | 2026-12-25 | the empty-forms diagnosis and method version 4's descriptive check (no new dataset) |
 | iecor | the Romance daughters; Latin read by the scorer | 2026-12-23 onward | the F2 Romance bench |
 
 ## Read by the histling casebook (forms, INCLUDING proto-forms)

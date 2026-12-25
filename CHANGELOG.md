@@ -4,6 +4,52 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 4 of the correspondence-set reconstruction: gap-free members kept, now the default (probatio P5, part 3)
+**A new method version, and the new default.** Versions 1, 2 and 3 and the
+alternatives A1 and A2 reproduce every earlier output byte for byte
+(docs/v2/PARITY.md, N12); `version=2` gives the former default exactly.
+Plan and maintainer's decisions: docs/v2/bench/gapfree-prereg.md (not
+pre-registered: the maintainer waived it; the decisions were fixed before any
+scoring). Results: docs/v2/bench/v4-results.md.
+- Version 4 (`version=4`; `ChangeCosts(presence="counted",
+  members="gap-free")`; now `ChangeCosts()`) is version 2 with one change: a
+  correspondence with a segment in every language it attests is never sent
+  to the gap by its set group's decision. When the group's proto-segment is
+  the gap, such a member takes the proto-segment of its own attestations.
+  The groups, their proto-segments and voters, and every other member are
+  unchanged. Under versions 1 to 3 a member attached by the *missing*
+  relation, which does not vote, could lose material that every language of
+  its own set has (probatio's `h e v a` / `ʔ e v a`: empty under A1, `h e`
+  under version 2).
+- `ChangeCosts.members` (new): `"group"` (versions 1 to 3, A1, A2),
+  `"gap-free"` (R1, version 4; it applies to any presence rule), and two
+  measured alternatives, not versions: `"own-presence"` (R2: a member
+  attached by the missing relation, or by a split that also differs from the
+  head by a gap, decides presence from its own attestations) and
+  `"at-formation"` (R3: such a member joins a head only if their own
+  decisions on presence agree). `SetGroup.own` and `SetGroup.proto_of()`
+  give a member's own proto-segment; `CorrespondenceAnalysis.column_proto()`
+  reads it.
+- Defaults: `ChangeCosts()` is version 4. A `presence` given alone keeps
+  members `"group"`, so `ChangeCosts(presence="counted")` is still version 2
+  and `ChangeCosts(presence="counted-languages")` still A1: every presence
+  rule named as before means what it meant. `reconstruct_by_columns` is
+  unchanged by `members` (each column is its own group).
+- Why it became the default (the maintainer's rule, applied mechanically):
+  no Romance run is measurably worse than version 2 (E0, B3, B4 identical on
+  the scored sets; B1 and B5 +0.002, intervals [0.000, +0.005], one set),
+  and on the new wide sparse synthetic family version 4 is measurably better
+  (true tree −0.022 [−0.027, −0.019], UPGMA −0.003 [−0.005, −0.002]). On
+  the synthetic deep families version 4 equals version 2 (no gap-free column
+  is dropped there). On the seen Polynesian reflexes it restores 150 gap-free
+  columns in 94 of 660 sets on the UPGMA tree.
+- R2 and R3 are better than version 4 on the wide sparse family, but R3 is
+  measurably worse than version 2 on Romance B1 (+0.016 [+0.005, +0.029]);
+  both stay opt-in.
+- Bench: `make_wide_sparse_family` in `deep_families.py` (the gain regime, a
+  leaf lacking a word with probability 0.7); `romance_blind.py --members`;
+  `v4_runs.py`.
+
 ### Empty proto-forms are refused, not returned (probatio P5, part 3)
 **A guard, with no change to any non-empty output.** probatio found two empty
 proto-forms: a two-language Polynesian set (`ʔ e v a` / `h e v a`) under the
