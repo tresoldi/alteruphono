@@ -37,6 +37,9 @@ segment carries its origin: the index of the proto-segment it continues, or
 None if it was gained. The reconstruction reads the forms with ``+``
 removed; the origins are read only by the diagnosis and the scorer.
 
+The wide sparse family (``make_wide_sparse_family``, method version 4) is
+the gain regime with a leaf lacking a word with probability 0.7.
+
     PYTHONPATH=. python3 scripts/bench/reconstruction/deep_families.py --seed 1 --show
 """
 
@@ -206,7 +209,7 @@ def _evolve(rng: random.Random, words: dict[str, list[Seg]], length: float, rate
     return words
 
 
-def make_family(seed: int, regime: str = "loss") -> Family:
+def make_family(seed: int, regime: str = "loss", p_missing: float = P_MISSING) -> Family:
     rate = RATES[regime]
     rng = random.Random(seed)
     _EVENTS[0] = 0
@@ -227,10 +230,26 @@ def make_family(seed: int, regime: str = "loss") -> Family:
     walk(tree, start)
     fam = Family(seed, regime, tree, _depth(tree), proto)
     for c in proto:
-        g = {lang: leaves[lang][c] for lang in sorted(leaves) if rng.random() >= P_MISSING}
+        g = {lang: leaves[lang][c] for lang in sorted(leaves) if rng.random() >= p_missing}
         if len(g) >= 2:
             fam.reflexes[c] = g
     fam.proto = {c: proto[c] for c in fam.reflexes}
+    return fam
+
+
+WIDE_MISSING = 0.7
+
+
+def make_wide_sparse_family(seed: int) -> Family:
+    """The wide sparse family (docs/v2/bench/gapfree-prereg.md §4, v4-results.md):
+    the deep generator, its tree (15 to 30 leaves, a backbone of 10 to 13
+    nodes), its 150 words and the gain regime's rates, except that a leaf
+    lacks a word with probability 0.7, so that many sets have a few of many
+    languages and their correspondences recur in fuller sets with gained
+    material. Sets with at least two leaves are kept. Fixed before any
+    reconstruction was run on it."""
+    fam = make_family(seed, "gain", WIDE_MISSING)
+    fam.regime = "wide-sparse"
     return fam
 
 
@@ -274,10 +293,15 @@ def make_sparse_family(seed: int) -> Family:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--regime", choices=[*sorted(RATES), "sparse"], default="loss")
+    ap.add_argument("--regime", choices=[*sorted(RATES), "sparse", "wide-sparse"], default="loss")
     ap.add_argument("--show", action="store_true")
     a = ap.parse_args()
-    fam = make_sparse_family(a.seed) if a.regime == "sparse" else make_family(a.seed, a.regime)
+    if a.regime == "sparse":
+        fam = make_sparse_family(a.seed)
+    elif a.regime == "wide-sparse":
+        fam = make_wide_sparse_family(a.seed)
+    else:
+        fam = make_family(a.seed, a.regime)
     print(f"seed {a.seed}: {len(fam.reflexes)} sets, depth {fam.depth}, tree {fam.tree}")
     if a.show:
         for c in list(fam.reflexes)[:3]:

@@ -1,10 +1,29 @@
-# DRAFT: gap-free columns under the missing relation (a pre-registration to be)
+# Gap-free columns under the missing relation: the plan of version 4 (not pre-registered)
 
-**Draft, not committed as a pre-registration until the maintainer decides.**
-Nothing below binds anything yet. The choices marked *open* are the
-maintainer's; once they are made, this file is revised, committed alone, and
-only then is any code of the rule written or run. Until then the rule is not
-implemented, and no output of it has been seen by anyone.
+**Not committed as a pre-registration.** This file was drafted as one
+(141f5d5) and was never committed as such. On 2026-12-25 the maintainer
+decided its five open questions (§7) and waived pre-registration for this
+round:
+
+1. **R1**, with **R2** and **R3** scored beside it as alternatives (as A1 and
+   A2 were for version 3);
+2. **a new method version 4 = version 2 + R1**, not a bug fix: versions 1, 2
+   and 3 and the alternatives A1 and A2 keep every output byte for byte; R2
+   and R3 are opt-in alternatives, not versions;
+3. **the wide sparse family** of §4 is added, with fresh seeds;
+4. **the default bar**: version 4 becomes the default only if no Romance run
+   (E0, B1, B3, B4, B5) is worse than version 2 with a 95% interval excluding
+   zero, *and* version 4 is better than version 2 on the wide sparse family
+   (D(v4 − v2) negative with the interval excluding zero). This replaces the
+   default rule of §5;
+5. **no combined tie rule** (§6's candidates are not pursued in this round).
+
+These decisions were fixed before any scoring. The expectations G0 to G6
+(§5) are kept as they were drafted, as informal expectations, so that the
+results (`v4-results.md`) can say which held. The implementation names R1
+`members="gap-free"` (the draft's `gapfree=True`), R2 `members="own-presence"`
+and R3 `members="at-formation"` (`ChangeCosts.members`). The rest of this file
+is the draft as it stood.
 
 ## 1. What was seen before this was written
 

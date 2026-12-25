@@ -65,7 +65,9 @@ version 2, the default, the gap is decided first by counting gains and losses
 (see "Method versions" below). A
 correspondence attached only by the *missing* relation takes the group's
 proto-segment but does not vote: it says nothing about the languages it
-lacks, which may be the ones that would tell two sources apart. The
+lacks, which may be the ones that would tell two sources apart (in version
+4, a member with no gap is never sent to the gap by its group; see "Method
+versions"). The
 tree gives each independent branch one vote; the costs make a change in the
 natural direction (voicing, spirantisation, loss, palatalisation,
 degemination, reduction, nasalisation, diphthongisation) cheaper than its
@@ -104,10 +106,29 @@ all is decided in one of two ways, chosen by ``ChangeCosts.presence`` or the
   language having it, is a whole morpheme the others lack.
   ``presence="counted-languages"`` breaks every tie by the languages instead
   (kept when at least half the languages present have material), a measured
-  alternative, not a version.
+  alternative, not a version;
+* version 4 (``presence="counted"``, ``members="gap-free"``): as version 2,
+  except that a correspondence with a segment in every language it attests
+  (a *gap-free* one) is never sent to the gap by its set group's decision:
+  when the group's proto-segment is the gap, such a member takes the
+  proto-segment of its own attestations (what :func:`assign_proto` gives it
+  as a group of its own). Nothing else changes: the groups, their
+  proto-segments and voters, and every other member. Under versions 1 to 3 a
+  member attached by the missing relation, which does not vote, can lose
+  material that every language of its own group of forms has (the reported
+  case: ``h e v a`` / ``ʔ e v a``, two languages of thirty, joined to the
+  columns of a long form that most languages lack). ``members`` applies to
+  every presence rule (``ChangeCosts(presence="counted-blocks",
+  members="gap-free")`` is version 3 with the same rule); two measured
+  alternatives, not versions: ``members="own-presence"`` (every member
+  attached by the missing relation, or by a split that also differs from the
+  head by a gap, decides presence from its own attestations, in both
+  directions) and ``members="at-formation"`` (a correspondence joins a head
+  by the missing relation only if their own decisions on presence agree).
 
 See docs/v2/bench/long-forms-diagnosis.md and long-forms-prereg.md (version 2),
-v3-diagnosis.md and v3-prereg.md (version 3).
+v3-diagnosis.md and v3-prereg.md (version 3), empty-forms-diagnosis.md,
+gapfree-prereg.md and v4-results.md (version 4).
 
 This is a pure-Python first implementation.
 """
@@ -127,8 +148,12 @@ STRESS = "ˈ"
 JOIN = "·"
 
 PRESENCE = ("weighted", "counted", "counted-gap", "counted-blocks", "counted-languages")
+# how a set group's decision on presence reaches its members (ChangeCosts.members)
+MEMBERS = ("group", "gap-free", "own-presence", "at-formation")
 # version -> ChangeCosts.presence
-METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks"}
+METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted"}
+# version -> ChangeCosts.members
+METHOD_MEMBERS = {1: "group", 2: "group", 3: "group", 4: "gap-free"}
 BOUNDARY = "+"
 
 Tree = str | tuple  # nested tuples of language names
@@ -193,6 +218,21 @@ class ChangeCosts:
     column and going to the gap in a block; ``"counted-languages"``, a tie
     broken by the number of languages with material. It does not change
     :meth:`cost`.
+
+    ``members`` says how a set group's decision reaches the correspondences
+    in it (see the module's method versions): ``"group"`` (versions 1 to 3),
+    every member takes the group's proto-segment; ``"gap-free"`` (version
+    4), as ``"group"``, except that a member with a segment in every
+    language it attests is never sent to the gap by the group: it takes the
+    proto-segment of its own attestations; ``"own-presence"``, every member
+    attached by the missing relation (or by a split that also differs from
+    the group's head by a gap) decides presence from its own attestations,
+    the segment, when present, being the group's (its own if the group's is
+    the gap); ``"at-formation"``, a correspondence joins a head by the
+    missing relation only if its own decision on presence agrees with the
+    head's. The last two are measured alternatives, not versions. It does
+    not change :meth:`cost`, nor anything in
+    :func:`reconstruct_by_columns`, where each column is its own group.
     """
 
     insertion: float = 2.0
@@ -205,10 +245,13 @@ class ChangeCosts:
     cv: float = 2.0
     system_name: str | None = None
     presence: str = "counted"  # version 2, the default since it was scored
+    members: str = "group"  # versions 1 to 3; "gap-free" is version 4
 
     def __post_init__(self) -> None:
         if self.presence not in PRESENCE:
             raise ValueError(f"presence must be one of {PRESENCE}, not {self.presence!r}")
+        if self.members not in MEMBERS:
+            raise ValueError(f"members must be one of {MEMBERS}, not {self.members!r}")
 
     def features(self, segment: str) -> frozenset[str]:
         return _features(self.system_name, segment)
@@ -643,15 +686,16 @@ def _check_forms(forms: Mapping[str, Sequence], languages: Sequence[str]) -> Non
 def versioned(costs: ChangeCosts | None, version: int | None) -> ChangeCosts:
     """``costs`` (default :class:`ChangeCosts`) with the method version's presence rule.
 
-    ``version`` 1 (weighted), 2 (counted) or 3 (counted, tied blocks to the gap);
-    None keeps ``costs.presence``.
+    ``version`` 1 (weighted), 2 (counted), 3 (counted, tied blocks to the gap)
+    or 4 (counted, gap-free members kept): it sets ``presence`` and
+    ``members``; None keeps ``costs`` as they are.
     """
     costs = costs or ChangeCosts()
     if version is None:
         return costs
     if version not in METHOD_VERSIONS:
         raise ValueError(f"version must be one of {sorted(METHOD_VERSIONS)}, not {version!r}")
-    return replace(costs, presence=METHOD_VERSIONS[version])
+    return replace(costs, presence=METHOD_VERSIONS[version], members=METHOD_MEMBERS[version])
 
 
 @dataclass
@@ -682,6 +726,13 @@ class SetGroup:
     ambiguous: list[tuple[str | None, ...]] = field(default_factory=list)
     proto: str | None = None
     cost: float = 0.0
+    # members whose proto-segment is not the group's (ChangeCosts.members other
+    # than "group"): values -> their own proto-segment (the gap or a segment)
+    own: dict[tuple[str | None, ...], str] = field(default_factory=dict)
+
+    def proto_of(self, values: tuple[str | None, ...]) -> str | None:
+        """The proto-segment a correspondence of this group gives its columns."""
+        return self.own.get(values, self.proto)
 
     def tuples(self) -> list[tuple[str | None, ...]]:
         return [self.head] + [m for m, _ in self.members]
@@ -858,7 +909,8 @@ class CorrespondenceAnalysis:
         return {gid: plain_form(form) for gid, form in self.proto_forms.items()}
 
     def column_proto(self, group_id: str, column: int) -> str:
-        return self.groups[self.group_of[self.column_values(group_id, column)]].proto
+        values = self.column_values(group_id, column)
+        return self.groups[self.group_of[values]].proto_of(values)
 
     def column_values(self, group_id: str, column: int) -> tuple[str | None, ...]:
         al = self.aligned[group_id]
@@ -1063,6 +1115,12 @@ def group_correspondences(
             rel = _fits(values, g.head, languages, splits)
             if rel == "gap" and own_proto(values) != own_proto(g.head):
                 rel = None  # the gap changes what the set points to: not a mere loss
+            if (
+                rel == "missing"
+                and costs.members == "at-formation"
+                and (own_proto(values) == GAP) != (own_proto(g.head) == GAP)
+            ):
+                rel = None  # R3: the two would not agree on whether there is a segment
             if rel is not None:
                 hc = corr[g.head]
                 shared_env = sum(
@@ -1130,7 +1188,43 @@ def group_correspondences(
             ]
             if len(diff) == 1 and envs(a) & envs(b):
                 contrasts += 1
+    if costs.members in ("gap-free", "own-presence"):
+        for g in groups:
+            _member_protos(g, own_proto, costs.members)
     return groups, {k: sorted(v) for k, v in splits.items()}, contrasts
+
+
+def _gap_free(values: tuple) -> bool:
+    """A segment in every language the correspondence attests (no gap)."""
+    return all(v != GAP for v in values if v is not None)
+
+
+def _differs_by_gap(values: tuple, head: tuple) -> bool:
+    return any(
+        a is not None and b is not None and a != b and GAP in (a, b)
+        for a, b in zip(values, head, strict=True)
+    )
+
+
+def _member_protos(g: SetGroup, own_proto, rule: str) -> None:
+    """Fill ``g.own`` under ``ChangeCosts.members`` ``"gap-free"`` (R1) or
+    ``"own-presence"`` (R2); the group's proto-segment, its voters and its
+    other members are unchanged."""
+    if rule == "gap-free":
+        if g.proto != GAP:
+            return
+        for k in g.tuples():
+            if _gap_free(k) and (p := own_proto(k)) != GAP:
+                g.own[k] = p
+        return
+    for k, rel in g.members:
+        if not (rel == "missing" or (rel == "split" and _differs_by_gap(k, g.head))):
+            continue
+        p = own_proto(k)
+        if p == GAP and g.proto != GAP:
+            g.own[k] = GAP
+        elif p != GAP and g.proto == GAP:
+            g.own[k] = p
 
 
 def _column_choice(tree: Tree, leaves: dict, costs: ChangeCosts, in_block: bool = False) -> str:
@@ -1267,9 +1361,10 @@ def reconstruct_by_correspondences(
 
     ``version`` selects the method version (the module docstring): 1, the
     gap weighed as a Sankoff candidate; 2, presence counted; 3, presence
-    counted with tied blocks to the gap. None (the default) takes
-    ``costs.presence`` as given, so the default version is that of
-    :class:`ChangeCosts`.
+    counted with tied blocks to the gap; 4, presence counted with gap-free
+    members never sent to the gap by their group. None (the default) takes
+    ``costs.presence`` and ``costs.members`` as given, so the default
+    version is that of :class:`ChangeCosts`.
 
     ``boundaries=True`` (version 3 only; an error otherwise) reads ``+`` items
     in the forms as morpheme boundaries: they are removed before anything
@@ -1328,7 +1423,7 @@ def reconstruct_by_correspondences(
         out = []
         for i, env in enumerate(envs[gid]):
             values = tuple(_unmarked(al[lang][i]) if lang in al else None for lang in languages)
-            p = groups[group_of[values]].proto
+            p = groups[group_of[values]].proto_of(values)
             if p == GAP:
                 continue
             out.append(STRESS + p if env.startswith("VS") and costs.is_vowel(p) else p)
