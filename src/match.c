@@ -346,7 +346,8 @@ static int legal_onset(const sono_labels *s, const int *son, size_t a, size_t b,
     return 1;
 }
 
-ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, size_t max_onset, api_role *roles)
+static ap_status syllable_roles_span(
+    ap_context *ctx, const ap_seg *seq, size_t n, size_t max_onset, api_role *roles)
 {
     sono_labels sl;
     size_t *pos = NULL;      /* sequence index of each sound */
@@ -485,5 +486,28 @@ done:
     free(ns);
     free(ne);
     free(assigned);
+    return st;
+}
+
+ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, size_t max_onset, api_role *roles)
+{
+    size_t i = 0, start = 0;
+    ap_status st = AP_OK;
+
+    for (i = 0; i < n; i++) {
+        roles[i] = API_ROLE_NONE;
+    }
+    /* Split syllabification domains across explicit "+" morpheme boundaries
+     * (present only when a law is juncture-aware or AP_LAW_BLOCK_MORPHEME). */
+    for (i = 0; i <= n && st == AP_OK; i++) {
+        int is_plus = (i < n && seq[i] != AP_SEG_BOUNDARY
+                       && strcmp(ctx->segs[seq[i]].grapheme, "+") == 0);
+        if (i == n || is_plus) {
+            if (i > start) {
+                st = syllable_roles_span(ctx, seq + start, i - start, max_onset, roles + start);
+            }
+            start = i + 1;
+        }
+    }
     return st;
 }

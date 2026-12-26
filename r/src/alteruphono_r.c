@@ -82,9 +82,26 @@ static ap_cascade *build_cascade(ap_context *ctx, SEXP rules_sexp)
             Rf_error("alteruphono: rule %lld is NA", (long long)(i + 1));
         }
         rule = CHAR(STRING_ELT(rules_sexp, i));
-        snprintf(idbuf, sizeof(idbuf), "L%lld", (long long)(i + 1));
-        memset(&diag, 0, sizeof(diag));
-        st = ap_cascade_add(cas, ctx, rule, idbuf, "", "", "", &diag);
+        {
+            static const char bm_tag[] = "[block-morpheme]";
+            unsigned int flags = 0u;
+            while (*rule == ' ' || *rule == '\t') {
+                rule++;
+            }
+            if (strncmp(rule, bm_tag, sizeof(bm_tag) - 1) == 0) {
+                flags |= AP_LAW_BLOCK_MORPHEME;
+                rule += sizeof(bm_tag) - 1;
+                while (*rule == ' ' || *rule == '\t') {
+                    rule++;
+                }
+            }
+            snprintf(idbuf, sizeof(idbuf), "L%lld", (long long)(i + 1));
+            memset(&diag, 0, sizeof(diag));
+            st = ap_cascade_add(cas, ctx, rule, idbuf, "", "", "", &diag);
+            if (st == AP_OK && flags != 0u) {
+                st = ap_cascade_set_law_flags(cas, ap_cascade_count(cas) - 1, flags);
+            }
+        }
         if (st != AP_OK) {
             ap_cascade_free(cas);
             Rf_error("alteruphono: %s", diag.message[0] ? diag.message : ap_status_string(st));
@@ -298,11 +315,12 @@ SEXP r_ap_derive(SEXP rules_sexp, SEXP form_sexp)
     return stages;
 }
 
-SEXP r_ap_antecedents(SEXP rules_sexp, SEXP reflex_sexp, SEXP limit_sexp)
+SEXP r_ap_antecedents(SEXP rules_sexp, SEXP reflex_sexp, SEXP limit_sexp, SEXP max_latents_sexp)
 {
     ap_context *ctx = get_ctx();
     const char *reflex_text = check_str(reflex_sexp, "reflex");
     int limit = Rf_asInteger(limit_sexp);
+    int max_latents = Rf_asInteger(max_latents_sexp);
     ap_cascade *cas = build_cascade(ctx, rules_sexp);
     ap_seg *in = NULL;
     size_t in_len = 0, i, n;
@@ -315,8 +333,13 @@ SEXP r_ap_antecedents(SEXP rules_sexp, SEXP reflex_sexp, SEXP limit_sexp)
     memset(&diag, 0, sizeof(diag));
     st = parse_seq(ctx, reflex_text, &in, &in_len, &diag);
     if (st == AP_OK) {
-        st = ap_cascade_antecedents(ctx, cas, in, in_len, limit > 0 ? (size_t)limit : 64,
-                                    &cands, &complete);
+        size_t lim = limit > 0 ? (size_t)limit : 64;
+        if (max_latents > 0) {
+            st = ap_cascade_antecedents_latent(ctx, cas, in, in_len, NULL, 0,
+                                               (size_t)max_latents, lim, &cands, &complete);
+        } else {
+            st = ap_cascade_antecedents(ctx, cas, in, in_len, lim, &cands, &complete);
+        }
     }
     free(in);
     ap_cascade_free(cas);

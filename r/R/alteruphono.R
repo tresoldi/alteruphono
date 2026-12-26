@@ -30,9 +30,9 @@ derive_cascade <- function(rules, form) {
   .Call("r_ap_derive", as.character(rules), as.character(form), PACKAGE = "alteruphono")
 }
 
-cascade_antecedents <- function(rules, reflex, limit = 64L) {
-  .Call("r_ap_antecedents", as.character(rules), as.character(reflex), as.integer(limit),
-        PACKAGE = "alteruphono")
+cascade_antecedents <- function(rules, reflex, limit = 64L, max_latents = 0L) {
+  .Call("r_ap_antecedents", as.character(rules), as.character(reflex),
+        as.integer(limit), as.integer(max_latents), PACKAGE = "alteruphono")
 }
 
 check_cascade <- function(rules, proto, attested) {

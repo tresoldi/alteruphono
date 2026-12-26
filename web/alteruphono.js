@@ -27,6 +27,12 @@ export async function createAlteruPhono(moduleFactory) {
       callJson('alteruphono_derive', ['string', 'string'], [rulesText, form]),
     antecedents: (rulesText, reflex, limit = 64) =>
       callJson('alteruphono_antecedents', ['string', 'string', 'number'], [rulesText, reflex, limit]),
+    antecedentsLatent: (rulesText, reflex, maxLatents = 2, limit = 64) =>
+      callJson(
+        'alteruphono_antecedents_latent',
+        ['string', 'string', 'number', 'number'],
+        [rulesText, reflex, maxLatents, limit],
+      ),
     check: (rulesText, proto, attested) =>
       callJson('alteruphono_check', ['string', 'string', 'string'], [rulesText, proto, attested]),
     replayWindow: (rule, inputTokens, expectedTokens = '') =>

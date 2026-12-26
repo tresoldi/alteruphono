@@ -11,5 +11,9 @@ forward	C > :null: / _ #	# p a t #		# p a #
 backward	p > b / V _ V	# a b a #		# a b a #|# a p a #
 derive	k > t / _ i ; t > d / V _ V	a k i		a t i
 derive	p > b / V _ V | b > v / V _ V	a p a		a v a
+derive	[block-morpheme] p > b / V _ V | + > :null:	r e + p u t a		r e p u t a
+derive	[block-morpheme] b > p / _.coda	s u b + a r k		s u p + a r k
+antecedents_latent	e > a / h₂ _ | h₂ > :null:	a k	1	a k|h₂ e k
+antecedents_latent	[block-morpheme] p > b / V _ V | + > :null:	r e p u t a	1	r e + p u t a|r e p + u t a
 check	p > b / V _ V	a p a	a b a	true:a b a:0
 check	p > b / V _ V	a p a	a p a	false:a b a:1

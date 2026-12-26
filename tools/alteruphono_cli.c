@@ -54,10 +54,28 @@ static void print_usage(FILE *out)
         "  features <grapheme>                    Show projected features\n"
         "  systems                                List available feature systems\n"
         "  derive <rules-file> <form>             Run a cascade with step trace\n"
-        "  antecedents [--limit N] <file> <form>  Verified backward cascade search\n"
+        "  antecedents [--limit N] [--latents N] <file> <form>\n"
+        "                                         Verified backward cascade search\n"
         "  check <rules-file> <proto> <attested>  Derive and align residue\n"
         "  apply-file <rules-file> <sequence>     Apply rules from a file in order\n",
         out);
+}
+
+static const char *strip_law_flags(const char *s, unsigned int *flags)
+{
+    static const char tag[] = "[block-morpheme]";
+    *flags = 0u;
+    while (*s == ' ' || *s == '\t') {
+        s++;
+    }
+    if (strncmp(s, tag, sizeof(tag) - 1) == 0) {
+        *flags |= AP_LAW_BLOCK_MORPHEME;
+        s += sizeof(tag) - 1;
+        while (*s == ' ' || *s == '\t') {
+            s++;
+        }
+    }
+    return s;
 }
 
 static ap_status load_cascade_file(ap_context *ctx, const char *path, ap_cascade **out,
@@ -82,6 +100,8 @@ static ap_status load_cascade_file(ap_context *ctx, const char *path, ap_cascade
         char *p = line;
         char *tab;
         char idbuf[64];
+        unsigned int flags = 0u;
+        const char *rule_str;
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
             line[--len] = '\0';
         }
@@ -103,10 +123,15 @@ static ap_status load_cascade_file(ap_context *ctx, const char *path, ap_cascade
             if (strcmp(r, "RULE") == 0 || strcmp(p, "ID") == 0) {
                 continue;
             }
-            st = ap_cascade_add(cas, ctx, r, p, path, "", "", diag);
+            rule_str = strip_law_flags(r, &flags);
+            st = ap_cascade_add(cas, ctx, rule_str, p, path, "", "", diag);
         } else {
             snprintf(idbuf, sizeof(idbuf), "L%zu", ++idx);
-            st = ap_cascade_add(cas, ctx, p, idbuf, path, "", "", diag);
+            rule_str = strip_law_flags(p, &flags);
+            st = ap_cascade_add(cas, ctx, rule_str, idbuf, path, "", "", diag);
+        }
+        if (st == AP_OK && flags != 0u) {
+            st = ap_cascade_set_law_flags(cas, ap_cascade_count(cas) - 1, flags);
         }
         if (st != AP_OK) {
             ap_cascade_free(cas);
@@ -484,11 +509,15 @@ int main(int argc, char **argv)
             ap_cascade_free(cas);
         }
     } else if (strcmp(cmd, "antecedents") == 0) {
-        size_t limit = 64;
-        if (argi + 1 < argc && strcmp(argv[argi], "--limit") == 0) {
-            limit = (size_t)strtoull(argv[argi + 1], NULL, 10);
-            if (limit == 0) {
-                limit = 1;
+        size_t limit = 64, max_latents = 0;
+        while (argi + 1 < argc && (strcmp(argv[argi], "--limit") == 0 || strcmp(argv[argi], "--latents") == 0)) {
+            if (strcmp(argv[argi], "--limit") == 0) {
+                limit = (size_t)strtoull(argv[argi + 1], NULL, 10);
+                if (limit == 0) {
+                    limit = 1;
+                }
+            } else {
+                max_latents = (size_t)strtoull(argv[argi + 1], NULL, 10);
             }
             argi += 2;
         }
@@ -506,7 +535,11 @@ int main(int argc, char **argv)
                 st = parse_seq_alloc(ctx, argv[argi + 1], &in, &in_len, &diag);
             }
             if (st == AP_OK) {
-                st = ap_cascade_antecedents(ctx, cas, in, in_len, limit, &cands, &complete);
+                if (max_latents > 0) {
+                    st = ap_cascade_antecedents_latent(ctx, cas, in, in_len, NULL, 0, max_latents, limit, &cands, &complete);
+                } else {
+                    st = ap_cascade_antecedents(ctx, cas, in, in_len, limit, &cands, &complete);
+                }
             }
             if (st != AP_OK) {
                 fprintf(stderr, "alteruphono antecedents: %s\n",

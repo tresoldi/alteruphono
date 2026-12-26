@@ -985,9 +985,9 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
         if (t == NULL) {
             goto fail;
         }
-        if (!PyTuple_Check(t) || (PyTuple_Size(t) != 5 && PyTuple_Size(t) != 7)) {
+        if (!PyTuple_Check(t) || (PyTuple_Size(t) != 5 && PyTuple_Size(t) != 7 && PyTuple_Size(t) != 8)) {
             Py_DECREF(t);
-            PyErr_SetString(PyExc_TypeError, "a law is (rule, id, source, locus, note[, only, unless])");
+            PyErr_SetString(PyExc_TypeError, "a law is (rule, id, source, locus, note[, only, unless[, flags]])");
             goto fail;
         }
         for (k = 0; k < 5; k++) {
@@ -998,7 +998,7 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
         }
         memset(&d, 0, sizeof(d));
         st = ap_cascade_add(c, n->ctx, f[0], f[1], f[2], f[3], f[4], &d);
-        if (st == AP_OK && PyTuple_Size(t) == 7) {
+        if (st == AP_OK && PyTuple_Size(t) >= 7) {
             size_t no = 0, nu = 0;
             const char **only = str_array(PyTuple_GetItem(t, 5), &no);
             const char **unless = only != NULL ? str_array(PyTuple_GetItem(t, 6), &nu) : NULL;
@@ -1014,6 +1014,21 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
                 Py_DECREF(t);
                 raise_status(st, NULL, NULL);
                 goto fail;
+            }
+        }
+        if (st == AP_OK && PyTuple_Size(t) == 8) {
+            unsigned long fl = PyLong_AsUnsignedLong(PyTuple_GetItem(t, 7));
+            if (fl == (unsigned long)-1 && PyErr_Occurred()) {
+                Py_DECREF(t);
+                goto fail;
+            }
+            if (fl != 0ul) {
+                st = ap_cascade_set_law_flags(c, (size_t)i, (unsigned int)fl);
+                if (st != AP_OK) {
+                    Py_DECREF(t);
+                    raise_status(st, NULL, NULL);
+                    goto fail;
+                }
             }
         }
         Py_DECREF(t);
@@ -1091,7 +1106,7 @@ static PyObject *cascade_derive(PyObject *self, PyObject *args)
     return out;
 }
 
-/* cascade_antecedents(ctx, cascade, ids, limit) -> ([form ids, ...], complete) */
+/* cascade_antecedents(ctx, cascade, ids, limit[, tags[, max_latents]]) -> ([form ids, ...], complete) */
 static PyObject *cascade_antecedents(PyObject *self, PyObject *args)
 {
     PyObject *cap, *ccap, *seq, *out, *tags = NULL;
@@ -1100,21 +1115,27 @@ static PyObject *cascade_antecedents(PyObject *self, PyObject *args)
     ap_seg *in;
     size_t len = 0, i, nt = 0;
     const char **tv;
-    unsigned long limit;
+    unsigned long limit, max_latents = 0;
     ap_candidates *cands = NULL;
     int complete = 0;
     ap_status st;
 
     (void)self;
-    if (!PyArg_ParseTuple(args, "OOOk|O", &cap, &ccap, &seq, &limit, &tags) || (n = get_ctx(cap)) == NULL
-        || (c = get_cascade(ccap, n)) == NULL || (tv = str_array(tags, &nt)) == NULL) {
+    if (!PyArg_ParseTuple(args, "OOOk|Ok", &cap, &ccap, &seq, &limit, &tags, &max_latents)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL
+        || (tv = str_array(tags, &nt)) == NULL) {
         return NULL;
     }
     if ((in = list_to_ids(seq, &len)) == NULL) {
         free((void *)tv);
         return NULL;
     }
-    st = ap_cascade_antecedents_tagged(n->ctx, c, in, len, tv, nt, (size_t)limit, &cands, &complete);
+    if (max_latents > 0) {
+        st = ap_cascade_antecedents_latent(
+            n->ctx, c, in, len, tv, nt, (size_t)max_latents, (size_t)limit, &cands, &complete);
+    } else {
+        st = ap_cascade_antecedents_tagged(n->ctx, c, in, len, tv, nt, (size_t)limit, &cands, &complete);
+    }
     free((void *)tv);
     free(in);
     if (st != AP_OK) {

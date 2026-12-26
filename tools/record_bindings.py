@@ -43,9 +43,25 @@ CASES: list[tuple[str, str, str, str]] = [
     ("backward", "p > b / V _ V", "# a b a #", ""),
     ("derive", "k > t / _ i ; t > d / V _ V", "a k i", ""),
     ("derive", "p > b / V _ V | b > v / V _ V", "a p a", ""),
+    ("derive", "[block-morpheme] p > b / V _ V | + > :null:", "r e + p u t a", ""),
+    ("derive", "[block-morpheme] b > p / _.coda", "s u b + a r k", ""),
+    ("antecedents_latent", "e > a / h₂ _ | h₂ > :null:", "a k", "1"),
+    ("antecedents_latent", "[block-morpheme] p > b / V _ V | + > :null:", "r e p u t a", "1"),
     ("check", "p > b / V _ V", "a p a", "a b a"),
     ("check", "p > b / V _ V", "a p a", "a p a"),
 ]
+
+
+def _parse_laws(spec: str) -> list[Law]:
+    laws = []
+    for i, raw in enumerate(spec.split("|")):
+        r = raw.strip()
+        bm = False
+        if r.startswith("[block-morpheme]"):
+            bm = True
+            r = r[len("[block-morpheme]"):].strip()
+        laws.append(Law(r, id=f"L{i+1}", block_morpheme=bm))
+    return laws
 
 
 def run_python(op: str, a: str, b: str, c: str) -> str:
@@ -64,12 +80,14 @@ def run_python(op: str, a: str, b: str, c: str) -> str:
         outs = sorted(" ".join(str(x) for x in r) for r in backward(parse_sequence(b), parse_rule(a)))
         return "|".join(outs)
     if op == "derive":
-        rules = [x.strip() for x in a.split("|")]
-        cas = Cascade("golden", [Law(r, id=f"L{i+1}") for i, r in enumerate(rules)])
+        cas = Cascade("golden", _parse_laws(a))
         return " ".join(cas.derive(b).output)
+    if op == "antecedents_latent":
+        cas = Cascade("golden", _parse_laws(a))
+        ant = cas.antecedents(b, limit=64, allow_latents=True, max_latents=int(c))
+        return "|".join(sorted(" ".join(f) for f in ant.forms))
     if op == "check":
-        rules = [x.strip() for x in a.split("|")]
-        cas = Cascade("golden", [Law(r, id=f"L{i+1}") for i, r in enumerate(rules)])
+        cas = Cascade("golden", _parse_laws(a))
         ch = check(b, cas, c)
         return f"{'true' if ch.regular else 'false'}:{' '.join(ch.derivation.output)}:{len(ch.residue)}"
     raise ValueError(op)
@@ -92,6 +110,10 @@ def run_cli(cli_bin: str, op: str, a: str, b: str, c: str, tmpdir: Path) -> str:
         rf = tmpdir / "rules.txt"
         rf.write_text("\n".join(x.strip() for x in a.split("|")) + "\n", encoding="utf-8")
         return call("derive", str(rf), b)["output"]
+    if op == "antecedents_latent":
+        rf = tmpdir / "rules.txt"
+        rf.write_text("\n".join(x.strip() for x in a.split("|")) + "\n", encoding="utf-8")
+        return "|".join(sorted(call("antecedents", "--latents", c, str(rf), b)["antecedents"]))
     if op == "check":
         rf = tmpdir / "rules.txt"
         rf.write_text("\n".join(x.strip() for x in a.split("|")) + "\n", encoding="utf-8")

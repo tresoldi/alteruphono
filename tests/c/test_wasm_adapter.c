@@ -14,6 +14,8 @@ extern char *alteruphono_forward(const char *rule_text, const char *sequence);
 extern char *alteruphono_backward(const char *rule_text, const char *sequence);
 extern char *alteruphono_derive(const char *rules_text, const char *form);
 extern char *alteruphono_antecedents(const char *rules_text, const char *reflex, int limit);
+extern char *alteruphono_antecedents_latent(const char *rules_text, const char *reflex,
+                                            int max_latents, int limit);
 extern char *alteruphono_check(const char *rules_text, const char *proto, const char *attested);
 extern char *alteruphono_replay_window(const char *rule_text, const char *input_tokens,
                                        const char *expected_tokens);
@@ -58,6 +60,16 @@ int main(void)
 
     s = alteruphono_antecedents("p > b / V _ V", "a b a", 16);
     assert(s != NULL && strstr(s, "\"complete\":true") != NULL && strstr(s, "\"a p a\"") != NULL);
+    alteruphono_free(s);
+
+    s = alteruphono_antecedents_latent("e > a / h₂ _\nh₂ > :null:\n", "a k", 1, 32);
+    assert(s != NULL && strstr(s, "\"ok\":true") != NULL && strstr(s, "\"h₂ e k\"") != NULL);
+    alteruphono_free(s);
+
+    s = alteruphono_antecedents_latent("[block-morpheme] p > b / V _ V\n+ > :null:\n",
+                                       "r e p u t a", 1, 32);
+    assert(s != NULL && strstr(s, "\"ok\":true") != NULL && strstr(s, "\"r e + p u t a\"") != NULL
+           && strstr(s, "\"r e p u t a\"") == NULL);
     alteruphono_free(s);
 
     s = alteruphono_check("p > b / V _ V", "a p a", "a b a");

@@ -145,6 +145,7 @@ class Law:
     note: str = ""
     only: tuple[str, ...] = ()
     unless: tuple[str, ...] = ()
+    block_morpheme: bool = False
 
     def __post_init__(self) -> None:
         for name in ("only", "unless"):
@@ -209,11 +210,13 @@ class Law:
         for k in ("only", "unless"):
             if getattr(self, k):
                 d[k] = list(getattr(self, k))
+        if self.block_morpheme:
+            d["block_morpheme"] = True
         return d
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Law":
-        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note", "only", "unless") if k in d})
+        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note", "only", "unless", "block_morpheme") if k in d})
 
 
 @dataclass(frozen=True)
@@ -306,7 +309,8 @@ class Cascade:
         return iter(self.laws)
 
     def _native(self):
-        key = tuple((law.rule, law.id, law.source, law.locus, law.note, law.only, law.unless)
+        key = tuple((law.rule, law.id, law.source, law.locus, law.note, law.only, law.unless,
+                     1 if law.block_morpheme else 0)
                     for law in self.laws)
         cached = self.__dict__.get("_native_cache")
         if cached is None or cached[0] != key or cached[1] != (self.name, self.max_onset):
@@ -328,7 +332,8 @@ class Cascade:
         return self._derivation(stages, tags)
 
     def antecedents(self, reflex: str | Iterable[str], limit: int = 1000,
-                    tags: str | Iterable[str] = ()) -> Antecedents:
+                    tags: str | Iterable[str] = (), *, allow_latents: bool = False,
+                    max_latents: int = 2) -> Antecedents:
         """Run the cascade backward from ``reflex``.
 
         Laws are undone from the last to the first. At each law, a proposal of
@@ -336,13 +341,23 @@ class Cascade:
         gives back the current form, so what survives is exactly the set of
         forms the cascade derives the reflex from (up to ``limit`` forms per
         stage; ``complete`` says whether a stage was cut short).
+
+        With ``allow_latents=True``, context-free deletions in the cascade
+        (such as vanished phonemes ``h₂ > :null:`` or fused morpheme
+        boundaries ``+ > :null:``) may restore up to ``max_latents`` deleted
+        symbols per candidate, strictly where an earlier law counterfactually
+        licenses the insertion (triggering a change or blocking a
+        ``block_morpheme`` law).
         """
         if limit < 1:
             raise ValueError("limit must be at least 1")
+        if max_latents < 0:
+            raise ValueError("max_latents must be non-negative")
         tags = _tags(tags)
         target = _split(reflex)
+        lat = max_latents if allow_latents else 0
         forms, complete = _core._native.cascade_antecedents(
-            _core.context(), self._native(), _ids(target), limit, tags)
+            _core.context(), self._native(), _ids(target), limit, tags, lat)
         return Antecedents(_graphemes(_ids(target)), tuple(_graphemes(f) for f in forms), bool(complete))
 
     def to_dict(self) -> dict:

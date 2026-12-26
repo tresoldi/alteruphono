@@ -292,6 +292,13 @@ AP_API ap_status ap_cascade_set_max_onset(ap_cascade *cascade, size_t n);
 AP_API ap_status ap_cascade_set_law_tags(
     ap_cascade *cascade, size_t index, const char *const *only, size_t only_count,
     const char *const *except, size_t except_count);
+/* Law flags (ap_cascade_set_law_flags):
+ * AP_LAW_BLOCK_MORPHEME: the law treats "+" as an opaque morpheme boundary
+ * rather than seeing through it (tautomorphemic / boundary-blocked change). */
+#define AP_LAW_BLOCK_MORPHEME 1u
+
+AP_API ap_status ap_cascade_set_law_flags(ap_cascade *cascade, size_t index, unsigned int flags);
+AP_API ap_status ap_cascade_law_flags(const ap_cascade *cascade, size_t index, unsigned int *flags);
 /* Borrowed, valid until the law's tags are set again or the cascade freed. */
 AP_API ap_status ap_cascade_law_tags(
     const ap_cascade *cascade, size_t index, const char *const **only, size_t *only_count,
@@ -325,6 +332,17 @@ AP_API ap_status ap_cascade_antecedents_tagged(
     ap_context *context, const ap_cascade *cascade,
     const ap_seg *reflex, size_t length, const char *const *tags, size_t tag_count,
     size_t limit, ap_candidates **out, int *complete);
+/* Trace-licensed backward search through a cascade containing context-free
+ * deletions (e.g. vanished phonemes such as laryngeals "h₂ > :null:" or
+ * fused morpheme boundaries "+ > :null:"). Up to `max_latents` deleted
+ * symbols may be restored per form, and only where an earlier law in the
+ * cascade counterfactually licenses each insertion (triggering a change or
+ * blocking a boundary-blocked law). Every returned candidate is verified
+ * forward against `reflex`. */
+AP_API ap_status ap_cascade_antecedents_latent(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *reflex, size_t length, const char *const *tags, size_t tag_count,
+    size_t max_latents, size_t limit, ap_candidates **out, int *complete);
 
 AP_API ap_status ap_cascade_check(
     ap_context *context, const ap_cascade *cascade,

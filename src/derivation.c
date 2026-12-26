@@ -24,6 +24,7 @@ typedef struct api_law {
     char **except;
     size_t except_count;
     int juncture;        /* a rule of the law mentions the morpheme boundary "+" */
+    unsigned int flags;  /* AP_LAW_BLOCK_MORPHEME, etc. */
 } api_law;
 
 static int rule_mentions_plus(const ap_context *ctx, const ap_rule *r);
@@ -509,6 +510,24 @@ ap_status ap_cascade_law_tags(
     return AP_OK;
 }
 
+ap_status ap_cascade_set_law_flags(ap_cascade *c, size_t index, unsigned int flags)
+{
+    if (c == NULL || index >= c->count || (flags & ~AP_LAW_BLOCK_MORPHEME) != 0u) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    c->laws[index].flags = flags;
+    return AP_OK;
+}
+
+ap_status ap_cascade_law_flags(const ap_cascade *c, size_t index, unsigned int *flags)
+{
+    if (c == NULL || index >= c->count || flags == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *flags = c->laws[index].flags;
+    return AP_OK;
+}
+
 size_t ap_cascade_count(const ap_cascade *c)
 {
     return c == NULL ? 0 : c->count;
@@ -885,9 +904,14 @@ static ap_seg first_plus(const ap_context *ctx, const form_t *f)
     return AP_SEG_BOUNDARY;
 }
 
+static int law_sees_plus(const api_law *law)
+{
+    return law->juncture || (law->flags & AP_LAW_BLOCK_MORPHEME) != 0u;
+}
+
 static ap_status apply_law(ap_context *ctx, const api_law *law, const form_t *in, form_t *out)
 {
-    size_t np = law->juncture ? 0 : plus_count(ctx, in);
+    size_t np = law_sees_plus(law) ? 0 : plus_count(ctx, in);
     form_t bare = { NULL, 0, 0 }, done = { NULL, 0, 0 };
     size_t *at;
     ap_status st;
@@ -1186,7 +1210,7 @@ static ap_status law_proposals_raw(ap_context *ctx, const api_law *law, const fo
  * without its boundaries, each given them back (verified forward later) */
 static ap_status law_proposals(ap_context *ctx, const api_law *law, const form_t *form, form_set *pool)
 {
-    size_t np = law->juncture ? 0 : plus_count(ctx, form), i;
+    size_t np = law_sees_plus(law) ? 0 : plus_count(ctx, form), i;
     form_t bare = { NULL, 0, 0 }, back = { NULL, 0, 0 };
     form_set raw;
     size_t *at;
@@ -1353,6 +1377,643 @@ ap_status ap_cascade_antecedents_tagged(
     set_free(&next);
     api_segbuf_free(&target);
     api_segbuf_free(&cand);
+    api_segbuf_free(&back);
+    if (st != AP_OK) {
+        ap_candidates_free(res);
+        return st;
+    }
+    *out = res;
+    *complete = done;
+    return AP_OK;
+}
+
+/* ---- trace-licensed latent backward (vanished phonemes & fused "+") -------
+ * A context-free deletion law (e.g. "h₁|h₂|h₃ > :null:" or "+ > :null:") has
+ * infinitely many unverified preimages. Here we restore up to `max_latents`
+ * deleted symbols per candidate only where an earlier law in the cascade can
+ * interact with them, mark each inserted position as pending, and license a
+ * pending position at an earlier law `lj` iff removing it changes `lj`'s
+ * action: apply_law(lj, prop \ {q}) != cur \ {p}. This single counterfactual
+ * test licenses both triggers (colouring, lengthening) and opaque blockers
+ * (AP_LAW_BLOCK_MORPHEME preventing a change across "+"). Any candidate with
+ * an unlicensed insertion remaining at the start of the cascade is dropped,
+ * and every survivor is verified forward through the whole cascade. */
+
+typedef struct latent_state {
+    form_t form;
+    uint8_t *pend;      /* pend[i] == 1 iff form.items[i] awaits licensing */
+    size_t inserted;    /* total latent insertions used so far */
+} latent_state;
+
+typedef struct latent_set {
+    latent_state *items;
+    size_t count;
+    size_t capacity;
+} latent_set;
+
+static void latent_state_free(latent_state *s)
+{
+    api_segbuf_free(&s->form);
+    free(s->pend);
+    s->pend = NULL;
+    s->inserted = 0;
+}
+
+static void latent_set_free(latent_set *ls)
+{
+    size_t i;
+    for (i = 0; i < ls->count; i++) {
+        latent_state_free(&ls->items[i]);
+    }
+    free(ls->items);
+    ls->items = NULL;
+    ls->count = 0;
+    ls->capacity = 0;
+}
+
+static int latent_state_equal(
+    const ap_context *ctx, const latent_state *a, const form_t *b_form, const uint8_t *b_pend)
+{
+    size_t i;
+    if (!form_equal(ctx, &a->form, b_form)) {
+        return 0;
+    }
+    for (i = 0; i < a->form.count; i++) {
+        if (a->pend[i] != b_pend[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static ap_status latent_set_add(
+    const ap_context *ctx, latent_set *ls, const form_t *form, const uint8_t *pend,
+    size_t inserted, int *added)
+{
+    size_t i;
+
+    *added = 0;
+    for (i = 0; i < ls->count; i++) {
+        if (latent_state_equal(ctx, &ls->items[i], form, pend)) {
+            if (inserted < ls->items[i].inserted) {
+                ls->items[i].inserted = inserted;
+            }
+            return AP_OK;
+        }
+    }
+    if (ls->count == ls->capacity) {
+        size_t nc = ls->capacity ? ls->capacity * 2 : 32;
+        latent_state *ni = (latent_state *)realloc(ls->items, nc * sizeof(*ni));
+        if (ni == NULL) {
+            return AP_ERR_OOM;
+        }
+        ls->items = ni;
+        ls->capacity = nc;
+    }
+    memset(&ls->items[ls->count], 0, sizeof(latent_state));
+    if (form->count > 0) {
+        ls->items[ls->count].form.items = (ap_seg *)malloc(form->count * sizeof(ap_seg));
+        ls->items[ls->count].pend = (uint8_t *)malloc(form->count * sizeof(uint8_t));
+        if (ls->items[ls->count].form.items == NULL || ls->items[ls->count].pend == NULL) {
+            latent_state_free(&ls->items[ls->count]);
+            return AP_ERR_OOM;
+        }
+        memcpy(ls->items[ls->count].form.items, form->items, form->count * sizeof(ap_seg));
+        memcpy(ls->items[ls->count].pend, pend, form->count * sizeof(uint8_t));
+        ls->items[ls->count].form.count = form->count;
+        ls->items[ls->count].form.capacity = form->count;
+    }
+    ls->items[ls->count].inserted = inserted;
+    ls->count++;
+    *added = 1;
+    return AP_OK;
+}
+
+static int rule_post_is_empty(const ap_rule *r)
+{
+    if (r->post_count == 0) {
+        return 1;
+    }
+    return r->post_count == 1 && r->post[0].kind == API_TOK_EMPTY;
+}
+
+static ap_status collect_cf_deleted_segs(const api_law *law, ap_seg **segs_out, size_t *count_out)
+{
+    size_t ri, ci, cap = 0, n = 0;
+    ap_seg *arr = NULL;
+
+    *segs_out = NULL;
+    *count_out = 0;
+    for (ri = 0; ri < law->rule_count; ri++) {
+        const ap_rule *r = law->rules[ri];
+        const api_tok *tok;
+        if (r->left_len != 0 || r->right_len != 0 || !rule_post_is_empty(r) || r->ante_count != 1) {
+            continue;
+        }
+        tok = &r->ante[0];
+        if (tok->kind == API_TOK_SEGMENT) {
+            size_t k;
+            int dup = 0;
+            for (k = 0; k < n; k++) {
+                if (arr[k] == tok->seg) {
+                    dup = 1;
+                    break;
+                }
+            }
+            if (!dup) {
+                if (n == cap) {
+                    size_t nc = cap ? cap * 2 : 8;
+                    ap_seg *na = (ap_seg *)realloc(arr, nc * sizeof(ap_seg));
+                    if (na == NULL) {
+                        free(arr);
+                        return AP_ERR_OOM;
+                    }
+                    arr = na;
+                    cap = nc;
+                }
+                arr[n++] = tok->seg;
+            }
+        } else if (tok->kind == API_TOK_CHOICE || tok->kind == API_TOK_SET) {
+            for (ci = 0; ci < tok->child_count; ci++) {
+                if (tok->children[ci].kind == API_TOK_SEGMENT) {
+                    ap_seg s = tok->children[ci].seg;
+                    size_t k;
+                    int dup = 0;
+                    for (k = 0; k < n; k++) {
+                        if (arr[k] == s) {
+                            dup = 1;
+                            break;
+                        }
+                    }
+                    if (!dup) {
+                        if (n == cap) {
+                            size_t nc = cap ? cap * 2 : 8;
+                            ap_seg *na = (ap_seg *)realloc(arr, nc * sizeof(ap_seg));
+                            if (na == NULL) {
+                                free(arr);
+                                return AP_ERR_OOM;
+                            }
+                            arr = na;
+                            cap = nc;
+                        }
+                        arr[n++] = s;
+                    }
+                }
+            }
+        }
+    }
+    *segs_out = arr;
+    *count_out = n;
+    return AP_OK;
+}
+
+static int seg_subset_of_partial(const ap_context *ctx, ap_seg concrete, ap_seg pattern)
+{
+    const ap_segment *p, *c;
+    if (concrete == AP_SEG_BOUNDARY || pattern == AP_SEG_BOUNDARY) {
+        return 0;
+    }
+    p = &ctx->segs[pattern];
+    c = &ctx->segs[concrete];
+    if (!p->partial) {
+        return concrete == pattern;
+    }
+    if (api_labels_empty(&p->positive) && api_labels_empty(&p->negative)) {
+        return 0;
+    }
+    return api_labels_subset(&p->positive, &c->labels)
+        && !api_labels_intersect(&p->negative, &c->labels);
+}
+
+static int tok_could_use_seg(const ap_context *ctx, const api_tok *t, ap_seg seg)
+{
+    size_t i;
+    if (t->kind == API_TOK_SEGMENT) {
+        return t->seg == seg || seg_subset_of_partial(ctx, seg, t->seg);
+    }
+    for (i = 0; i < t->child_count; i++) {
+        if (tok_could_use_seg(ctx, &t->children[i], seg)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int earlier_law_uses_seg(
+    const ap_context *ctx, const ap_cascade *c, const tagset *ts, size_t limit_li, ap_seg seg)
+{
+    size_t j, ri, ti;
+    int plus = is_plus(ctx, seg);
+
+    for (j = 0; j < limit_li; j++) {
+        const api_law *law = &c->laws[j];
+        if (!law_applies(law, ts)) {
+            continue;
+        }
+        if (plus && law_sees_plus(law)) {
+            return 1;
+        }
+        for (ri = 0; ri < law->rule_count; ri++) {
+            const ap_rule *r = law->rules[ri];
+            for (ti = 0; ti < r->ante_count; ti++) {
+                if (tok_could_use_seg(ctx, &r->ante[ti], seg)) {
+                    return 1;
+                }
+            }
+            for (ti = 0; ti < r->post_count; ti++) {
+                if (tok_could_use_seg(ctx, &r->post[ti], seg)) {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+/* Remove index `skip` from `src` into `dst` (already allocated segbuf). */
+static ap_status form_without_pos(const form_t *src, size_t skip, form_t *dst)
+{
+    size_t i;
+    ap_status st = AP_OK;
+    dst->count = 0;
+    for (i = 0; i < src->count && st == AP_OK; i++) {
+        if (i != skip) {
+            st = api_segbuf_push(dst, src->items[i]);
+        }
+    }
+    return st;
+}
+
+/* Map each position `p` of `cur` to its aligned position `q` in `prop`
+ * (or `(size_t)-1` if `cur[p]` was rewritten/deleted by `prop`). */
+static ap_status align_cur_to_prop(const form_t *cur, const form_t *prop, size_t *map_out)
+{
+    size_t n = cur->count, m = prop->count, i, j;
+    size_t *dp;
+
+    for (i = 0; i < n; i++) {
+        map_out[i] = (size_t)-1;
+    }
+    if (n == m) {
+        int all_match = 1;
+        for (i = 0; i < n; i++) {
+            map_out[i] = i;
+            if (cur->items[i] != prop->items[i]) {
+                all_match = 0;
+            }
+        }
+        if (all_match) {
+            return AP_OK;
+        }
+        /* Even on equal-length substitutions, index i aligns to index i if segments match */
+        for (i = 0; i < n; i++) {
+            map_out[i] = (cur->items[i] == prop->items[i]) ? i : (size_t)-1;
+        }
+        return AP_OK;
+    }
+    dp = (size_t *)malloc((n + 1) * (m + 1) * sizeof(size_t));
+    if (dp == NULL) {
+        return AP_ERR_OOM;
+    }
+#define DP(r, col) dp[(r) * (m + 1) + (col)]
+    for (i = 0; i <= n; i++) {
+        DP(i, 0) = i;
+    }
+    for (j = 0; j <= m; j++) {
+        DP(0, j) = j;
+    }
+    for (i = 1; i <= n; i++) {
+        for (j = 1; j <= m; j++) {
+            size_t cost = (cur->items[i - 1] == prop->items[j - 1]) ? 0 : 1;
+            size_t best = DP(i - 1, j - 1) + cost;
+            if (DP(i - 1, j) + 1 < best) {
+                best = DP(i - 1, j) + 1;
+            }
+            if (DP(i, j - 1) + 1 < best) {
+                best = DP(i, j - 1) + 1;
+            }
+            DP(i, j) = best;
+        }
+    }
+    i = n;
+    j = m;
+    while (i > 0 || j > 0) {
+        if (i > 0 && j > 0) {
+            size_t cost = (cur->items[i - 1] == prop->items[j - 1]) ? 0 : 1;
+            if (DP(i, j) == DP(i - 1, j - 1) + cost) {
+                if (cost == 0) {
+                    map_out[i - 1] = j - 1;
+                }
+                i--;
+                j--;
+                continue;
+            }
+        }
+        if (i > 0 && DP(i, j) == DP(i - 1, j) + 1) {
+            i--;
+        } else {
+            j--;
+        }
+    }
+#undef DP
+    free(dp);
+    return AP_OK;
+}
+
+/* Given state `cur_s` and verified backward proposal `prop` for `law`, compute
+ * `new_pend` (length `prop->count`): a pending position `p` in `cur_s` maps to
+ * `q` in `prop`; if removing `q` from `prop` changes `apply_law(law, ...)`
+ * relative to `cur_s->form \ {p}`, then `q` is LICENSED (`new_pend[q] = 0`),
+ * otherwise it stays PENDING (`new_pend[q] = 1`). */
+static ap_status update_pending_for_prop(
+    ap_context *ctx, const api_law *law, const latent_state *cur_s,
+    const form_t *prop, uint8_t *new_pend)
+{
+    size_t i, has_pend = 0;
+    size_t *map = NULL;
+    form_t cur_wo = { NULL, 0, 0 }, prop_wo = { NULL, 0, 0 }, app_wo = { NULL, 0, 0 };
+    ap_status st = AP_OK;
+
+    memset(new_pend, 0, prop->count * sizeof(uint8_t));
+    for (i = 0; i < cur_s->form.count; i++) {
+        if (cur_s->pend[i]) {
+            has_pend = 1;
+            break;
+        }
+    }
+    if (!has_pend) {
+        return AP_OK;
+    }
+    map = (size_t *)malloc(cur_s->form.count * sizeof(size_t));
+    if (map == NULL) {
+        return AP_ERR_OOM;
+    }
+    st = align_cur_to_prop(&cur_s->form, prop, map);
+    for (i = 0; st == AP_OK && i < cur_s->form.count; i++) {
+        size_t q;
+        if (!cur_s->pend[i]) {
+            continue;
+        }
+        q = map[i];
+        if (q == (size_t)-1 || q >= prop->count) {
+            /* Law directly rewrote into this segment -> licensed! */
+            continue;
+        }
+        st = form_without_pos(&cur_s->form, i, &cur_wo);
+        if (st == AP_OK) {
+            st = form_without_pos(prop, q, &prop_wo);
+        }
+        if (st == AP_OK) {
+            st = apply_law(ctx, law, &prop_wo, &app_wo);
+        }
+        if (st == AP_OK) {
+            if (form_equal(ctx, &app_wo, &cur_wo)) {
+                /* Removing the latent segment did not change law's action -> still pending */
+                new_pend[q] = 1;
+            }
+        }
+    }
+    free(map);
+    api_segbuf_free(&cur_wo);
+    api_segbuf_free(&prop_wo);
+    api_segbuf_free(&app_wo);
+    return st;
+}
+
+static ap_status insert_latents_recursive(
+    ap_context *ctx, const api_law *law, const form_t *orig_form, const latent_state *base,
+    const ap_seg *dels, size_t ndels, size_t max_latents, size_t work_limit,
+    size_t start_pos, latent_set *dst, int *complete_flag)
+{
+    size_t pos, di;
+    form_t cand = { NULL, 0, 0 }, back = { NULL, 0, 0 };
+    uint8_t *pend = NULL;
+    ap_status st = AP_OK;
+
+    if (base->inserted >= max_latents || dst->count >= work_limit) {
+        if (dst->count >= work_limit) {
+            *complete_flag = 0;
+        }
+        return AP_OK;
+    }
+    /* Insert inside outer "#" boundaries: positions 1 .. base->form.count - 1 */
+    for (pos = start_pos; st == AP_OK && pos < base->form.count; pos++) {
+        for (di = 0; st == AP_OK && di < ndels; di++) {
+            size_t k;
+            int added = 0;
+            if (dst->count >= work_limit) {
+                *complete_flag = 0;
+                break;
+            }
+            cand.count = 0;
+            pend = (uint8_t *)malloc((base->form.count + 1) * sizeof(uint8_t));
+            if (pend == NULL) {
+                st = AP_ERR_OOM;
+                break;
+            }
+            for (k = 0; k < pos && st == AP_OK; k++) {
+                st = api_segbuf_push(&cand, base->form.items[k]);
+                pend[k] = base->pend[k];
+            }
+            if (st == AP_OK) {
+                st = api_segbuf_push(&cand, dels[di]);
+                pend[pos] = 1;
+            }
+            for (k = pos; k < base->form.count && st == AP_OK; k++) {
+                st = api_segbuf_push(&cand, base->form.items[k]);
+                pend[k + 1] = base->pend[k];
+            }
+            if (st == AP_OK) {
+                st = apply_law(ctx, law, &cand, &back);
+            }
+            if (st == AP_OK && form_equal(ctx, &back, orig_form)) {
+                st = latent_set_add(ctx, dst, &cand, pend, base->inserted + 1, &added);
+                if (st == AP_OK && added && base->inserted + 1 < max_latents) {
+                    latent_state next_base;
+                    next_base.form = cand;
+                    next_base.pend = pend;
+                    next_base.inserted = base->inserted + 1;
+                    st = insert_latents_recursive(
+                        ctx, law, orig_form, &next_base, dels, ndels, max_latents, work_limit,
+                        pos + 1, dst, complete_flag);
+                }
+            }
+            free(pend);
+            pend = NULL;
+        }
+    }
+    api_segbuf_free(&cand);
+    api_segbuf_free(&back);
+    return st;
+}
+
+ap_status ap_cascade_antecedents_latent(
+    ap_context *ctx, const ap_cascade *c, const ap_seg *reflex, size_t length,
+    const char *const *tags, size_t tag_count, size_t max_latents, size_t limit,
+    ap_candidates **out, int *complete)
+{
+    tagset ts = { tags, tag_count };
+    form_t target = { NULL, 0, 0 }, back = { NULL, 0, 0 };
+    latent_set frontier, next;
+    form_set survivors;
+    ap_candidates *res = NULL;
+    size_t inner = 0, li, fi, work_limit;
+    uint8_t *zpend = NULL;
+    int done = 1, added = 0;
+    ap_status st;
+
+    if (ctx == NULL || c == NULL || out == NULL || complete == NULL || limit == 0
+        || (reflex == NULL && length > 0) || (tags == NULL && tag_count > 0)) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    if (max_latents == 0) {
+        return ap_cascade_antecedents_tagged(ctx, c, reflex, length, tags, tag_count, limit, out, complete);
+    }
+    *out = NULL;
+    *complete = 0;
+    memset(&frontier, 0, sizeof(frontier));
+    memset(&next, 0, sizeof(next));
+    memset(&survivors, 0, sizeof(survivors));
+    work_limit = limit < 512u ? 4096u : (limit <= GROUP_POOL_LIMIT / 8u ? limit * 8u : GROUP_POOL_LIMIT);
+
+    st = normalize(ctx, reflex, length, &target, &inner);
+    if (st == AP_OK && inner == 0) {
+        st = AP_ERR_INVALID_ARGUMENT;
+    }
+    if (st == AP_OK) {
+        zpend = (uint8_t *)calloc(target.count, sizeof(uint8_t));
+        if (zpend == NULL) {
+            st = AP_ERR_OOM;
+        } else {
+            st = latent_set_add(ctx, &frontier, &target, zpend, 0, &added);
+            free(zpend);
+            zpend = NULL;
+        }
+    }
+
+    for (li = c->count; li-- > 0 && st == AP_OK;) {
+        const api_law *law = &c->laws[li];
+        ap_seg *dels = NULL, *useful = NULL;
+        size_t ndels = 0, nuseful = 0, di;
+
+        if (!law_applies(law, &ts)) {
+            continue;
+        }
+        st = collect_cf_deleted_segs(law, &dels, &ndels);
+        if (st == AP_OK && ndels > 0) {
+            useful = (ap_seg *)malloc(ndels * sizeof(ap_seg));
+            if (useful == NULL) {
+                st = AP_ERR_OOM;
+            } else {
+                for (di = 0; di < ndels; di++) {
+                    if (earlier_law_uses_seg(ctx, c, &ts, li, dels[di])) {
+                        useful[nuseful++] = dels[di];
+                    }
+                }
+            }
+        }
+        free(dels);
+        dels = NULL;
+
+        for (fi = 0; fi < frontier.count && st == AP_OK; fi++) {
+            const latent_state *cur_s = &frontier.items[fi];
+            form_set pool;
+            size_t pi;
+            memset(&pool, 0, sizeof(pool));
+            st = law_proposals(ctx, law, &cur_s->form, &pool);
+            for (pi = 0; st == AP_OK && pi < pool.count; pi++) {
+                st = apply_law(ctx, law, &pool.items[pi], &back);
+                if (st == AP_OK && form_equal(ctx, &back, &cur_s->form)) {
+                    uint8_t *npend = (uint8_t *)calloc(pool.items[pi].count, sizeof(uint8_t));
+                    if (npend == NULL) {
+                        st = AP_ERR_OOM;
+                    } else {
+                        st = update_pending_for_prop(ctx, law, cur_s, &pool.items[pi], npend);
+                        if (st == AP_OK) {
+                            st = latent_set_add(ctx, &next, &pool.items[pi], npend, cur_s->inserted, &added);
+                            if (st == AP_OK && added && next.count >= work_limit) {
+                                done = 0;
+                            }
+                        }
+                        free(npend);
+                    }
+                    if (!done && next.count >= work_limit) {
+                        break;
+                    }
+                }
+            }
+            set_free(&pool);
+            if (st == AP_OK && nuseful > 0 && cur_s->inserted < max_latents && next.count < work_limit) {
+                st = insert_latents_recursive(
+                    ctx, law, &cur_s->form, cur_s, useful, nuseful, max_latents, work_limit, 1, &next, &done);
+            }
+            if (!done && next.count >= work_limit) {
+                break;
+            }
+        }
+        free(useful);
+        latent_set_free(&frontier);
+        frontier = next;
+        memset(&next, 0, sizeof(next));
+        if (frontier.count == 0) {
+            break;
+        }
+    }
+
+    /* Keep only fully licensed candidates (zero pending positions remaining) */
+    for (fi = 0; st == AP_OK && fi < frontier.count; fi++) {
+        size_t i;
+        int any_pend = 0;
+        for (i = 0; i < frontier.items[fi].form.count; i++) {
+            if (frontier.items[fi].pend[i]) {
+                any_pend = 1;
+                break;
+            }
+        }
+        if (!any_pend) {
+            st = set_add(ctx, &survivors, &frontier.items[fi].form, &added);
+        }
+    }
+    if (st == AP_OK) {
+        set_sort(ctx, &survivors);
+        res = (ap_candidates *)calloc(1, sizeof(*res));
+        if (res == NULL) {
+            st = AP_ERR_OOM;
+        }
+    }
+    if (st == AP_OK) {
+        size_t cap = survivors.count < limit ? survivors.count : limit;
+        res->seqs = (ap_seg **)calloc(cap + 1, sizeof(ap_seg *));
+        res->lengths = (size_t *)calloc(cap + 1, sizeof(size_t));
+        if (res->seqs == NULL || res->lengths == NULL) {
+            st = AP_ERR_OOM;
+        }
+    }
+    for (fi = 0; st == AP_OK && fi < survivors.count; fi++) {
+        ap_derivation *d = NULL;
+        if (res->count >= limit) {
+            done = 0;
+            break;
+        }
+        st = derive_form(ctx, c, &survivors.items[fi], &ts, &d);
+        if (st == AP_OK && form_equal(ctx, &d->stages[d->count - 1], &target)) {
+            size_t n = inner_count(&survivors.items[fi]);
+            ap_seg *copy = (ap_seg *)malloc((n + 1) * sizeof(ap_seg));
+            if (copy == NULL) {
+                st = AP_ERR_OOM;
+            } else {
+                memcpy(copy, inner_items(&survivors.items[fi]), n * sizeof(ap_seg));
+                res->seqs[res->count] = copy;
+                res->lengths[res->count] = n;
+                res->count++;
+            }
+        }
+        ap_derivation_free(d);
+    }
+    latent_set_free(&frontier);
+    latent_set_free(&next);
+    set_free(&survivors);
+    api_segbuf_free(&target);
     api_segbuf_free(&back);
     if (st != AP_OK) {
         ap_candidates_free(res);

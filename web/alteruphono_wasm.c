@@ -33,6 +33,8 @@ EMSCRIPTEN_KEEPALIVE char *alteruphono_backward(const char *rule_text, const cha
 EMSCRIPTEN_KEEPALIVE char *alteruphono_derive(const char *rules_text, const char *form);
 EMSCRIPTEN_KEEPALIVE char *alteruphono_antecedents(const char *rules_text, const char *reflex,
                                                    int limit);
+EMSCRIPTEN_KEEPALIVE char *alteruphono_antecedents_latent(const char *rules_text, const char *reflex,
+                                                          int max_latents, int limit);
 EMSCRIPTEN_KEEPALIVE char *alteruphono_check(const char *rules_text, const char *proto,
                                              const char *attested);
 EMSCRIPTEN_KEEPALIVE char *alteruphono_replay_window(const char *rule_text,
@@ -250,8 +252,20 @@ static ap_status parse_cascade_lines(ap_context *ctx, const char *rules_text, ap
             s++;
         }
         if (*s != '\0' && *s != '#') {
+            static const char bm_tag[] = "[block-morpheme]";
+            unsigned int flags = 0u;
+            if (strncmp(s, bm_tag, sizeof(bm_tag) - 1) == 0) {
+                flags |= AP_LAW_BLOCK_MORPHEME;
+                s += sizeof(bm_tag) - 1;
+                while (*s == ' ' || *s == '\t') {
+                    s++;
+                }
+            }
             snprintf(idbuf, sizeof(idbuf), "L%zu", ++idx);
             st = ap_cascade_add(cas, ctx, s, idbuf, "", "", "", diag);
+            if (st == AP_OK && flags != 0u) {
+                st = ap_cascade_set_law_flags(cas, ap_cascade_count(cas) - 1, flags);
+            }
         }
         free(line);
         if (st != AP_OK) {
@@ -540,6 +554,12 @@ EMSCRIPTEN_KEEPALIVE char *alteruphono_derive(const char *rules_text, const char
 EMSCRIPTEN_KEEPALIVE char *alteruphono_antecedents(const char *rules_text, const char *reflex,
                                                    int limit)
 {
+    return alteruphono_antecedents_latent(rules_text, reflex, 0, limit);
+}
+
+EMSCRIPTEN_KEEPALIVE char *alteruphono_antecedents_latent(const char *rules_text, const char *reflex,
+                                                          int max_latents, int limit)
+{
     ap_context *ctx = get_ctx();
     ap_cascade *cas = NULL;
     ap_seg *in = NULL;
@@ -560,7 +580,12 @@ EMSCRIPTEN_KEEPALIVE char *alteruphono_antecedents(const char *rules_text, const
     }
     if (st == AP_OK) {
         size_t lim = limit > 0 ? (size_t)limit : 64;
-        st = ap_cascade_antecedents(ctx, cas, in, in_len, lim, &cands, &complete);
+        if (max_latents > 0) {
+            st = ap_cascade_antecedents_latent(ctx, cas, in, in_len, NULL, 0,
+                                               (size_t)max_latents, lim, &cands, &complete);
+        } else {
+            st = ap_cascade_antecedents(ctx, cas, in, in_len, lim, &cands, &complete);
+        }
     }
     free(in);
     ap_cascade_free(cas);
