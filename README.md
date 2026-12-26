@@ -4,12 +4,17 @@ AlteruPhono applies sound-change rules written in standard notation
 (`p > b / V _ V`) forwards, to simulate change, and backwards, to propose
 proto-forms.
 
-**2.0 (in development, branch `claude/optimistic-ptolemy-otlkig`)** rewrites the
-engine in C99 on the [merkmal](https://github.com/tresoldi/merkmal) feature
-library and keeps the 1.x Python API. The design is
-[docs/v2/DESIGN.md](docs/v2/DESIGN.md); what has been checked, and how, is in
-[docs/v2/PARITY.md](docs/v2/PARITY.md). The last Python-only release is tagged
-`v1.0.0rc1-simultaneous`; use it to reproduce results made with 1.x.
+**2.0 (in development on `master`)** implements the engine as a C99 library
+(`libalteruphono`, `include/alteruphono.h`) on the
+[merkmal](https://github.com/tresoldi/merkmal) 1.0 feature library (`cc-by`
+profile by default), consumed by a thin C CLI (`alteruphono`), Python wrapper
+(`alteruphono`), R package (`r/`), and WebAssembly adapter (`web/`), with
+shared cross-binding golden checks (`tests/golden/bindings.tsv`) and a
+`cms-catalogue-v1` consumer/replay bridge (`alteruphono.cms_bridge`). The
+design is [docs/v2/DESIGN.md](docs/v2/DESIGN.md); what has been checked, and
+how, is in [docs/v2/PARITY.md](docs/v2/PARITY.md). The last Python-only
+release is tagged `v1.0.0rc1-simultaneous`; use it to reproduce results made
+with 1.x.
 
 ## What the results mean
 

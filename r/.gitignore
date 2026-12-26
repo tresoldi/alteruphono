@@ -1,0 +1,7 @@
+src/*.o
+src/*.so
+src/*.dll
+src/alteruphono/
+src/merkmal/
+*.tar.gz
+alteruphono.Rcheck/

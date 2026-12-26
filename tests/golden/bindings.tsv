@@ -1,0 +1,15 @@
+op	arg1	arg2	arg3	expected
+validate	p > b / V _ V			true
+validate	k > tʃ / _ i			true
+validate	:null: > e / # _ s C			true
+validate	not a rule			false
+features	p			bilabial,consonant,stop,voiceless
+features	a			front,open,unrounded,vowel
+forward	p > b / V _ V	# a p a #		# a b a #
+forward	k > t / _ i	# a k i #		# a t i #
+forward	C > :null: / _ #	# p a t #		# p a #
+backward	p > b / V _ V	# a b a #		# a b a #|# a p a #
+derive	k > t / _ i ; t > d / V _ V	a k i		a t i
+derive	p > b / V _ V | b > v / V _ V	a p a		a v a
+check	p > b / V _ V	a p a	a b a	true:a b a:0
+check	p > b / V _ V	a p a	a p a	false:a b a:1

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AlteruPhono — Sound Change Engine (WebAssembly)</title>
+  <style>
+    body { font: 16px/1.5 system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fafafa; }
+    textarea, input { width: 100%; box-sizing: border-box; font: 15px ui-monospace, monospace; padding: .5rem; margin: .25rem 0 .75rem; }
+    button { font: inherit; padding: .45rem .9rem; margin-right: .5rem; cursor: pointer; }
+    pre { background: #fff; border: 1px solid #ddd; padding: .85rem; overflow-x: auto; }
+    .muted { color: #555; font-size: .9rem; }
+  </style>
+</head>
+<body>
+  <h1>AlteruPhono (WebAssembly)</h1>
+  <p class="muted">Offline browser interface to the C99 <code>libalteruphono</code> engine (with <code>merkmal</code> CC-BY tables). Build with <code>web/build-wasm.sh</code>.</p>
+  <label>Rule or cascade (one law per line)<textarea id="rules" rows="4">k > t / _ i
+t > d / V _ V</textarea></label>
+  <label>Input form (space-separated segments)<input id="form" value="a k i"></label>
+  <label>Attested reflex (optional, for Check)<input id="attested" value="a d i"></label>
+  <div>
+    <button id="btn-derive">Derive</button>
+    <button id="btn-antecedents">Antecedents</button>
+    <button id="btn-check">Check</button>
+    <button id="btn-validate">Validate first line</button>
+  </div>
+  <pre id="out">Waiting for alteruphono_em.js (run web/build-wasm.sh)...</pre>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

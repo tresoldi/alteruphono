@@ -1,0 +1,18 @@
+Package: alteruphono
+Type: Package
+Title: Sound Change Rules, Derivations, Chronology, and Law Induction
+Version: 2.0.0.9000
+Authors@R: person("Tiago", "Tresoldi", email = "tiago.tresoldi@lingfil.uu.se",
+    role = c("aut", "cre"))
+Description: Thin R bindings to the alteruphono C99 library (built on merkmal's
+    CC-BY-4.0 descriptive feature system): SPE-style sound-change rules,
+    forward and simultaneous application, bounded backward search, ordered
+    cascades with step traces, verified antecedents, residue alignment,
+    relative chronology inference, and law induction.
+License: file LICENSE
+URL: https://github.com/tresoldi/alteruphono
+BugReports: https://github.com/tresoldi/alteruphono/issues
+Depends: R (>= 4.1)
+Suggests: testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Encoding: UTF-8

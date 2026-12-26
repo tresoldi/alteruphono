@@ -4,6 +4,33 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### C99-first library architecture: C chronology/audit, C CLI, WASM, R package, and CMS bridge
+- **C99 core (`include/alteruphono.h`, `src/chronology.c`, `src/induction.c`):**
+  added `ap_reflex_table_get`, `ap_cascade_audit`, and `ap_chronology_infer`
+  (exhaustive DFS + SplitMix64 local search + feeding/bleeding/counterfeeding/
+  counterbleeding classification), exposed to Python via `python/_native.c`
+  and verified against Python in `tests/c/test_chronology.c` and
+  `tests/test_chronology_c_parity.py`.
+- **User-facing C CLI (`tools/alteruphono_cli.c`):** builds the `alteruphono`
+  executable (`--version`, `--json`, `forward`, `backward`, `validate`,
+  `features`, `systems`, `derive`, `antecedents`, `check`, `apply-file`),
+  retaining `alteruphono-cli` for existing parity tests.
+- **WASM adapter & browser demo (`web/`):** 12 exported JSON entry points in
+  `web/alteruphono_wasm.c` (including `alteruphono_replay_window` for CMS
+  window replay), `web/build-wasm.sh`, `web/alteruphono.js`, and a minimal
+  browser demo (`web/index.html`, `web/app.js`), verified natively by
+  `tests/c/test_wasm_adapter.c`.
+- **R package (`r/`, `tools/sync_r_sources.py`):** standalone C99-backed R
+  package mirroring `merkmal`'s layout, with `tools/sync_r_sources.py` copying
+  `alteruphono` + `merkmal` (`cc-by` profile) C sources into `r/src/` and
+  generating `r/src/Makevars`.
+- **Shared golden bindings (`tools/record_bindings.py`, `tests/golden/bindings.tsv`):**
+  14 cross-binding golden rows verified across Python and the compiled C CLI.
+- **CMS catalogue consumer/replay bridge (`alteruphono/cms_bridge.py`,
+  `tests/test_cms_bridge.py`):** reads `cms-catalogue-v1` bundles and replays
+  reviewed windows against `alteruphono` 2.0 + `merkmal` 1.0.0 without
+  modifying `cms`'s pinned `runtime-lock.json`.
+
 ### Method version 5 (opt-in): recurrent-head pooling, Gotoh affine gaps, and tone awareness
 **A new opt-in method version; version 4 stays the default pending `probatio`.**
 Versions 1–4 remain byte-identical to `2d135cd`. Pre-registration committed

@@ -1799,6 +1799,211 @@ static PyObject *watch_featureless(PyObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
+/* cascade_audit(ctx, cascade, rows, gap) -> (regular, irregular, [law_applied], [(id, regular, residue)]) */
+static PyObject *cascade_audit_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *rows;
+    double gap = 1.0;
+    native_ctx *n;
+    const ap_cascade *c;
+    ap_reflex_table *t = NULL;
+    ap_audit *audit = NULL;
+    Py_ssize_t nrows, i;
+    ap_status st = AP_OK;
+    PyObject *law_list = NULL, *entry_list = NULL, *ret = NULL;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO|d", &cap, &ccap, &rows, &gap)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
+        return NULL;
+    }
+    if (ap_reflex_table_new(&t) != AP_OK) {
+        return PyErr_NoMemory();
+    }
+    if ((nrows = PySequence_Size(rows)) < 0) {
+        goto fail;
+    }
+    for (i = 0; i < nrows; i++) {
+        PyObject *r = PySequence_GetItem(rows, i), *sid = NULL, *pr = NULL, *at = NULL;
+        const char *sv = NULL;
+        ap_seg *p = NULL, *a = NULL;
+        size_t pl = 0, al = 0;
+        if (r == NULL) {
+            goto fail;
+        }
+        sid = PySequence_GetItem(r, 0);
+        pr = PySequence_GetItem(r, 1);
+        at = PySequence_GetItem(r, 2);
+        Py_DECREF(r);
+        sv = sid == NULL ? NULL : PyUnicode_AsUTF8AndSize(sid, NULL);
+        if (sv != NULL && pr != NULL && at != NULL && (p = list_to_ids(pr, &pl)) != NULL
+            && (a = list_to_ids(at, &al)) != NULL) {
+            st = ap_reflex_table_add(t, sv, p, pl, a, al);
+        }
+        free(p);
+        free(a);
+        Py_XDECREF(pr);
+        Py_XDECREF(at);
+        Py_XDECREF(sid);
+        if (PyErr_Occurred()) {
+            goto fail;
+        }
+        if (st != AP_OK) {
+            raise_status(st, NULL, PyExc_ValueError);
+            goto fail;
+        }
+    }
+    st = ap_cascade_audit(n->ctx, c, t, gap, &audit);
+    if (st != AP_OK) {
+        raise_status(st, NULL, PyExc_ValueError);
+        goto fail;
+    }
+    law_list = PyList_New((Py_ssize_t)ap_cascade_count(c));
+    for (i = 0; law_list != NULL && (size_t)i < ap_cascade_count(c); i++) {
+        PyList_SetItem(law_list, i, PyLong_FromSize_t(ap_audit_law_applied(audit, (size_t)i)));
+    }
+    entry_list = law_list == NULL ? NULL : PyList_New((Py_ssize_t)ap_audit_total(audit));
+    for (i = 0; entry_list != NULL && (size_t)i < ap_audit_total(audit); i++) {
+        const char *eid = NULL;
+        int reg = 0;
+        size_t rcnt = 0;
+        PyObject *item;
+        ap_audit_entry(audit, (size_t)i, &eid, &reg, &rcnt);
+        item = Py_BuildValue("(sOn)", eid, reg ? Py_True : Py_False, (Py_ssize_t)rcnt);
+        if (item == NULL) {
+            Py_CLEAR(entry_list);
+            break;
+        }
+        PyList_SetItem(entry_list, i, item);
+    }
+    if (law_list != NULL && entry_list != NULL) {
+        ret = Py_BuildValue("(nnOO)", (Py_ssize_t)ap_audit_regular_count(audit),
+                            (Py_ssize_t)ap_audit_irregular_count(audit), law_list, entry_list);
+    }
+fail:
+    Py_XDECREF(law_list);
+    Py_XDECREF(entry_list);
+    ap_audit_free(audit);
+    ap_reflex_table_free(t);
+    return ret;
+}
+
+/* chronology_infer(ctx, cascade, rows[, max_exhaustive, restarts, seed]) ->
+ * (given_score, best_score, total, optimal_orders, orders_evaluated, exhaustive,
+ *  best_order, precedences) */
+static PyObject *chronology_infer_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *rows;
+    Py_ssize_t max_exh = 8, restarts = 20;
+    unsigned long long seed = 0;
+    native_ctx *n;
+    const ap_cascade *c;
+    ap_reflex_table *t = NULL;
+    ap_chronology_options opt;
+    ap_chronology *ch = NULL;
+    Py_ssize_t nrows, i;
+    ap_status st = AP_OK;
+    const size_t *best_ord = NULL;
+    size_t n_ord = 0, k;
+    PyObject *ord_tup = NULL, *prec_list = NULL, *ret = NULL;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO|nnK", &cap, &ccap, &rows, &max_exh, &restarts, &seed)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL) {
+        return NULL;
+    }
+    if (ap_reflex_table_new(&t) != AP_OK) {
+        return PyErr_NoMemory();
+    }
+    if ((nrows = PySequence_Size(rows)) < 0) {
+        goto fail;
+    }
+    for (i = 0; i < nrows; i++) {
+        PyObject *r = PySequence_GetItem(rows, i), *sid = NULL, *pr = NULL, *at = NULL;
+        const char *sv = NULL;
+        ap_seg *p = NULL, *a = NULL;
+        size_t pl = 0, al = 0;
+        if (r == NULL) {
+            goto fail;
+        }
+        sid = PySequence_GetItem(r, 0);
+        pr = PySequence_GetItem(r, 1);
+        at = PySequence_GetItem(r, 2);
+        Py_DECREF(r);
+        sv = sid == NULL ? NULL : PyUnicode_AsUTF8AndSize(sid, NULL);
+        if (sv != NULL && pr != NULL && at != NULL && (p = list_to_ids(pr, &pl)) != NULL
+            && (a = list_to_ids(at, &al)) != NULL) {
+            st = ap_reflex_table_add(t, sv, p, pl, a, al);
+        }
+        free(p);
+        free(a);
+        Py_XDECREF(pr);
+        Py_XDECREF(at);
+        Py_XDECREF(sid);
+        if (PyErr_Occurred()) {
+            goto fail;
+        }
+        if (st != AP_OK) {
+            raise_status(st, NULL, PyExc_ValueError);
+            goto fail;
+        }
+    }
+    ap_chronology_options_init(&opt);
+    opt.max_exhaustive = max_exh > 0 ? (size_t)max_exh : 0;
+    opt.restarts = restarts > 0 ? (size_t)restarts : 1;
+    opt.seed = (uint64_t)seed;
+    st = ap_chronology_infer(n->ctx, c, t, &opt, &ch);
+    if (st != AP_OK) {
+        raise_status(st, NULL, PyExc_ValueError);
+        goto fail;
+    }
+    ap_chronology_best_order(ch, &best_ord, &n_ord);
+    ord_tup = PyTuple_New((Py_ssize_t)n_ord);
+    for (k = 0; ord_tup != NULL && k < n_ord; k++) {
+        PyTuple_SetItem(ord_tup, (Py_ssize_t)k, PyLong_FromSize_t(best_ord[k]));
+    }
+    prec_list = ord_tup == NULL ? NULL : PyList_New((Py_ssize_t)ap_chronology_precedence_count(ch));
+    for (k = 0; prec_list != NULL && k < ap_chronology_precedence_count(ch); k++) {
+        ap_precedence pr;
+        const char *const *sup = NULL, *const *agn = NULL;
+        size_t nsup = 0, nagn = 0;
+        PyObject *item;
+        ap_chronology_precedence(ch, k, &pr);
+        ap_chronology_precedence_sets(ch, k, 0, &sup, &nsup);
+        ap_chronology_precedence_sets(ch, k, 1, &agn, &nagn);
+        item = Py_BuildValue(
+            "(nnOnO(nnnn)NN)",
+            (Py_ssize_t)pr.earlier, (Py_ssize_t)pr.later,
+            pr.established ? Py_True : Py_False, (Py_ssize_t)pr.margin,
+            pr.in_given_order ? Py_True : Py_False,
+            (Py_ssize_t)pr.interactions[0], (Py_ssize_t)pr.interactions[1],
+            (Py_ssize_t)pr.interactions[2], (Py_ssize_t)pr.interactions[3],
+            str_tuple(sup, nsup), str_tuple(agn, nagn));
+        if (item == NULL) {
+            Py_CLEAR(prec_list);
+            break;
+        }
+        PyList_SetItem(prec_list, (Py_ssize_t)k, item);
+    }
+    if (ord_tup != NULL && prec_list != NULL) {
+        ret = Py_BuildValue(
+            "(nnnnnOOO)",
+            (Py_ssize_t)ap_chronology_given_score(ch),
+            (Py_ssize_t)ap_chronology_best_score(ch),
+            (Py_ssize_t)ap_chronology_total(ch),
+            (Py_ssize_t)ap_chronology_optimal_orders(ch),
+            (Py_ssize_t)ap_chronology_orders_evaluated(ch),
+            ap_chronology_exhaustive(ch) ? Py_True : Py_False,
+            ord_tup, prec_list);
+    }
+fail:
+    Py_XDECREF(ord_tup);
+    Py_XDECREF(prec_list);
+    ap_chronology_free(ch);
+    ap_reflex_table_free(t);
+    return ret;
+}
+
 /* featureless_tested(ctx) -> [id] */
 static PyObject *featureless_tested(PyObject *self, PyObject *args)
 {
@@ -1839,6 +2044,8 @@ static PyMethodDef methods[] = {
     { "cascade_derive", cascade_derive, METH_VARARGS, "cascade_derive(ctx, cascade, ids[, tags]) -> stages" },
     { "cascade_antecedents", cascade_antecedents, METH_VARARGS, "cascade_antecedents(ctx, cascade, ids, limit[, tags]) -> (forms, complete)" },
     { "cascade_check", cascade_check, METH_VARARGS, "cascade_check(ctx, cascade, proto, attested, gap[, tags]) -> (stages, attested, residue)" },
+    { "cascade_audit", cascade_audit_py, METH_VARARGS, "cascade_audit(ctx, cascade, rows[, gap]) -> (regular, irregular, law_applied, entries)" },
+    { "chronology_infer", chronology_infer_py, METH_VARARGS, "chronology_infer(ctx, cascade, rows[, max_exhaustive, restarts, seed]) -> chronology" },
     { "induce", induce, METH_VARARGS,
       "induce(ctx, cascade, rows, held_out, classes, universe, min_support, top) -> induction" },
     { "segment_distance", segment_distance, METH_VARARGS, "segment_distance(ctx, a, b) -> float | None" },

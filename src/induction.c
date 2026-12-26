@@ -185,6 +185,32 @@ size_t ap_reflex_table_count(const ap_reflex_table *t)
     return t == NULL ? 0 : t->n;
 }
 
+ap_status ap_reflex_table_get(
+    const ap_reflex_table *t, size_t index, const char **set_id,
+    const ap_seg **proto, size_t *proto_length,
+    const ap_seg **attested, size_t *attested_length)
+{
+    if (t == NULL || index >= t->n) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    if (set_id != NULL) {
+        *set_id = t->items[index].id;
+    }
+    if (proto != NULL) {
+        *proto = t->items[index].proto;
+    }
+    if (proto_length != NULL) {
+        *proto_length = t->items[index].plen;
+    }
+    if (attested != NULL) {
+        *attested = t->items[index].attested;
+    }
+    if (attested_length != NULL) {
+        *attested_length = t->items[index].alen;
+    }
+    return AP_OK;
+}
+
 /* ---- the class pack ------------------------------------------------------ */
 
 typedef struct sclass {

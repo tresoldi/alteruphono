@@ -86,6 +86,7 @@ add_library(alteruphono
     src/derivation.c
     src/prosody.c
     src/induction.c
+    src/chronology.c
     src/generated/compat1x.c
 )
 add_library(alteruphono::alteruphono ALIAS alteruphono)
@@ -120,6 +121,9 @@ if(AP_ENABLE_SANITIZER)
 endif()
 
 if(AP_BUILD_TOOLS)
+    add_executable(alteruphono_bin tools/alteruphono_cli.c)
+    set_target_properties(alteruphono_bin PROPERTIES OUTPUT_NAME alteruphono)
+    target_link_libraries(alteruphono_bin PRIVATE alteruphono)
     add_executable(alteruphono-cli tools/cli.c)
     target_link_libraries(alteruphono-cli PRIVATE alteruphono)
     add_executable(bench_engine bench/bench_engine.c)
@@ -128,13 +132,17 @@ endif()
 
 if(AP_BUILD_TESTS)
     include(CTest)
-    foreach(t context parser forward backward catalogue model derivation induction)
+    foreach(t context parser forward backward catalogue model derivation induction chronology)
         add_executable(test_${t} tests/c/test_${t}.c)
         target_link_libraries(test_${t} PRIVATE alteruphono)
         target_compile_options(test_${t} PRIVATE -UNDEBUG)
         target_compile_definitions(test_${t} PRIVATE AP_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
         add_test(NAME ${t} COMMAND test_${t})
     endforeach()
+    add_executable(test_wasm_adapter tests/c/test_wasm_adapter.c web/alteruphono_wasm.c)
+    target_link_libraries(test_wasm_adapter PRIVATE alteruphono)
+    target_compile_options(test_wasm_adapter PRIVATE -UNDEBUG)
+    add_test(NAME wasm_adapter COMMAND test_wasm_adapter)
 endif()
 
 if(AP_BUILD_FUZZERS)
@@ -149,4 +157,7 @@ include(GNUInstallDirs)
 install(TARGETS alteruphono
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+if(AP_BUILD_TOOLS)
+    install(TARGETS alteruphono_bin RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
 install(FILES include/alteruphono.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})

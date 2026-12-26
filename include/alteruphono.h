@@ -376,6 +376,10 @@ AP_API ap_status ap_reflex_table_add(
     ap_reflex_table *table, const char *set_id,
     const ap_seg *proto, size_t proto_length, const ap_seg *attested, size_t attested_length);
 AP_API size_t ap_reflex_table_count(const ap_reflex_table *table);
+AP_API ap_status ap_reflex_table_get(
+    const ap_reflex_table *table, size_t index, const char **set_id,
+    const ap_seg **proto, size_t *proto_length,
+    const ap_seg **attested, size_t *attested_length);
 
 AP_API ap_status ap_class_pack_new(size_t universe_size, ap_class_pack **out);
 AP_API void ap_class_pack_free(ap_class_pack *pack);
@@ -581,6 +585,68 @@ AP_API ap_status ap_model_eta(
 AP_API ap_status ap_model_logprob(
     ap_model *model, ap_context *context, const char *source, const char *left, const char *right,
     const char *const *candidates, size_t count, double branch_offset, double *logp);
+
+/* ---- cascade audit and relative chronology (ROADMAP C1, C2) ----------------
+ *
+ * ap_cascade_audit evaluates every entry of a reflex table through a cascade,
+ * counting regular vs irregular reflexes, residue counts, and how many forms
+ * each law changes (0 = idle law).
+ *
+ * ap_chronology_infer evaluates orderings of a cascade's laws against a reflex
+ * table (exhaustive up to max_exhaustive, default 8; seeded local search
+ * beyond) and reports which pairwise precedences are established by the data
+ * vs undetermined, with margins, supporting/opposing set ids, and feeding /
+ * bleeding / counterfeeding / counterbleeding classifications. */
+
+typedef struct ap_audit ap_audit;
+typedef struct ap_chronology ap_chronology;
+
+AP_API ap_status ap_cascade_audit(
+    ap_context *context, const ap_cascade *cascade, const ap_reflex_table *table,
+    double gap, ap_audit **out);
+AP_API void ap_audit_free(ap_audit *audit);
+AP_API size_t ap_audit_total(const ap_audit *audit);
+AP_API size_t ap_audit_regular_count(const ap_audit *audit);
+AP_API size_t ap_audit_irregular_count(const ap_audit *audit);
+AP_API size_t ap_audit_law_applied(const ap_audit *audit, size_t law_index);
+AP_API ap_status ap_audit_entry(
+    const ap_audit *audit, size_t index, const char **set_id, int *regular, size_t *residue_count);
+
+typedef struct ap_chronology_options {
+    size_t struct_size;    /* sizeof(ap_chronology_options) */
+    size_t max_exhaustive; /* default 8 */
+    size_t restarts;       /* local search restarts when law_count > max_exhaustive (default 20) */
+    uint64_t seed;         /* SplitMix64 seed for local search (default 0) */
+} ap_chronology_options;
+
+typedef struct ap_precedence {
+    size_t earlier;        /* index of earlier law in cascade */
+    size_t later;          /* index of later law in cascade */
+    int established;       /* 1 = established, 0 = undetermined */
+    size_t margin;         /* sets lost by best order with reverse precedence (0 if undetermined) */
+    int in_given_order;    /* 1 if earlier < later in the given cascade */
+    size_t interactions[4]; /* counts over supporting sets: [feeding, bleeding, counterfeeding, counterbleeding] */
+} ap_precedence;
+
+AP_API void ap_chronology_options_init(ap_chronology_options *options);
+AP_API ap_status ap_chronology_infer(
+    ap_context *context, const ap_cascade *cascade, const ap_reflex_table *table,
+    const ap_chronology_options *options, ap_chronology **out);
+AP_API void ap_chronology_free(ap_chronology *chron);
+AP_API size_t ap_chronology_total(const ap_chronology *chron);
+AP_API size_t ap_chronology_given_score(const ap_chronology *chron);
+AP_API size_t ap_chronology_best_score(const ap_chronology *chron);
+AP_API size_t ap_chronology_optimal_orders(const ap_chronology *chron);
+AP_API size_t ap_chronology_orders_evaluated(const ap_chronology *chron);
+AP_API int ap_chronology_exhaustive(const ap_chronology *chron);
+AP_API ap_status ap_chronology_best_order(
+    const ap_chronology *chron, const size_t **order, size_t *count);
+AP_API size_t ap_chronology_precedence_count(const ap_chronology *chron);
+AP_API ap_status ap_chronology_precedence(
+    const ap_chronology *chron, size_t index, ap_precedence *out);
+AP_API ap_status ap_chronology_precedence_sets(
+    const ap_chronology *chron, size_t index, int against,
+    const char *const **ids, size_t *count);
 
 #ifdef __cplusplus
 }
