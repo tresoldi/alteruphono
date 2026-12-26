@@ -3,7 +3,6 @@
 import hypothesis.strategies as st
 from hypothesis import given, settings
 
-from alteruphono.comparative.analysis import needleman_wunsch
 from alteruphono.features import get_system
 from alteruphono.features.geometry import GEOMETRY
 
@@ -45,46 +44,7 @@ class TestDistanceProperties:
                     )
 
 
-class TestNWAlignmentProperties:
-    def test_identical_sequences(self) -> None:
-        """Alignment of identical sequences -> exact match."""
-        seq = ["p", "a", "t", "e", "r"]
-        a, b, _ = needleman_wunsch(seq, seq)
-        assert a == b
-
-    def test_equal_length_output(self) -> None:
-        """NW alignment always produces equal-length outputs."""
-        pairs = [
-            (["p", "a"], ["b", "a"]),
-            (["p", "a", "t"], ["b", "a"]),
-            (["a"], ["a", "b", "c"]),
-        ]
-        for seq_a, seq_b in pairs:
-            a_aligned, b_aligned, _ = needleman_wunsch(seq_a, seq_b)
-            assert len(a_aligned) == len(b_aligned), (
-                f"Unequal lengths: {len(a_aligned)} vs {len(b_aligned)} "
-                f"for {seq_a} vs {seq_b}"
-            )
-
-    @given(
-        a=st.lists(
-            st.sampled_from(["p", "b", "t", "d", "k", "a", "i", "u"]),
-            min_size=1,
-            max_size=8,
-        ),
-        b=st.lists(
-            st.sampled_from(["p", "b", "t", "d", "k", "a", "i", "u"]),
-            min_size=1,
-            max_size=8,
-        ),
-    )
-    @settings(max_examples=50)
-    def test_nw_output_length(self, a: list[str], b: list[str]) -> None:
-        """NW alignment output lengths always match."""
-        a_aligned, b_aligned, _ = needleman_wunsch(a, b)
-        assert len(a_aligned) == len(b_aligned)
-
-
+# TestNWAlignmentProperties moved to historia alongside alteruphono.comparative.
 # TestScalarRoundtrip tested 1.x's `distinctive` feature system, removed in 2.0
 # (docs/v2/DESIGN.md 3.4).
 

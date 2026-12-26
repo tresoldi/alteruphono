@@ -4,6 +4,36 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Engine completion & scope separation: morpheme-boundary blocking, trace-licensed latent backward, and extraction of `comparative/` to `historia`
+- **Morpheme-boundary blocking (`AP_LAW_BLOCK_MORPHEME`):** added
+  `ap_cascade_set_law_flags` / `ap_cascade_law_flags` in `include/alteruphono.h`
+  and `src/derivation.c`, `Law(..., block_morpheme=True)` in Python, and
+  `[block-morpheme]` rule directives in the C CLI, WASM, and R bindings. Laws
+  with `AP_LAW_BLOCK_MORPHEME` treat `+` as an opaque boundary (blocking
+  cross-morpheme sound changes and splitting syllabification domains in
+  `src/match.c`).
+- **Trace-licensed latent backward (`ap_cascade_antecedents_latent`):** added
+  in `src/derivation.c`, exposed as `Cascade.antecedents(..., allow_latents=True,
+  max_latents=2)` in Python, `alteruphono antecedents --latents N` in the C
+  CLI, `alteruphono_antecedents_latent` in WASM, and `max_latents` in R.
+  Restores vanished segments from context-free deletions (e.g. PIE laryngeals
+  `h₁|h₂|h₃ > :null:` or fused boundaries `+ > :null:`) strictly where an
+  earlier law counterfactually licenses each insertion, verified forward
+  through the full cascade.
+- **Real & simulated validation:** added `tests/c/test_latents_morphology.c`
+  (PIE laryngeals, morphology-blocked voicing + fusion + chronology, opaque
+  `+` syllabification, counterbleeding umlaut, and 120 simulated forms with
+  100% forward soundness), `tests/test_latents_morphology.py` (150 simulated
+  forms + CLI parity), WASM tests, and 18 cross-binding golden rows in
+  `tests/golden/bindings.tsv`.
+- **Scope separation (`alteruphono` = sound-change engine; `historia` =
+  comparative method):** extracted `alteruphono/comparative/`, its unit tests,
+  and `scripts/bench/reconstruction/` cleanly into the sibling C99-first
+  `historia` repository (`../historia`), leaving `alteruphono` 2.0 focused
+  exclusively on the sound-change calculus (forward, verified backward,
+  trace-licensed latent backward, cascades, audit, relative chronology,
+  residue law induction, and CMS replay).
+
 ### C99-first library architecture: C chronology/audit, C CLI, WASM, R package, and CMS bridge
 - **C99 core (`include/alteruphono.h`, `src/chronology.c`, `src/induction.c`):**
   added `ap_reflex_table_get`, `ap_cascade_audit`, and `ap_chronology_infer`
