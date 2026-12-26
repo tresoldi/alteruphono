@@ -68,7 +68,7 @@ def _subsequence(short, long) -> bool:
 class TestVersions:
     def test_version_4(self):
         assert METHOD_VERSIONS[4] == "counted"
-        assert METHOD_MEMBERS == {1: "group", 2: "group", 3: "group", 4: "gap-free"}
+        assert METHOD_MEMBERS == {1: "group", 2: "group", 3: "group", 4: "gap-free", 5: "gap-free"}
         v4 = versioned(None, 4)
         assert (v4.presence, v4.members) == ("counted", "gap-free")
         assert versioned(v4, 2) == ChangeCosts(presence="counted")

@@ -1258,12 +1258,32 @@ reconstruct_by_correspondences(groups, star, version=2, on_error="record").error
 # {'eva': 'EmptyProtoFormError: the presence rule ... removed every column: ...'}
 ```
 
-**Pooling.** Pooling columns into set groups has not been seen to help NED in
-any configuration measured, including a family built for it (six languages,
-most sets attested in two or three, recurring correspondences; sets were
-worse than columns there, docs/v2/bench/v3-results.md). It is kept for the set
-groups and the reports it gives, not for accuracy; `reconstruct_by_columns`
-decides each column alone.
+**Version 5 (opt-in): recurrent-head pooling, Gotoh affine gaps, and tone
+awareness.** Investigation of why pooling had been worse than columns on the
+sparse pooling benchmark (PO1) traced 97.9% of regressions to `support == 1`
+hapax correspondences acting as group heads and outranking regular
+correspondences by `present`, plus forcing conflicting ambiguous sparse
+correspondences onto an arbitrary head. `version=5`
+(`ChangeCosts(presence="counted", members="gap-free", pooling="recurrent",
+align="affine")`) fixes both, enforces disjoint environments and non-voting
+sparse attachments in `_fits()`, adds tone recognition (`is_tone()` so tones
+are not treated as consonants or cluster triggers), and replaces linear gaps in
+profile alignment with Gotoh affine gaps (`gap_open=-1.5, gap_extend=-0.5`) so
+affixes and reduplicants open one contiguous gap. On fresh synthetic seeds
+5001–5010 (`docs/v2/bench/v5-results.md`), `version=5` makes pooling beat
+column-by-column reconstruction on the sparse family (`−0.0072` true, `−0.0064`
+UPGMA) and improves `deep-gain` (`−0.0087` true, `−0.0102` UPGMA) and
+`wide-sparse` UPGMA (`−0.0279`). `version=4` remains the default until
+`version=5` (and `v5-blocks`) are scored externally on `probatio`.
+
+**Pooling.** Under versions 1 to 4 (`pooling="legacy"`), pooling columns into
+set groups was worse than column-by-column reconstruction on the sparse family
+built for it (`docs/v2/bench/v3-results.md`) because hapax correspondences
+could absorb regular ones. Under `version=5` (`pooling="recurrent"`), pooling
+outperforms `reconstruct_by_columns` on the sparse family (`−0.0075` true,
+`−0.0065` UPGMA) while still producing the correspondence sets and reports;
+`reconstruct_by_columns` remains available when each column should be decided
+alone.
 
 **Several forms per language.** The reconstruction takes one form per
 language and group (its unit is the correspondence, one value per language at

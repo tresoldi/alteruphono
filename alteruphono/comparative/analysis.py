@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 from alteruphono.features import get_system
@@ -229,11 +230,24 @@ def multi_align(
 class ComparativeAnalysis:
     """Comparative analysis of cognate sets across languages.
 
-    Pure Python — no pandas/numpy dependencies.
+    .. deprecated:: 2.0
+        Legacy 1.x prototype with known defects (distance matrix divides by
+        total sets instead of shared sets; unweighted WPGMA; NJ discards branch
+        lengths). Use :mod:`alteruphono.comparative.correspondence` and
+        :mod:`alteruphono.comparative.blind`.
     """
 
     cognates: list[dict[str, list[str]]] = field(default_factory=list)
     system_name: str | None = None
+
+    def __post_init__(self) -> None:
+        warnings.warn(
+            "alteruphono.comparative.analysis.ComparativeAnalysis is deprecated in 2.0 "
+            "and will be removed in 3.0; use alteruphono.comparative.correspondence "
+            "and alteruphono.comparative.blind instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
 
     def add_cognate_set(self, forms: dict[str, list[str]]) -> None:
         """Add a cognate set: {language: [sound, sound, ...]}."""

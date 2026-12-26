@@ -4,6 +4,35 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [Unreleased]
 
+### Method version 5 (opt-in): recurrent-head pooling, Gotoh affine gaps, and tone awareness
+**A new opt-in method version; version 4 stays the default pending `probatio`.**
+Versions 1–4 remain byte-identical to `2d135cd`. Pre-registration committed
+before code (`0bd5ed0`): `docs/v2/bench/v5-prereg.md`. First-run fresh-seed
+results (seeds 5001–5010): `docs/v2/bench/v5-results.md`.
+- `ChangeCosts.pooling` (new): `"legacy"` (versions 1–4) or `"recurrent"`
+  (version 5). Only correspondences with `support >= min_support` act as group
+  heads; fitting heads rank by `(-support, -present, -shared_env)`; conflicting
+  ambiguous attachments stay singletons rather than being forced onto an
+  arbitrary head; `"split"` merges require disjoint environments; the gap
+  proto-agreement guard runs whenever `gaps > 0` (even alongside a split);
+  sparse `"gap"`/`"split"` attachments are marked non-voting (`gap-sparse`,
+  `split-sparse`); complementary merge slack uses `voter_support(small)`.
+- `ChangeCosts.align` (new): `"linear"` (versions 1–4) or `"affine"`
+  (version 5). Adds Gotoh 3-matrix affine-gap profile alignment (`gap_open=-1.5`,
+  `gap_extend=-0.5`) and tone awareness (`is_tone()`, tone column label `"T"`,
+  tone skipped for segment neighbours and `VK` cluster checks, distinct
+  tone-vs-non-tone substitution/alignment penalties).
+- Fresh-seed results (seeds 5001–5010): recurrent-head pooling fixes the
+  earlier PO1 failure so pooling decisively beats column-by-column
+  reconstruction on `sparse` (true `−0.0075 [−0.0098, −0.0051]`, UPGMA
+  `−0.0065 [−0.0093, −0.0036]`) and `v5` improves `deep-gain` (`−0.0087` true,
+  `−0.0102` UPGMA) and `wide-sparse | upgma` (`−0.0279`). Pre-registered
+  comparator `v5-blocks` beats `v4` across all 10 synthetic cells. Both `v5`
+  and `v5-blocks` await external `probatio` scoring before any default change.
+- Deprecated legacy `alteruphono.comparative.reconstruction` and
+  `alteruphono.comparative.analysis` (`DeprecationWarning`; scheduled for
+  removal in 3.0 in favour of `correspondence` and `blind`).
+
 ### Method version 4 of the correspondence-set reconstruction: gap-free members kept, now the default (probatio P5, part 3)
 **A new method version, and the new default.** Versions 1, 2 and 3 and the
 alternatives A1 and A2 reproduce every earlier output byte for byte

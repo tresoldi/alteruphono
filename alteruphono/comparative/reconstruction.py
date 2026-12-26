@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 
 from alteruphono.comparative.analysis import multi_align
@@ -16,17 +17,18 @@ def reconstruct_proto(
 ) -> list[str]:
     """Reconstruct a proto-form from cognate set.
 
-    Args:
-        forms: {language: [sound, sound, ...]} cognate set
-        method: "majority" (most common sound), "conservative" (prefer sounds
-                found in more branches), "parsimony" (Fitch algorithm),
-                or "sankoff" (weighted parsimony with cost matrix)
-        phylogeny: list of (parent, child, weight) edges for tree-based methods
-        system_name: feature system for weighted alignment
-
-    Returns:
-        Reconstructed proto-form as list of sounds.
+    .. deprecated:: 2.0
+        Legacy 1.x prototype with known defects (gaps ignored in voting/parsimony,
+        inverted depth weights in ``conservative``). Use
+        :func:`alteruphono.comparative.correspondence.reconstruct_by_correspondences`
+        or :func:`alteruphono.comparative.correspondence.reconstruct_by_columns`.
     """
+    warnings.warn(
+        "alteruphono.comparative.reconstruction.reconstruct_proto is deprecated in 2.0 "
+        "and will be removed in 3.0; use alteruphono.comparative.correspondence instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     if not forms:
         return []
 

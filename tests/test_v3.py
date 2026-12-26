@@ -50,7 +50,7 @@ class TestVersion:
         assert METHOD_VERSIONS[3] == "counted-blocks"
         assert versioned(V2, 3).presence == "counted-blocks"
         with pytest.raises(ValueError, match="version"):
-            versioned(V2, 5)
+            versioned(V2, 6)
 
     def test_lone_threshold(self):
         assert lone_threshold(V3) == 1

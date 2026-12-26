@@ -152,14 +152,23 @@ JOIN = "·"
 PRESENCE = ("weighted", "counted", "counted-gap", "counted-blocks", "counted-languages")
 # how a set group's decision on presence reaches its members (ChangeCosts.members)
 MEMBERS = ("group", "gap-free", "own-presence", "at-formation")
-# version -> ChangeCosts.presence
-METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted"}
-# version -> ChangeCosts.members
-METHOD_MEMBERS = {1: "group", 2: "group", 3: "group", 4: "gap-free"}
-DEFAULT_VERSION = 4  # docs/v2/bench/v4-results.md
+# how correspondences are grouped into set groups (ChangeCosts.pooling)
+POOLING = ("legacy", "recurrent")
+# how profiles are aligned and tones treated (ChangeCosts.align)
+ALIGN = ("linear", "affine")
+# version -> ChangeCosts.presence / members / pooling / align
+METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted", 5: "counted"}
+METHOD_MEMBERS = {1: "group", 2: "group", 3: "group", 4: "gap-free", 5: "gap-free"}
+METHOD_POOLING = {1: "legacy", 2: "legacy", 3: "legacy", 4: "legacy", 5: "recurrent"}
+METHOD_ALIGN = {1: "linear", 2: "linear", 3: "linear", 4: "linear", 5: "affine"}
+DEFAULT_VERSION = 4  # docs/v2/bench/v4-results.md; v5 stays opt-in until probatio scores it
 DEFAULT_PRESENCE = METHOD_VERSIONS[DEFAULT_VERSION]
 DEFAULT_MEMBERS = METHOD_MEMBERS[DEFAULT_VERSION]
+DEFAULT_POOLING = METHOD_POOLING[DEFAULT_VERSION]
+DEFAULT_ALIGN = METHOD_ALIGN[DEFAULT_VERSION]
 BOUNDARY = "+"
+_CHAO_TONE_CHARS = frozenset("˥˦˧˨˩¹²³⁴⁵")
+_DIGIT_TONE_CHARS = frozenset("12345")
 
 Tree = str | tuple  # nested tuples of language names
 
@@ -260,6 +269,8 @@ class ChangeCosts:
     # given alone keeps its own members ("group": versions 1 to 3, A1, A2)
     presence: str | None = None
     members: str | None = None
+    pooling: str = "legacy"
+    align: str = "linear"
 
     def __post_init__(self) -> None:
         if self.presence is None:
@@ -272,6 +283,10 @@ class ChangeCosts:
             raise ValueError(f"presence must be one of {PRESENCE}, not {self.presence!r}")
         if self.members not in MEMBERS:
             raise ValueError(f"members must be one of {MEMBERS}, not {self.members!r}")
+        if self.pooling not in POOLING:
+            raise ValueError(f"pooling must be one of {POOLING}, not {self.pooling!r}")
+        if self.align not in ALIGN:
+            raise ValueError(f"align must be one of {ALIGN}, not {self.align!r}")
 
     def features(self, segment: str) -> frozenset[str]:
         return _features(self.system_name, segment)
@@ -279,6 +294,16 @@ class ChangeCosts:
     def is_vowel(self, segment: str) -> bool:
         f = self.features(segment)
         return "vowel" in f and "non-syllabic" not in f
+
+    def is_tone(self, segment: str) -> bool:
+        """True for standalone Chao tone letters, superscript digits, or pitch
+        numbers (e.g. ``˥˩``, ``²¹``, ``55``) that carry no segmental features."""
+        s = plain(segment)
+        if not s or self.features(s):
+            return False
+        if all(ch in _CHAO_TONE_CHARS for ch in s):
+            return True
+        return 1 <= len(s) <= 3 and all(ch in _DIGIT_TONE_CHARS for ch in s)
 
     def direction(self, proto: str, reflex: str) -> int:
         """+1 natural, -1 unnatural, 0 neutral or mixed."""
@@ -318,9 +343,17 @@ class ChangeCosts:
         if proto == reflex:
             return 0.0
         if proto == GAP:
+            if self.align == "affine" and self.is_tone(reflex):
+                return self.insertion
             return self.insertion if self.is_vowel(reflex) else self.consonant_insertion
         if reflex == GAP:
             return self.deletion
+        if self.align == "affine":
+            tp, tr = self.is_tone(proto), self.is_tone(reflex)
+            if tp != tr:
+                return self.cv
+            if tp and tr:
+                return self.floor
         if self.is_vowel(proto) != self.is_vowel(reflex):
             return self.cv
         sys = get_system(self.system_name)
@@ -538,12 +571,96 @@ def _pair_score(a: str, b: str, costs: ChangeCosts) -> float:
     a, b = _key(a, costs), _key(b, costs)
     if a == b:
         return 1.0
+    if costs.align == "affine":
+        ta, tb = costs.is_tone(a), costs.is_tone(b)
+        if ta and tb:
+            return 0.5
+        if ta != tb:
+            return -2.0
     fa, fb = costs.features(a), costs.features(b)
     if not fa or not fb:
         return -1.0
     if ("vowel" in fa) != ("vowel" in fb):
         return -2.0
     return 1.0 - 2.0 * round(get_system(costs.system_name).sound_distance(fa, fb), 9)
+
+
+def _profile_align_affine(
+    pa: list[list[str]],
+    pb: list[list[str]],
+    costs: ChangeCosts,
+    gap_open: float = -1.5,
+    gap_extend: float = -0.5,
+) -> tuple[list[int | None], list[int | None]]:
+    """Gotoh 3-matrix affine-gap Needleman-Wunsch on two profiles."""
+
+    def col_score(ca: list[str], cb: list[str]) -> float:
+        xs = [_pair_score(x, y, costs) for x in ca if x != GAP for y in cb if y != GAP]
+        return sum(xs) / len(xs) if xs else 0.0
+
+    m, n = len(pa), len(pb)
+    neg_inf = float("-inf")
+    dp_m = [[neg_inf] * (n + 1) for _ in range(m + 1)]
+    dp_x = [[neg_inf] * (n + 1) for _ in range(m + 1)]  # gap in pb (consume pa)
+    dp_y = [[neg_inf] * (n + 1) for _ in range(m + 1)]  # gap in pa (consume pb)
+    bt_m = [[0] * (n + 1) for _ in range(m + 1)]
+    bt_x = [[0] * (n + 1) for _ in range(m + 1)]
+    bt_y = [[0] * (n + 1) for _ in range(m + 1)]
+    dp_m[0][0] = 0.0
+    for i in range(1, m + 1):
+        dp_x[i][0] = round(gap_open + gap_extend * (i - 1), 9)
+        bt_x[i][0] = 1 if i > 1 else 0
+    for j in range(1, n + 1):
+        dp_y[0][j] = round(gap_open + gap_extend * (j - 1), 9)
+        bt_y[0][j] = 2 if j > 1 else 0
+
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            sc = col_score(pa[i - 1], pb[j - 1])
+            m_opts = [
+                (round(dp_m[i - 1][j - 1] + sc, 9), 0),
+                (round(dp_x[i - 1][j - 1] + sc, 9), 1),
+                (round(dp_y[i - 1][j - 1] + sc, 9), 2),
+            ]
+            dp_m[i][j], bt_m[i][j] = max(m_opts, key=lambda o: (o[0], -o[1]))
+            x_opts = [
+                (round(dp_m[i - 1][j] + gap_open, 9), 0),
+                (round(dp_x[i - 1][j] + gap_extend, 9), 1),
+                (round(dp_y[i - 1][j] + gap_open, 9), 2),
+            ]
+            dp_x[i][j], bt_x[i][j] = max(x_opts, key=lambda o: (o[0], -o[1]))
+            y_opts = [
+                (round(dp_m[i][j - 1] + gap_open, 9), 0),
+                (round(dp_x[i][j - 1] + gap_open, 9), 1),
+                (round(dp_y[i][j - 1] + gap_extend, 9), 2),
+            ]
+            dp_y[i][j], bt_y[i][j] = max(y_opts, key=lambda o: (o[0], -o[1]))
+
+    end_opts = [(dp_m[m][n], 0), (dp_x[m][n], 1), (dp_y[m][n], 2)]
+    _, state = max(end_opts, key=lambda o: (o[0], -o[1]))
+    ia, ib = [], []
+    i, j = m, n
+    while i or j:
+        if state == 0 and i > 0 and j > 0:
+            state = bt_m[i][j]
+            ia.append(i - 1)
+            ib.append(j - 1)
+            i, j = i - 1, j - 1
+        elif state == 1 and i > 0:
+            state = bt_x[i][j]
+            ia.append(i - 1)
+            ib.append(None)
+            i -= 1
+        elif j > 0:
+            state = bt_y[i][j]
+            ia.append(None)
+            ib.append(j - 1)
+            j -= 1
+        else:
+            ia.append(i - 1)
+            ib.append(None)
+            i -= 1
+    return ia[::-1], ib[::-1]
 
 
 def _profile_align(
@@ -619,7 +736,10 @@ def align_forms(
                 acc = sub
                 continue
             (la, pa), (lb, pb) = acc, sub
-            ia, ib = _profile_align(pa, pb, costs, gap)
+            if costs.align == "affine":
+                ia, ib = _profile_align_affine(pa, pb, costs)
+            else:
+                ia, ib = _profile_align(pa, pb, costs, gap)
             cols = [
                 (pa[x] if x is not None else [GAP] * len(la))
                 + (pb[y] if y is not None else [GAP] * len(lb))
@@ -651,6 +771,12 @@ def column_environments(aligned: Mapping[str, Sequence[str]], costs: ChangeCosts
     n = max((len(v) for v in aligned.values()), default=0)
     cols = [[aligned[lang][i] for lang in langs if aligned[lang][i] != GAP] for i in range(n)]
 
+    def tone(i: int) -> bool:
+        if costs.align != "affine" or not cols[i]:
+            return False
+        ts = [costs.is_tone(s) for s in cols[i]]
+        return sum(ts) * 2 >= len(ts)
+
     def vowel(i: int) -> bool:
         vs = [costs.is_vowel(s) for s in cols[i]]
         return sum(vs) * 2 >= len(vs) if vs else False
@@ -664,17 +790,32 @@ def column_environments(aligned: Mapping[str, Sequence[str]], costs: ChangeCosts
         return sum(fs) * 2 > len(fs)
 
     marked = [lang for lang in langs if any(STRESS in s for s in aligned[lang])]
+    is_tone_col = [tone(i) for i in range(n)]
+    seg_indices = [i for i in range(n) if not is_tone_col[i]]
+    seg_pos = {i: idx for idx, i in enumerate(seg_indices)}
     envs = []
     for i in range(n):
-        right = i + 1 if i + 1 < n else None
-        left = i - 1 if i > 0 else None
+        if is_tone_col[i]:
+            envs.append("T")
+            continue
+        if costs.align == "affine":
+            p = seg_pos[i]
+            left = seg_indices[p - 1] if p > 0 else None
+            right = seg_indices[p + 1] if p + 1 < len(seg_indices) else None
+            right2 = seg_indices[p + 2] if p + 2 < len(seg_indices) else None
+            left2 = seg_indices[p - 2] if p >= 2 else None
+        else:
+            right = i + 1 if i + 1 < n else None
+            left = i - 1 if i > 0 else None
+            right2 = i + 2 if i + 2 < n else None
+            left2 = i - 2 if i >= 2 else None
         if vowel(i):
             votes = sum(STRESS in aligned[lang][i] for lang in marked)
             stress = "S" if marked and votes * 2 > len(marked) else "U"
             r = "#" if right is None else ("V" if vowel(right) else "N" if nasal(right) else "C")
-            cluster = (i + 2 < n and not vowel(i + 1) and not vowel(i + 2)) or (
-                i >= 2 and not vowel(i - 1) and not vowel(i - 2)
-            )
+            cluster = (
+                right is not None and right2 is not None and not vowel(right) and not vowel(right2)
+            ) or (left is not None and left2 is not None and not vowel(left) and not vowel(left2))
             envs.append(f"V{stress}{'K' if cluster else ''}_{r}")
         else:
             lft = "#" if left is None else ("V" if vowel(left) else "C")
@@ -704,18 +845,25 @@ def _check_forms(forms: Mapping[str, Sequence], languages: Sequence[str]) -> Non
 
 
 def versioned(costs: ChangeCosts | None, version: int | None) -> ChangeCosts:
-    """``costs`` (default :class:`ChangeCosts`) with the method version's presence rule.
+    """``costs`` (default :class:`ChangeCosts`) with the method version's rules.
 
-    ``version`` 1 (weighted), 2 (counted), 3 (counted, tied blocks to the gap)
-    or 4 (counted, gap-free members kept): it sets ``presence`` and
-    ``members``; None keeps ``costs`` as they are.
+    ``version`` 1 (weighted), 2 (counted), 3 (counted, tied blocks to the gap),
+    4 (counted, gap-free members kept) or 5 (version 4 + recurrent-head pooling
+    and tone-aware affine alignment): sets ``presence``, ``members``,
+    ``pooling`` and ``align``; None keeps ``costs`` as they are.
     """
     costs = costs or ChangeCosts()
     if version is None:
         return costs
     if version not in METHOD_VERSIONS:
         raise ValueError(f"version must be one of {sorted(METHOD_VERSIONS)}, not {version!r}")
-    return replace(costs, presence=METHOD_VERSIONS[version], members=METHOD_MEMBERS[version])
+    return replace(
+        costs,
+        presence=METHOD_VERSIONS[version],
+        members=METHOD_MEMBERS[version],
+        pooling=METHOD_POOLING[version],
+        align=METHOD_ALIGN[version],
+    )
 
 
 @dataclass
@@ -759,9 +907,12 @@ class SetGroup:
 
     def voters(self) -> list[tuple[str | None, ...]]:
         """The correspondences that decide the proto-segment: all but those
-        attached only because a language is missing (a correspondence
-        without a language says nothing about what it would show)."""
-        return [self.head] + [m for m, rel in self.members if rel != "missing"]
+        attached only because a language is missing (or sparse gap/split
+        members under recurrent pooling)."""
+        return [
+            self.head,
+            *(m for m, rel in self.members if rel not in ("missing", "gap-sparse", "split-sparse")),
+        ]
 
 
 class EmptyProtoFormError(ValueError):
@@ -1011,10 +1162,10 @@ def known_splits(
     return out
 
 
-def _fits(
+def _fits_detail(
     s: tuple, h: tuple, langs: Sequence[str], splits: Mapping[str, set], max_gaps: int = 1
-) -> str | None:
-    """The relation by which ``s`` fits head ``h``, or None."""
+) -> tuple[str | None, int]:
+    """(relation, gap_count) by which ``s`` fits head ``h``, or (None, 0)."""
     relation, shared, gaps = "missing", 0, 0
     for k, (a, b) in enumerate(zip(s, h, strict=True)):
         if a is None or b is None:
@@ -1029,9 +1180,16 @@ def _fits(
         if tuple(sorted((a, b))) in splits[langs[k]]:
             relation = "split"
             continue
-        return None
+        return None, 0
     need = 2 if relation != "missing" else min(2, sum(v not in (None, GAP) for v in s))
-    return relation if gaps <= max_gaps and shared >= need else None
+    return (relation, gaps) if gaps <= max_gaps and shared >= need else (None, 0)
+
+
+def _fits(
+    s: tuple, h: tuple, langs: Sequence[str], splits: Mapping[str, set], max_gaps: int = 1
+) -> str | None:
+    """The relation by which ``s`` fits head ``h``, or None."""
+    return _fits_detail(s, h, langs, splits, max_gaps)[0]
 
 
 @cache
@@ -1119,8 +1277,20 @@ def group_correspondences(
 
     ``blocks``: the attestations in a block (version 3, :func:`assign_proto`)."""
     costs = costs or ChangeCosts()
+    recurrent = costs.pooling == "recurrent"
     splits = known_splits(corr, languages, min_support)
-    order = sorted(corr, key=lambda v: (-corr[v].present, -corr[v].support, str(v)))
+    if recurrent:
+        order = sorted(
+            corr,
+            key=lambda v: (
+                -(corr[v].support >= min_support),
+                -corr[v].present,
+                -corr[v].support,
+                str(v),
+            ),
+        )
+    else:
+        order = sorted(corr, key=lambda v: (-corr[v].present, -corr[v].support, str(v)))
     groups: list[SetGroup] = []
     own: dict[tuple, str] = {}
 
@@ -1132,26 +1302,43 @@ def group_correspondences(
     for values in order:
         fits = []
         for gi, g in enumerate(groups):
-            rel = _fits(values, g.head, languages, splits)
-            if rel == "gap" and own_proto(values) != own_proto(g.head):
-                rel = None  # the gap changes what the set points to: not a mere loss
+            hc = corr[g.head]
+            if recurrent and hc.support < min_support:
+                continue  # never let a non-recurrent hapax absorb other correspondences
+            rel, ngaps = _fits_detail(values, g.head, languages, splits)
+            if rel is None:
+                continue
+            if recurrent and rel == "split" and (set(corr[values].environments) & set(hc.environments)):
+                continue  # contrasting correspondences in a shared environment stay apart
+            if (rel == "gap" or (recurrent and ngaps > 0)) and own_proto(values) != own_proto(g.head):
+                continue  # the gap changes what the set points to: not a mere loss
             if (
                 rel == "missing"
                 and costs.members == "at-formation"
                 and (own_proto(values) == GAP) != (own_proto(g.head) == GAP)
             ):
-                rel = None  # R3: the two would not agree on whether there is a segment
-            if rel is not None:
-                hc = corr[g.head]
-                shared_env = sum(
-                    min(corr[values].environments[e], hc.environments[e]) for e in hc.environments
-                )
-                fits.append(((-hc.present, -hc.support, -shared_env, gi), gi, rel))
+                continue  # R3: the two would not agree on whether there is a segment
+            shared_env = sum(
+                min(corr[values].environments[e], hc.environments[e]) for e in hc.environments
+            )
+            rank_key = (
+                (-hc.support, -hc.present, -shared_env, gi)
+                if recurrent
+                else (-hc.present, -hc.support, -shared_env, gi)
+            )
+            fits.append((rank_key, gi, rel))
         if not fits:
             groups.append(SetGroup(values))
             continue
         fits.sort()
         _, gi, rel = fits[0]
+        if recurrent and len({own_proto(groups[g].head) for _, g, _ in fits}) > 1:
+            # conflicting recurrent heads: record ambiguity and do not force
+            groups[gi].ambiguous.append(values)
+            groups.append(SetGroup(values))
+            continue
+        if recurrent and rel in ("gap", "split") and corr[values].present < corr[groups[gi].head].present:
+            rel = f"{rel}-sparse"
         groups[gi].members.append((values, rel))
         if len({groups[g].head for _, g, _ in fits}) > 1:
             groups[gi].ambiguous.append(values)
@@ -1163,6 +1350,9 @@ def group_correspondences(
 
     def support(g: SetGroup) -> int:
         return sum(corr[k].support for k in g.tuples())
+
+    def voter_support(g: SetGroup) -> int:
+        return sum(corr[k].support for k in g.voters())
 
     def is_vowel(g: SetGroup) -> bool:
         vs = [costs.is_vowel(v) for v in g.head if v]
@@ -1186,7 +1376,8 @@ def group_correspondences(
                 )
                 proto, cost, _ = assign_proto(union, corr, languages, tree, costs, blocks)
                 extra = cost - big.cost - small.cost
-                fits = proto == big.proto and extra <= complementary_slack * support(small) + 1e-9
+                slack_n = voter_support(small) if recurrent else support(small)
+                fits = proto == big.proto and extra <= complementary_slack * slack_n + 1e-9
                 if fits and (best is None or extra < best[0]):
                     best = (extra, big, small, union, cost)
         if best is not None:
