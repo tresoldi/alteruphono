@@ -39,6 +39,10 @@ if(NOT merkmal_FOUND)
     set(MERKMAL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(MERKMAL_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(MERKMAL_ENABLE_SANITIZER "${AP_ENABLE_SANITIZER}" CACHE STRING "" FORCE)
+    # Default to cc-by (matching setup.py): alteruphono uses merkmal's
+    # descriptive system (CC-BY-4.0) and avoids embedding NC-SA/SA tables
+    # in MIT builds unless the caller explicitly requests MERKMAL_DATA_PROFILE=full.
+    set(MERKMAL_DATA_PROFILE "cc-by" CACHE STRING "merkmal built-in data profile")
     add_subdirectory("${AP_MERKMAL_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/merkmal" EXCLUDE_FROM_ALL)
     get_directory_property(merkmal_VERSION DIRECTORY "${AP_MERKMAL_SOURCE_DIR}" DEFINITION PROJECT_VERSION)
 endif()

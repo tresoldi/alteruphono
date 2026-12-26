@@ -1346,7 +1346,7 @@ static ap_status add_runs(pool *p, const raw_occ *e, const size_t *pos, size_t n
         for (len = 2; st == AP_OK && len <= 3 && i + len <= n; len++) {
             size_t dx, dy, k;
             int same = 1;
-            raw_occ o;
+            raw_occ o = {0};
             if (pos[i + len - 1] - pos[i + len - 2] > 1) {
                 break;
             }
@@ -1374,7 +1374,7 @@ static ap_status add_runs(pool *p, const raw_occ *e, const size_t *pos, size_t n
     for (i = 0; st == AP_OK && i + 1 < n; i++) {
         const raw_occ *f = &e[i], *g = &e[i + 1];
         char buf[256];
-        raw_occ o;
+        raw_occ o = {0};
         if (pos[i + 1] - pos[i] == 1 && strcmp(f->x, "-") == 0 && strcmp(g->y, "-") == 0
             && strcmp(f->y, g->x) == 0 && strcmp(f->right, g->left) == 0 && strcmp(f->right, "#") != 0) {
             /* s inserted before y, the s after y deleted: y s > s y */
@@ -1511,7 +1511,7 @@ static ap_status make_rows(ap_context *ctx, const ap_cascade *c, const ap_reflex
         }
         for (r = 0; st == AP_OK && occ != NULL && r < rows[i].before; r++) {
             ap_residue res;
-            raw_occ o;
+            raw_occ o = {0};
             st = ap_check_residue(ch, r, &res);
             if (st == AP_OK && pos != NULL) {
                 pos[r] = res.position;
