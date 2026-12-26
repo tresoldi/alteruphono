@@ -78,8 +78,8 @@ from pathlib import Path
 from alteruphono.comparative import reconstruct_proto
 from alteruphono.comparative.blind import apply_units, infer_tree, infer_units
 from alteruphono.comparative.correspondence import (
-    GAP, JOIN, MEMBERS, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning, reconstruct_by_columns,
-    reconstruct_by_correspondences,
+    ALIGN, GAP, JOIN, MEMBERS, POOLING, PRESENCE, STRESS, ChangeCosts, TreeShapeWarning,
+    reconstruct_by_columns, reconstruct_by_correspondences,
 )
 
 IECOR = Path("/home/user/data/iecor/cldf")
@@ -325,14 +325,20 @@ def main() -> None:
                     help="how a set group's decision reaches its members: group (versions 1 "
                          "to 3), gap-free (version 4 with --presence counted), own-presence, "
                          "at-formation (the alternatives); default: the library's")
+    ap.add_argument("--pooling", choices=POOLING, default=None,
+                    help="correspondence pooling: legacy (versions 1 to 4) or recurrent (version 5)")
+    ap.add_argument("--align", choices=ALIGN, default=None,
+                    help="profile alignment: linear (versions 1 to 4) or affine (version 5)")
     a = ap.parse_args()
     global DROP_PARTICLE, COSTS
     DROP_PARTICLE = a.drop_particle
     if a.presence is not None:
         COSTS = ChangeCosts(system_name="ipa", presence=a.presence)
-    if a.members is not None:
+    if a.members is not None or a.pooling is not None or a.align is not None:
         from dataclasses import replace  # here, so the lines above keep their numbers
-        COSTS = replace(COSTS, members=a.members)
+        upd = {k: v for k, v in (("members", a.members), ("pooling", a.pooling), ("align", a.align))
+               if v is not None}
+        COSTS = replace(COSTS, **upd)
     reconstruct(a.iecor, a.out, a.tree, a.units, a.run_info)
 
 

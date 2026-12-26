@@ -31,11 +31,13 @@ All notable changes to AlteruPhono will be documented in this file.
   reviewed windows against `alteruphono` 2.0 + `merkmal` 1.0.0 without
   modifying `cms`'s pinned `runtime-lock.json`.
 
-### Method version 5 (opt-in): recurrent-head pooling, Gotoh affine gaps, and tone awareness
-**A new opt-in method version; version 4 stays the default pending `probatio`.**
-Versions 1–4 remain byte-identical to `2d135cd`. Pre-registration committed
-before code (`0bd5ed0`): `docs/v2/bench/v5-prereg.md`. First-run fresh-seed
-results (seeds 5001–5010): `docs/v2/bench/v5-results.md`.
+### Method version 5 (now the default): recurrent-head pooling, Gotoh affine gaps, and tone awareness
+**A new method version, and the new default after Romance F2 and `probatio` P5 part 4.**
+Versions 1–4 and explicit pre-v5 `ChangeCosts(presence=...)` /
+`ChangeCosts(members="gap-free")` calls remain byte-identical to `2d135cd`.
+Pre-registration committed before code (`0bd5ed0`): `docs/v2/bench/v5-prereg.md`.
+Results (fresh seeds 5001–5010, Romance F2, and `probatio` P5 part 4):
+`docs/v2/bench/v5-results.md`.
 - `ChangeCosts.pooling` (new): `"legacy"` (versions 1–4) or `"recurrent"`
   (version 5). Only correspondences with `support >= min_support` act as group
   heads; fitting heads rank by `(-support, -present, -shared_env)`; conflicting
@@ -49,13 +51,21 @@ results (seeds 5001–5010): `docs/v2/bench/v5-results.md`.
   `gap_extend=-0.5`) and tone awareness (`is_tone()`, tone column label `"T"`,
   tone skipped for segment neighbours and `VK` cluster checks, distinct
   tone-vs-non-tone substitution/alignment penalties).
-- Fresh-seed results (seeds 5001–5010): recurrent-head pooling fixes the
-  earlier PO1 failure so pooling decisively beats column-by-column
-  reconstruction on `sparse` (true `−0.0075 [−0.0098, −0.0051]`, UPGMA
-  `−0.0065 [−0.0093, −0.0036]`) and `v5` improves `deep-gain` (`−0.0087` true,
-  `−0.0102` UPGMA) and `wide-sparse | upgma` (`−0.0279`). Pre-registered
-  comparator `v5-blocks` beats `v4` across all 10 synthetic cells. Both `v5`
-  and `v5-blocks` await external `probatio` scoring before any default change.
+- Why it became the default: on Romance F2 (`E0`, `B1`, `B3`, `B4`, `B5`),
+  `v5` improves on `v4` in all 5/5 configurations (zero harm) and beats
+  column-by-column in all 4 blind runs; on `probatio` P5 part 4, `v5` beats
+  `v4` on unseen real families (`−0.009 [−0.018, −0.001]`), improves tonal
+  Bizic and Lalo (`−0.003`), beats column-by-column on 3/5 real families
+  (`−0.007` unseen two), and runs 4–5× faster; on fresh synthetic seeds
+  5001–5010, recurrent-head pooling beats column-by-column on `sparse`
+  (`−0.0075` true, `−0.0065` UPGMA) and `v5` improves `deep-gain` (`−0.0087`
+  true, `−0.0102` UPGMA) and `wide-sparse | upgma` (`−0.0279`).
+- Pre-registered comparator `v5-blocks` (`ChangeCosts(presence="counted-blocks",
+  members="gap-free", pooling="recurrent", align="affine")`) stays opt-in:
+  it beats `v4` by `−0.024` across all five `probatio` real families (`−0.035`
+  unseen two, beating `majority-form` on both primary and tone-free NED on
+  unseen Tukanoan + Bizic) and in all 10 synthetic cells, but still regresses
+  on inferred-tree Romance (`B5` `+0.026 [+0.001, +0.051]`).
 - Deprecated legacy `alteruphono.comparative.reconstruction` and
   `alteruphono.comparative.analysis` (`DeprecationWarning`; scheduled for
   removal in 3.0 in favour of `correspondence` and `blind`).

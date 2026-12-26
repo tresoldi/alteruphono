@@ -79,5 +79,57 @@ Key pooling-only contrasts (`v5-pool`, linear alignment):
    `v5-blocks` (`ChangeCosts(presence="counted-blocks", members="gap-free",
    pooling="recurrent", align="affine")`) before deciding any default change.
 
-Per the pre-registration, **`version=4` remains the default** until `probatio`
-scores `v5` and `v5-blocks`.
+## 4. Romance F2 bench (116 scored sets, IE-CoR CC BY 4.0)
+
+Scored with `scripts/bench/reconstruction/romance_blind.py` and `score.py --per-set`
+(no local Collatinus; paired bootstrap 10,000 resamples, `random.Random(20261224)`,
+same draw as `v4-results.md`):
+
+| Run | v4 | v5-pool | v5 | v5-blocks | cols-v5 | D(v5 − v4) | D(v5 − cols-v5) | D(v5-blocks − v4) | D(v5-blocks − v5) |
+|---|---:|---:|---:|---:|---:|---|---|---|---|
+| E0 expert | 0.276 | 0.269 | 0.274 | 0.273 | 0.271 | −0.002 [−0.018, +0.014] | +0.003 [−0.009, +0.015] | −0.003 [−0.020, +0.013] | −0.001 [−0.007, +0.005] |
+| B1 UPGMA | 0.365 | 0.353 | 0.360 | 0.383 | 0.373 | −0.006 [−0.028, +0.017] | −0.013 [−0.027, +0.001] | +0.018 [−0.006, +0.043] | **+0.024 [+0.010, +0.039]** |
+| B3 star | 0.290 | 0.287 | 0.288 | 0.289 | 0.290 | −0.002 [−0.016, +0.013] | −0.002 [−0.012, +0.009] | −0.001 [−0.016, +0.015] | +0.001 [−0.003, +0.006] |
+| B4 star, units | 0.315 | 0.307 | 0.307 | 0.309 | 0.313 | −0.008 [−0.026, +0.010] | −0.006 [−0.017, +0.004] | −0.006 [−0.024, +0.010] | +0.002 [−0.003, +0.008] |
+| B5 feature | 0.336 | 0.327 | 0.324 | 0.361 | 0.333 | −0.011 [−0.033, +0.011] | −0.008 [−0.021, +0.005] | **+0.026 [+0.001, +0.051]** | **+0.037 [+0.018, +0.057]** |
+
+- **`v5` improves on `v4` across all 5 Romance configurations** (zero runs worse
+  than `v4`), and beats `cols-v5` on all 4 blind configurations (`B1`, `B3`,
+  `B4`, `B5`).
+- **`v5-blocks` fails the Romance no-harm rule** on `B5` (`+0.026 [+0.001, +0.051]`
+  vs `v4`; `+0.037 [+0.018, +0.057]` vs `v5`) and vs `v5` on `B1` (`+0.024 [+0.010, +0.039]`),
+  for the same reason as `v3` (`counted-blocks` drops adjacent inherited
+  segments lost together in French/Portuguese).
+
+## 5. External `probatio` evaluation (P5, part 4, `20727d9`)
+
+Scored externally in `probatio` across all five real development families
+(1,961 multi-language sets; unseen two = Tukanoan + Bizic, 476 sets; zero
+fallback sets):
+
+- `v5` vs `v4`: `−0.004 (−0.009, +0.001)` pooled tone-free, **`−0.009 (−0.018, −0.001)`**
+  on the unseen two; `v5` beats `v5-pool` on tonal Bizic and Lalo (`−0.003 (−0.006, −0.000)`
+  pooled), beats column-by-column reconstruction on 3 of 5 real families and by
+  **`−0.007 (−0.013, −0.002)`** on the unseen two, and runs ~4–5× faster.
+- `v5-blocks` vs `v4`: **`−0.024 (−0.030, −0.017)`** pooled tone-free,
+  **`−0.035 (−0.047, −0.023)`** on the unseen two; beats `v3` by `−0.015 (−0.021, −0.009)`
+  pooled and beats `majority-form` on both primary (`−0.028`) and tone-free
+  (`−0.034`) NED on the unseen two (still trails `majority-form` pooled over all
+  five by `+0.035` / `+0.039`).
+
+## 6. Default decision
+
+Applying the maintainer's no-harm-on-Romance default rule mechanically:
+
+- **`version=5` becomes the new default (`DEFAULT_VERSION = 5`).** No Romance
+  run is worse than `v4` (all 5 improve), `v5` beats `v4` on unseen `probatio`
+  real families (`−0.009`) and on fresh synthetic sparse and gain regimes, fixes
+  correspondence pooling so it outperforms column-by-column reconstruction on
+  both synthetic sparse and 3/5 real families, fixes tone handling, and runs
+  4–5× faster. `version=1..4` and explicit `ChangeCosts(presence=...)` /
+  `ChangeCosts(members="gap-free")` calls remain byte-identical to before.
+- **`v5-blocks` stays opt-in** (`ChangeCosts(presence="counted-blocks",
+  members="gap-free", pooling="recurrent", align="affine")`): it is the
+  strongest configuration on gain-heavy / deep-tree families (all 5 `probatio`
+  real families and all 10 synthetic cells), but still harms inferred-tree
+  Romance (`B5` `+0.026 [+0.001, +0.051]`).

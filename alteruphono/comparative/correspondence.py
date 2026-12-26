@@ -161,7 +161,7 @@ METHOD_VERSIONS = {1: "weighted", 2: "counted", 3: "counted-blocks", 4: "counted
 METHOD_MEMBERS = {1: "group", 2: "group", 3: "group", 4: "gap-free", 5: "gap-free"}
 METHOD_POOLING = {1: "legacy", 2: "legacy", 3: "legacy", 4: "legacy", 5: "recurrent"}
 METHOD_ALIGN = {1: "linear", 2: "linear", 3: "linear", 4: "linear", 5: "affine"}
-DEFAULT_VERSION = 4  # docs/v2/bench/v4-results.md; v5 stays opt-in until probatio scores it
+DEFAULT_VERSION = 5  # docs/v2/bench/v5-results.md (Romance F2 + probatio P5 part 4)
 DEFAULT_PRESENCE = METHOD_VERSIONS[DEFAULT_VERSION]
 DEFAULT_MEMBERS = METHOD_MEMBERS[DEFAULT_VERSION]
 DEFAULT_POOLING = METHOD_POOLING[DEFAULT_VERSION]
@@ -265,20 +265,32 @@ class ChangeCosts:
     floor: float = 0.5
     cv: float = 2.0
     system_name: str | None = None
-    # neither given: version 4, the default since it was scored; a presence
-    # given alone keeps its own members ("group": versions 1 to 3, A1, A2)
+    # none given: version 5, the default since Romance F2 + probatio P5 part 4;
+    # a presence or members given without pooling/align keeps its earlier
+    # meaning (ChangeCosts(presence="counted") is v2; members="gap-free" is v4)
     presence: str | None = None
     members: str | None = None
-    pooling: str = "legacy"
-    align: str = "linear"
+    pooling: str | None = None
+    align: str | None = None
 
     def __post_init__(self) -> None:
-        if self.presence is None:
-            presence, members = DEFAULT_PRESENCE, self.members or DEFAULT_MEMBERS
-            object.__setattr__(self, "presence", presence)
-            object.__setattr__(self, "members", members)
-        elif self.members is None:
-            object.__setattr__(self, "members", "group")
+        if (self.presence is None and self.members is None
+                and self.pooling is None and self.align is None):
+            object.__setattr__(self, "presence", DEFAULT_PRESENCE)
+            object.__setattr__(self, "members", DEFAULT_MEMBERS)
+            object.__setattr__(self, "pooling", DEFAULT_POOLING)
+            object.__setattr__(self, "align", DEFAULT_ALIGN)
+        else:
+            if self.presence is None:
+                object.__setattr__(self, "presence", DEFAULT_PRESENCE)
+                if self.members is None:
+                    object.__setattr__(self, "members", DEFAULT_MEMBERS)
+            elif self.members is None:
+                object.__setattr__(self, "members", "group")
+            if self.pooling is None:
+                object.__setattr__(self, "pooling", "legacy")
+            if self.align is None:
+                object.__setattr__(self, "align", "linear")
         if self.presence not in PRESENCE:
             raise ValueError(f"presence must be one of {PRESENCE}, not {self.presence!r}")
         if self.members not in MEMBERS:

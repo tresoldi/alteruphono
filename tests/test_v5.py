@@ -19,17 +19,22 @@ from alteruphono.comparative.correspondence import (
 )
 
 
-def test_default_stays_version_4() -> None:
-    assert DEFAULT_VERSION == 4
+def test_default_is_version_5() -> None:
+    assert DEFAULT_VERSION == 5
     c = ChangeCosts()
-    assert (c.presence, c.members, c.pooling, c.align) == ("counted", "gap-free", "legacy", "linear")
-    v5 = versioned(None, 5)
-    assert (v5.presence, v5.members, v5.pooling, v5.align) == (
+    assert (c.presence, c.members, c.pooling, c.align) == (
         "counted",
         "gap-free",
         "recurrent",
         "affine",
     )
+    assert c == versioned(None, 5)
+    # Explicit earlier options preserve their pre-v5 meaning byte-for-byte
+    assert ChangeCosts(presence="weighted") == versioned(None, 1)
+    assert ChangeCosts(presence="counted") == versioned(None, 2)
+    assert ChangeCosts(presence="counted-blocks") == versioned(None, 3)
+    assert ChangeCosts(members="gap-free") == versioned(None, 4)
+    assert ChangeCosts(presence="counted", members="gap-free") == versioned(None, 4)
     for v in (1, 2, 3, 4):
         cv = versioned(None, v)
         assert cv.pooling == "legacy"

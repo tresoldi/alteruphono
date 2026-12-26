@@ -1220,7 +1220,7 @@ lost = {x: ["t", "r", "o"] for x in "AB"} | {x: ["t", "i", "n", "r", "o"] for x 
 reconstruct_by_columns(lost, tree, version=3)   # ['t', 'r', 'o']  (adjacent losses read as a block too)
 ```
 
-**Version 4, the default: a set group never drops a gap-free member.** In the
+**Version 4: a set group never drops a gap-free member.** In the
 pooled reconstruction a correspondence attached to a set group only because
 it lacks some languages (the *missing* relation) does not vote, and under
 versions 1 to 3 it took the group's decision. So material that every language
@@ -1258,23 +1258,30 @@ reconstruct_by_correspondences(groups, star, version=2, on_error="record").error
 # {'eva': 'EmptyProtoFormError: the presence rule ... removed every column: ...'}
 ```
 
-**Version 5 (opt-in): recurrent-head pooling, Gotoh affine gaps, and tone
+**Version 5, the default: recurrent-head pooling, Gotoh affine gaps, and tone
 awareness.** Investigation of why pooling had been worse than columns on the
 sparse pooling benchmark (PO1) traced 97.9% of regressions to `support == 1`
 hapax correspondences acting as group heads and outranking regular
 correspondences by `present`, plus forcing conflicting ambiguous sparse
 correspondences onto an arbitrary head. `version=5`
 (`ChangeCosts(presence="counted", members="gap-free", pooling="recurrent",
-align="affine")`) fixes both, enforces disjoint environments and non-voting
-sparse attachments in `_fits()`, adds tone recognition (`is_tone()` so tones
-are not treated as consonants or cluster triggers), and replaces linear gaps in
-profile alignment with Gotoh affine gaps (`gap_open=-1.5, gap_extend=-0.5`) so
-affixes and reduplicants open one contiguous gap. On fresh synthetic seeds
-5001–5010 (`docs/v2/bench/v5-results.md`), `version=5` makes pooling beat
-column-by-column reconstruction on the sparse family (`−0.0072` true, `−0.0064`
-UPGMA) and improves `deep-gain` (`−0.0087` true, `−0.0102` UPGMA) and
-`wide-sparse` UPGMA (`−0.0279`). `version=4` remains the default until
-`version=5` (and `v5-blocks`) are scored externally on `probatio`.
+align="affine")`; now `ChangeCosts()` and `version=None`) fixes both, enforces
+disjoint environments and non-voting sparse attachments in `_fits()`, adds tone
+recognition (`is_tone()` so tones are not treated as consonants or cluster
+triggers), and replaces linear gaps in profile alignment with Gotoh affine gaps
+(`gap_open=-1.5, gap_extend=-0.5`) so affixes and reduplicants open one
+contiguous gap. `version=5` became the default after improving on `version=4`
+across all five Romance F2 runs, improving unseen `probatio` real families
+(`−0.009`), beating column-by-column reconstruction on synthetic sparse and 3/5
+real families, and running 4–5× faster (`docs/v2/bench/v5-results.md`).
+Explicit earlier calls (`version=1..4`, `ChangeCosts(presence="counted")` for
+v2, `ChangeCosts(members="gap-free")` for v4) keep their exact earlier outputs.
+For gain-heavy / deep-tree families where tied blocks are mostly morphological
+gains rather than shared losses, opt-in `v5-blocks`
+(`ChangeCosts(presence="counted-blocks", members="gap-free",
+pooling="recurrent", align="affine")`) gives a further `−0.024` gain on
+`probatio`'s real families while staying opt-in because `counted-blocks` still
+hurts inferred-tree Romance (`B5` `+0.026`).
 
 **Pooling.** Under versions 1 to 4 (`pooling="legacy"`), pooling columns into
 set groups was worse than column-by-column reconstruction on the sparse family
