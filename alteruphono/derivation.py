@@ -51,6 +51,7 @@ __all__ = [
     "Cascade",
     "Step",
     "Derivation",
+    "FormDistribution",
     "Antecedents",
     "Residue",
     "Check",
@@ -222,11 +223,17 @@ class Law:
                 d[k] = list(getattr(self, k))
         if self.block_morpheme:
             d["block_morpheme"] = True
+        if self.optional:
+            d["optional"] = True
+        if self.sporadic:
+            d["sporadic"] = True
+        if self.prob is not None and (self.optional or self.sporadic or self.prob < 1.0):
+            d["prob"] = self.prob
         return d
 
     @classmethod
     def from_dict(cls, d: Mapping) -> "Law":
-        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note", "only", "unless", "block_morpheme") if k in d})
+        return cls(**{k: d[k] for k in ("rule", "id", "source", "locus", "note", "only", "unless", "block_morpheme", "optional", "sporadic", "prob") if k in d})
 
 
 @dataclass(frozen=True)

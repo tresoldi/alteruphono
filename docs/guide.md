@@ -4,24 +4,36 @@
 
 ## 1. Introduction
 
-AlteruPhono is a Python library for modeling phonological sound changes. It
-provides a complete pipeline for historical linguistics research: rule parsing,
-forward application (simulating language evolution), backward reconstruction,
-feature systems grounded in phonological theory, the comparative method, and
-prosodic analysis.
+AlteruPhono 2.0 is a C99-first library (with Python Stable-ABI, R, CLI, and
+WASM bindings) for modeling phonological sound changes. Backed by the
+`merkmal` feature-geometry engine, it provides a fast, formally sound pipeline
+for historical phonology: rule parsing, forward application, backward
+reconstruction, executable sound-law cascades with probabilities and
+uncertainty propagation, rule naturalness diagnostics, relative chronology
+inference, law induction from residue, and prosodic analysis.
 
-**What you can do with AlteruPhono:**
+*(Multi-language wordlist alignment, correspondence pooling, phylogeny, and
+Bayesian comparative reconstruction live in the sibling C99 library
+`historia`, which builds directly on `alteruphono` and `merkmal`.)*
 
-- Define sound change rules in standard SPE-style notation
-- Apply rules forward to simulate attested phonological changes
-- Apply rules backward to reconstruct proto-forms
-- Compare cognate sets across languages using Needleman-Wunsch alignment
-- Build phylogenetic trees from phonological distance matrices
-- Reconstruct proto-forms using majority vote, weighted parsimony, or Sankoff
+**What you can do with AlteruPhono 2.0:**
+
+- Define sound change rules in extended SPE-style notation (feature bundles,
+  non-local `...` contexts, syllable/stress/openness predicates, tones,
+  simultaneous push-chain laws, and morpheme boundaries)
+- Apply rules forward (~0.21 µs in C99) and backward (~1.01 µs) with exact
+  forward-verified soundness
+- Propagate optional/sporadic laws and uncertain polymorphic inputs through
+  cascades, obtaining exact posterior distributions and Shannon entropy
+- Recover vanished phonemes (such as PIE laryngeals or tonogenetic codas) and
+  fused morpheme boundaries via trace-licensed latent backward search
+- Diagnose rule naturalness, phonological telescoping, and uncertainty
+  (`diagnose_rule` / `ap_diagnose_rule`) with optional empirical `cms` models
+- Infer relative chronologies, audit cognate regularity, and induce missing
+  laws from residue
 - Syllabify sequences using the Sonority Sequencing Principle
-- Analyze rule ordering interactions (feeding, bleeding, counterfeeding, counterbleeding)
 
-**Requirements:** Python 3.12+, no external dependencies.
+**Requirements:** Python 3.12+ (for the Python package) or a C99 compiler + CMake.
 
 ```bash
 pip install alteruphono
@@ -148,11 +160,10 @@ AlteruPhono accepts rules in several equivalent formats:
 | `@1[+voiced]` | Back-ref with feature modifier | Voice the matched consonant |
 | `p\|b` | Choice (match either p or b) | `p\|b > f` |
 | `{p\|b}` | Correspondence set | `{p\|b} > {f\|v}` (p↔f, b↔v) |
-| `C+` | One or more consonants | `C+ > :null:` (delete cluster) |
-| `V?` | Zero or one vowel | Optional matching |
-| `_.onset` | The focus, in a syllable onset (2.0) | `C > @1[+voiced] / _.onset` |
-| `_.nucleus` | The focus, in a syllable nucleus (2.0) | |
-| `_.coda` | The focus, in a syllable coda (2.0) | `C > :null: / V _.coda` |
+| `C+`, `C*`, `V?` | Quantifiers: one-or-more, zero-or-more, zero-or-one | `C+ > :null:` (delete cluster) |
+| `...` | Non-local variable-span context (`!(#\|+)*`, does not cross boundaries) (2.0) | `k > ɣ / _ ... C[-voiced]` (Dahl's Law) |
+| `_.onset`, `_.nucleus`, `_.coda` | Focus in a syllable onset, nucleus, or coda (2.0) | `C > :null: / V _.coda` |
+| `_.open`, `_.closed`, `_.stressed`, `_.unstressed` | Open/closed or stressed/unstressed syllable predicate, combinable with dots (2.0) | `ɛ > j e / _.open.stressed` |
 | `[-voice]`, `C[+long]` | A feature bundle as a pattern (2.0) | `a > ʌ / _ C[-voice]` |
 | `ˈa`, `V[+stress]` | Stress, written on the vowel and matched as a feature (2.0) | `f > v / V[-stress] _` |
 | `á`, `a˥˩`, `a³¹`, `V[H]`, `V[tone_51]` | Tone, a feature of the vowel (2.0) | `V > @1[tone_35] / _ ʔ` |
@@ -211,11 +222,42 @@ as token k (with a modifier, that sound so modified):
 V C @2 > @1 @2              a t t a  →  a t a   (degemination)
 ```
 
-**The syllable position of the focus.** `_.onset`, `_.nucleus` or `_.coda`
-in place of `_` is the focus, required to stand in that position:
+**The syllable position and prosodic status of the focus.** `_.onset`,
+`_.nucleus`, `_.coda`, `_.open`, `_.closed`, `_.stressed`, and `_.unstressed`
+in place of `_` require the focus to stand in a syllable satisfying that
+predicate. Predicates can be dot-joined into compound conditions evaluated as
+a bitmask conjunction:
 
 ```text
-C > :null: / _.coda         p a s t a  →  p a t a
+C > :null: / _.coda             p a s t a    →  p a t a
+ɛ > j e / _.open.stressed       p ˈɛ d e     →  p j e d e    (open stressed syllable)
+                                p ˈɛ r d e   →  p ˈɛ r d e   (closed stressed syllable: untouched)
+V[-stressed] > ə / _.unstressed
+```
+
+**Non-local `...` contexts.** `...` stands for zero or more intervening
+non-boundary segments (`!(#|+)*`), allowing action-at-a-distance rules such
+as Dahl's Law (voicing dissimilation in Bantu), vowel harmony, and long-distance
+assimilation or dissimilation. It works in both forward and backward search
+without crossing word (`#`) or morpheme (`+`) boundaries:
+
+```text
+k > ɣ / _ ... C[-voiced]        k e k a  →  ɣ e k a    (Kikuyu Dahl's Law)
+                                k e g a  →  k e g a    (voiced following C: untouched)
+```
+
+Running `backward` (or `Cascade.antecedents`) on `ɣ e k a` recovers both
+`*ɣ e k a` and `*k e k a`.
+
+**Tonogenesis and register-split backward recovery.** Combining voiced-onset
+conditioning with tone-contour modifiers models Sino-Tibetan and Southeast
+Asian Yin/Yang tone splits, while trace-licensed latent backward recovers both
+earlier register tones and vanished tonogenetic codas (`*ʔ`, `*h`):
+
+```text
+V[+tone_55] > @1[+tone_21] / C[+voiced] _   # voiced onset lowers high tone (Yang register)
+V[-tone] > @1[+tone_35] / _ ʔ               # glottal coda induces rising tone
+ʔ > :null: / _ #                             # coda deletion (recovered via allow_latents=True)
 ```
 
 **Simultaneous laws.** In a `Cascade` (and a `Law`), rules separated by `;`
@@ -841,15 +883,20 @@ most matches first; `*` tries none last), `?` tries skip-first (0 matches, then 
 
 ### 5.5 Syllable Conditions
 
-Rules can be conditioned on syllable position:
+Rules can be conditioned on syllable position, openness, and stress — including
+dot-joined compounds such as `_.open.stressed`:
 
 ```python
 # Voice consonants only in onset position
 rule = parse_rule("C > @1[+voiced] / _.onset")
+
+# Italian open stressed syllable diphthongization
+rule = parse_rule("ɛ > j e / _.open.stressed")
 ```
 
-This requires building a syllable map from the sequence, which is done
-automatically when syllable conditions are present in a rule.
+This builds a syllable map from the sequence automatically whenever syllable
+predicates (`_.onset`, `_.nucleus`, `_.coda`, `_.open`, `_.closed`,
+`_.stressed`, `_.unstressed`) appear in a rule.
 
 ---
 
@@ -1014,7 +1061,74 @@ pie.antecedents("a k", allow_latents=True, max_latents=1).forms      # includes 
 cas.antecedents("r e p u t a", allow_latents=True, max_latents=1).forms  # recovers ("r", "e", "+", "p", "u", "t", "a")
 ```
 
-### 7.3 Law Induction from Residue
+### 7.3 Probabilistic, Optional, and Sporadic Laws & Uncertainty Propagation
+
+Regular sound laws (`prob=1.0`, the default) coexist in real language history
+with optional changes, sporadic changes, and competing dialectal strata (such
+as Sinitic literary *wen* vs. colloquial *bai* readings). A `Law` accepts
+`optional=True` (default `prob=0.5`), `sporadic=True` (default `prob=0.15`),
+or an explicit `prob` in `(0.0, 1.0]`:
+
+- `Cascade.derive_prob(form)` computes the **exact** discrete probability
+  distribution (`FormDistribution`) over derived outcomes, along with Shannon
+  entropy $H = -\sum p \log_2 p$ in bits (no Monte Carlo sampling noise).
+- `Cascade.derive_dist(inputs)` propagates an uncertain or polymorphic input
+  distribution `[(form, prior), ...]` through any deterministic or
+  probabilistic cascade.
+- `Cascade.antecedents_prob(reflex, allow_latents=...)` scores every
+  forward-verified antecedent by exact cascade likelihood
+  $P(\text{reflex} \mid \text{antecedent}, \text{cascade})$, returning
+  normalized posterior probabilities and reconstruction entropy
+  $H(\text{antecedent} \mid \text{reflex})$ in bits.
+
+```python
+from alteruphono.derivation import Cascade
+
+# Sinitic wen/bai optional labiodentalization (60% literary, 40% colloquial)
+cas = Cascade("Sinitic").add("p > f / _ u", id="wen-bai", optional=True, prob=0.6)
+
+dist = cas.derive_prob("p u")
+dist.probs       # {("f", "u"): 0.6, ("p", "u"): 0.4}
+dist.entropy     # 0.97095... bits
+
+# Propagate an uncertain philological input (70% *p u, 30% *b u)
+uncertain = cas.derive_dist([("p u", 0.7), ("b u", 0.3)])
+uncertain.probs  # {("f", "u"): 0.42, ("b", "u"): 0.30, ("p", "u"): 0.28}
+
+# Posterior-scored antecedents under a merger or optional law
+post = cas.antecedents_prob("f u")
+post.probs       # {("f", "u"): 0.625, ("p", "u"): 0.375}
+post.entropy     # 0.95443... bits
+```
+
+In C99 (`include/alteruphono.h`): `AP_LAW_OPTIONAL`, `AP_LAW_SPORADIC`,
+`ap_cascade_set_law_prob`, `ap_cascade_derive_prob`, `ap_cascade_derive_dist`,
+and `ap_cascade_antecedents_prob`.
+
+### 7.4 Rule Naturalness, Telescoping, and Uncertainty Diagnostics
+
+`diagnose_rule` (C99: `ap_diagnose_rule`; CLI: `alteruphono diagnose`; WASM:
+`alteruphono_diagnose_rule`) evaluates whether a proposed rule is a plausible
+single diachronic step or a likely telescoped multi-step shortcut, and reports
+both a calibrated probability and its binary Shannon entropy:
+
+```python
+from alteruphono import diagnose_rule
+
+d1 = diagnose_rule("p > b / V _ V")
+# d1["direction"] == +1, d1["likely_telescoped"] == False
+# d1["naturalness_prob"] ≈ 0.859, d1["uncertainty"] ≈ 0.587 bits
+
+d2 = diagnose_rule("p > h")
+# d2["likely_telescoped"] == True, d2["suggested_intermediate"] == "p > f > h"
+# d2["naturalness_prob"] ≈ 0.198, d2["uncertainty"] ≈ 0.718 bits
+```
+
+Passing an empirical `alteruphono.model.ChangeModel` (`model=...`, e.g. from a
+`cms` pack) applies a Bayesian logit update on top of the typological prior and
+populates `has_empirical`, `empirical_eta`, and `empirical_logprob`.
+
+### 7.5 Law Induction from Residue
 
 `alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade
 leaves unexplained (ROADMAP C3). The cognate sets are split, seeded, into
@@ -1262,9 +1376,10 @@ seq = parse_sequence("# a p t a #")
 result = forward(seq, rule)
 ```
 
-When a rule contains syllable conditions (`_.onset`, `_.nucleus`, `_.coda`),
-the engine automatically syllabifies the sequence and builds a position map
-before matching.
+When a rule contains syllable predicates (`_.onset`, `_.nucleus`, `_.coda`,
+`_.open`, `_.closed`, `_.stressed`, `_.unstressed`, or compounds like
+`_.open.stressed`), the engine automatically syllabifies the sequence and
+builds a syllable-attribute map before matching.
 
 ---
 
@@ -1343,8 +1458,9 @@ the sibling C99 library `historia` prior to 2.0.0.)*
 
 ## 10. Command-Line Interface
 
-AlteruPhono provides a CLI with 6 subcommands. All support `--json` for
-machine-readable output.
+AlteruPhono provides both a Python CLI (`alteruphono.cli`, 6 subcommands) and
+a standalone native C99 CLI (`build/alteruphono`, 10 subcommands). All commands
+support `--json` for machine-readable output.
 
 ### 10.1 Forward Application
 
@@ -1403,6 +1519,22 @@ alteruphono apply-file rules.tsv "# a p a #"
 The file can be plain text (one rule per line) or TSV format. Lines starting
 with `#` are treated as comments. In TSV format, the RULE column (second
 column) is used.
+
+### 10.7 Native C99 CLI Cascade & Diagnostic Subcommands
+
+The C99 `alteruphono` binary additionally exposes executable cascades,
+trace-licensed latent backward search, regularity checks, and rule diagnostics:
+
+```bash
+# Diagnose rule naturalness, telescoping, and uncertainty (optional cms model)
+alteruphono diagnose "p > h"
+alteruphono --json diagnose "p > b / V _ V" --model cms.pack
+
+# Run a cascade file step by step, search verified antecedents, or check residue
+alteruphono derive laws.txt "k e k a"
+alteruphono antecedents --latents 1 laws.txt "a k"
+alteruphono check laws.txt "l u p u" "l u b u"
+```
 
 ---
 

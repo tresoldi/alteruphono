@@ -57,6 +57,7 @@ static void print_usage(FILE *out)
         "  antecedents [--limit N] [--latents N] <file> <form>\n"
         "                                         Verified backward cascade search\n"
         "  check <rules-file> <proto> <attested>  Derive and align residue\n"
+        "  diagnose <rule> [--model <pack>]       Diagnose naturalness, telescoping & uncertainty\n"
         "  apply-file <rules-file> <sequence>     Apply rules from a file in order\n",
         out);
 }

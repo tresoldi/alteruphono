@@ -4,23 +4,29 @@ AlteruPhono applies sound-change rules written in standard notation
 (`p > b / V _ V`) forwards, to simulate change, and backwards, to propose
 proto-forms.
 
-**2.0 (in development on `master`)** implements AlteruPhono strictly as a
-C99 sound-change and derivation engine (`libalteruphono`,
-`include/alteruphono.h`) on the [merkmal](https://github.com/tresoldi/merkmal)
-1.0 feature library (`cc-by` profile by default), consumed by a thin C CLI
-(`alteruphono`), Python wrapper (`alteruphono`), R package (`r/`), and
-WebAssembly adapter (`web/`), with shared cross-binding golden checks
+**2.0.0** implements AlteruPhono strictly as a C99 sound-change and derivation
+engine (`libalteruphono`, `include/alteruphono.h`) on the
+[merkmal](https://github.com/tresoldi/merkmal) 1.0 feature library (`cc-by`
+profile by default), consumed by a thin C CLI (`alteruphono`), Python
+Stable-ABI wrapper (`alteruphono`), R package (`r/`), and WebAssembly adapter
+(`web/`), with shared cross-binding golden checks
 (`tests/golden/bindings.tsv`) and a `cms-catalogue-v1` consumer/replay bridge
 (`alteruphono.cms_bridge`). It covers forward application, verified backward
-search, trace-licensed latent backward (`ap_cascade_antecedents_latent` for
-vanished phonemes and fused morpheme boundaries), morpheme-boundary-blocked
-laws (`AP_LAW_BLOCK_MORPHEME`), cascade regularity audits, relative
-chronology, and residue law induction. Multi-language comparative-method
-reconstruction (extracted from `alteruphono.comparative`) now lives in the
-sibling C99 library `historia`. The design is
-[docs/v2/DESIGN.md](docs/v2/DESIGN.md); what has been checked, and how, is in
-[docs/v2/PARITY.md](docs/v2/PARITY.md). The last Python-only release is tagged
-`v1.0.0rc1-simultaneous`; use it to reproduce results made with 1.x.
+search, non-local `...` contexts and compound syllable/stress predicates
+(`_.open.stressed`), tonogenesis and register-split recovery, trace-licensed
+latent backward (`ap_cascade_antecedents_latent` for vanished phonemes and
+fused morpheme boundaries), morpheme-boundary-blocked laws
+(`AP_LAW_BLOCK_MORPHEME`), probabilistic/optional/sporadic cascades with exact
+distribution propagation and Shannon entropy (`ap_cascade_derive_prob`,
+`ap_cascade_derive_dist`, `ap_cascade_antecedents_prob`), rule naturalness,
+telescoping, and uncertainty diagnostics (`ap_diagnose_rule` / `diagnose_rule`),
+cascade regularity audits, relative chronology, and residue law induction.
+Multi-language comparative-method reconstruction (extracted from
+`alteruphono.comparative`) now lives in the sibling C99 library `historia`.
+The design is [docs/v2/DESIGN.md](docs/v2/DESIGN.md); what has been checked,
+and how, is in [docs/v2/PARITY.md](docs/v2/PARITY.md) and
+[docs/PAPER_EVAL.md](docs/PAPER_EVAL.md). The last Python-only release is
+tagged `v1.0.0rc1-simultaneous`; use it to reproduce results made with 1.x.
 
 ## What the results mean
 
@@ -54,11 +60,14 @@ sibling C99 library `historia`. The design is
 
 ## Documentation
 
-- **[Comprehensive Guide](docs/guide.md)** — Theory, tutorials, and a worked
-  Proto-Romance case study for grad students and researchers (written for 1.x;
-  the notation and Python API are unchanged)
-- **[API Reference](docs/api_reference.md)** — Signatures and brief descriptions
-  for all public modules (1.x)
+- **[Comprehensive Guide](docs/guide.md)** — Theory, tutorials, 2.0 notation,
+  probabilistic cascades, rule diagnostics, and a worked Proto-Romance case
+  study for grad students and researchers
+- **[API Reference](docs/api_reference.md)** — Signatures and descriptions
+  for all 2.0 public Python, C99, CLI, and WASM interfaces
+- **[Cross-Family Evaluation & Benchmarks](docs/PAPER_EVAL.md)** — Reproducible
+  throughput benchmarks and four-family typological validation (Oceanic,
+  Niger-Congo, Sino-Tibetan, Indo-European)
 - **[2.0 design](docs/v2/DESIGN.md)**, **[parity record](docs/v2/PARITY.md)**,
   the **[closing report](docs/v2/REPORT.md)**,
   and design notes for [merkmal](docs/v2/notes/merkmal.md),

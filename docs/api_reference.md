@@ -9,13 +9,15 @@ Signatures and brief descriptions for all public modules. See
 
 ```python
 from alteruphono import (
+    __version__, version_info,
     Sound, Boundary,
     SegmentToken, BoundaryToken, BackRefToken, EmptyToken,
     ChoiceToken, SetToken, FocusToken, QuantifiedToken,
     SyllableCondToken, NegationToken,
     Rule, MatchResult,
     parse_rule, parse_sequence, match_pattern,
-    forward, backward,
+    forward, backward, diagnose_rule,
+    watch_featureless, FeaturelessReport, FeaturelessWarning,
 )
 ```
 
@@ -46,8 +48,8 @@ from alteruphono import (
 | `ChoiceToken` | `choices: tuple[Token, ...]` | Alternatives (`p\|b`). |
 | `SetToken` | `choices: tuple[Token, ...]` | Correspondence set (`{p\|b}`). |
 | `FocusToken` | — | Focus position (`_`) in context. |
-| `QuantifiedToken` | `inner: Token`, `quantifier: str` | `C+` (one-or-more) or `V?` (optional). |
-| `SyllableCondToken` | `position: str` | `_.onset`, `_.nucleus`, `_.coda`. |
+| `QuantifiedToken` | `inner: Token`, `quantifier: str` | `C+` (one-or-more), `C*` (zero-or-more), `V?` (optional), or `...` (non-local variable-span `!(#\|+)*`). |
+| `SyllableCondToken` | `position: str` | Syllable/prosodic predicates: `_.onset`, `_.nucleus`, `_.coda`, `_.open`, `_.closed`, `_.stressed`, `_.unstressed`, or dot-joined compounds such as `_.open.stressed` / `_.closed.unstressed`. |
 | `NegationToken` | `inner: Token` | Negated match (`!V`, `!p\|b`). |
 
 **Type alias:** `Token = SegmentToken | BoundaryToken | BackRefToken | EmptyToken | ChoiceToken | SetToken | FocusToken | QuantifiedToken | SyllableCondToken | NegationToken`
@@ -120,7 +122,38 @@ def backward(
     system_name: str | None = None,
 ) -> list[Sequence]
 ```
-Reconstruct possible proto-forms from a daughter sequence and a rule. Returns a list of candidate sequences.
+Reconstruct possible proto-forms from a daughter sequence and a rule. Returns a list of candidate sequences. Supports non-local `...` contexts and restores explicit positive category constraints (such as register tones in Yin/Yang splits) during inversion.
+
+---
+
+## `alteruphono.diagnose_rule` (C99: `ap_diagnose_rule`, WASM: `alteruphono_diagnose_rule`)
+
+```python
+def diagnose_rule(
+    rule: str,
+    *,
+    model: object | None = None,
+) -> dict[str, object]
+```
+Diagnose a sound-change rule's phonological naturalness, telescoping, and epistemic uncertainty. Evaluates `merkmal` feature geometry distance, feature delta, typological directionality, and multi-step telescoping heuristics, and optionally applies a Bayesian logit update using a loaded `alteruphono.model.ChangeModel` (e.g., exported from `cms`).
+
+Returned dictionary keys:
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `valid` | `bool` | Whether the rule parses cleanly. |
+| `is_deletion` / `is_insertion` / `is_class_rule` / `has_context` | `bool` | Structural rule flags. |
+| `feature_delta` | `int` | Count of differing phonological features between source and target. |
+| `merkmal_distance` | `float \| None` | `merkmal` phonological distance in `[0, 1]`, or `None` if inapplicable. |
+| `direction` | `int` | `+1` typologically natural (e.g., lenition, palatalization, debuccalization), `-1` unnatural, `0` neutral. |
+| `likely_telescoped` | `bool` | `True` when the change likely compresses multiple diachronic steps. |
+| `naturalness_prob` | `float` | Calibrated $P(\text{natural single-step}) \in (0, 1)$. |
+| `uncertainty` | `float` | Binary Shannon entropy $H(P) \in [0, 1]$ bits. |
+| `has_empirical` | `bool` | `True` when `model` scored this rule. |
+| `empirical_eta` / `empirical_logprob` | `float` | Empirical linear predictor and log-probability from `ap_model`. |
+| `source_seg` / `target_seg` | `str` | Primary source/target segments analyzed. |
+| `suggested_intermediate` | `str` | Suggested intermediate path for telescoped rules (e.g. `"p > f > h"`, `"k > tʃ > s"`), or `""`. |
+| `summary` | `str` | Human-readable one-line diagnosis. |
 
 ---
 
@@ -349,7 +382,23 @@ class Law:
     note: str = ""
     only: tuple[str, ...] = ()
     unless: tuple[str, ...] = ()
-    block_morpheme: bool = False  # AP_LAW_BLOCK_MORPHEME: "+" blocks matches and splits syllables
+    block_morpheme: bool = False  # AP_LAW_BLOCK_MORPHEME (0x1): "+" blocks matches and splits syllables
+    optional: bool = False        # AP_LAW_OPTIONAL (0x2): branches apply (prob) vs skip (1 - prob); default prob=0.5
+    sporadic: bool = False        # AP_LAW_SPORADIC (0x4): sporadic application; default prob=0.15
+    prob: float | None = None     # Per-law application probability in (0.0, 1.0] (C: ap_cascade_set_law_prob)
+
+@dataclass(frozen=True)
+class FormDistribution:
+    """Exact probability distribution over forms with Shannon entropy (bits)."""
+    entries: tuple[tuple[tuple[str, ...], float, float], ...]  # (segments, prob, log_prob) sorted descending
+    entropy: float        # Shannon entropy H = -sum p log2 p (bits)
+    total_mass: float = 1.0
+    complete: bool = True
+
+    @property
+    def probs(self) -> dict[tuple[str, ...], float]: ...
+    @property
+    def map_form(self) -> tuple[str, ...] | None: ...
 
 @dataclass
 class Cascade:
@@ -360,6 +409,20 @@ class Cascade:
 
     def add(self, rule: str | Law, **meta) -> "Cascade": ...
     def derive(self, form: str | Iterable[str], tags: str | Iterable[str] = ()) -> Derivation: ...
+    def derive_prob(
+        self,
+        form: str | Iterable[str],
+        tags: str | Iterable[str] = (),
+        *,
+        max_states: int = 256,
+    ) -> FormDistribution: ...
+    def derive_dist(
+        self,
+        inputs: Iterable[tuple[str | Iterable[str], float]],
+        tags: str | Iterable[str] = (),
+        *,
+        max_states: int = 256,
+    ) -> FormDistribution: ...
     def antecedents(
         self,
         reflex: str | Iterable[str],
@@ -369,7 +432,18 @@ class Cascade:
         allow_latents: bool = False,
         max_latents: int = 2,
     ) -> Antecedents: ...
+    def antecedents_prob(
+        self,
+        reflex: str | Iterable[str],
+        limit: int = 1000,
+        tags: str | Iterable[str] = (),
+        *,
+        allow_latents: bool = False,
+        max_latents: int = 2,
+    ) -> FormDistribution: ...
 ```
+
+C99 equivalents in `include/alteruphono.h`: `AP_LAW_BLOCK_MORPHEME`, `AP_LAW_OPTIONAL`, `AP_LAW_SPORADIC`, `ap_cascade_set_law_prob`, `ap_cascade_law_prob`, `ap_form_dist`, `ap_cascade_derive_prob`, `ap_cascade_derive_dist`, `ap_cascade_antecedents_latent`, and `ap_cascade_antecedents_prob`.
 
 ```python
 def check(proto, cascade: Cascade, attested, tags=()) -> Check: ...
@@ -437,10 +511,13 @@ All loaders are `@cache`-decorated (loaded once per process).
 
 ---
 
-## `alteruphono.cli`
+## `alteruphono.cli` and Native C99 CLI
 
 ```python
 def main(argv: list[str] | None = None) -> int
 ```
 
-Subcommands: `forward`, `backward`, `features`, `systems`, `validate`, `apply-file`. All support `--json`.
+Python CLI subcommands: `forward`, `backward`, `features`, `systems`, `validate`, `apply-file`.
+
+Native C99 CLI (`build/alteruphono`, `tools/alteruphono_cli.c`) adds cascade and diagnostic subcommands:
+`derive <rules-file> <form>`, `antecedents [--limit N] [--latents N] <rules-file> <form>`, `check <rules-file> <proto> <attested>`, and `diagnose <rule> [--model <pack>]`. All subcommands support `--json`.

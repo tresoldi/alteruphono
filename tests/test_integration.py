@@ -24,7 +24,8 @@ class TestTSVSoundChanges:
     """Test forward application against sound_changes.tsv test cases."""
 
     @pytest.fixture(scope="class")
-    def rules(self) -> list[dict[str, str]]:
+    @classmethod
+    def rules(cls) -> list[dict[str, str]]:
         return load_sound_changes()
 
     def test_rules_loaded(self, rules: list[dict[str, str]]) -> None:
