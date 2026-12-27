@@ -10,6 +10,17 @@ from alteruphono._core import (
     version_info,
     watch_featureless,
 )
+from alteruphono import _core as _ap_core
+
+
+def diagnose_rule(rule: str, *, model: object | None = None) -> dict[str, object]:
+    """Diagnose a sound-change rule's naturalness, telescoping, and uncertainty.
+
+    Optionally accepts a loaded ``alteruphono.model.ChangeModel`` (e.g. from a
+    ``cms`` pack) to Bayesian-update the typological prior with empirical rates.
+    """
+    mcap = getattr(model, "_handle", model) if model is not None else None
+    return dict(_ap_core._native.diagnose_rule(_ap_core.context(), rule, mcap))
 from alteruphono.backward import backward
 from alteruphono.forward import forward
 from alteruphono.match import match_pattern
@@ -57,6 +68,7 @@ __all__ = [
     "match_pattern",
     "forward",
     "backward",
+    "diagnose_rule",
     # Diagnostics
     "watch_featureless",
     "FeaturelessReport",

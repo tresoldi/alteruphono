@@ -8,6 +8,7 @@ OBJECTS = \
 	alteruphono/chronology.o \
 	alteruphono/context.o \
 	alteruphono/derivation.o \
+	alteruphono/diagnose.o \
 	alteruphono/forward.o \
 	alteruphono/induction.o \
 	alteruphono/match.o \

@@ -19,6 +19,7 @@ extern char *alteruphono_antecedents_latent(const char *rules_text, const char *
 extern char *alteruphono_check(const char *rules_text, const char *proto, const char *attested);
 extern char *alteruphono_replay_window(const char *rule_text, const char *input_tokens,
                                        const char *expected_tokens);
+extern char *alteruphono_diagnose_rule(const char *rule_text);
 
 int main(void)
 {
@@ -79,6 +80,11 @@ int main(void)
     s = alteruphono_replay_window("k t > tː", "# o k t o #", "# o tː o #");
     assert(s != NULL && strstr(s, "\"matches_expected\":true") != NULL
            && strstr(s, "\"full_word_derivation\":false") != NULL);
+    alteruphono_free(s);
+
+    s = alteruphono_diagnose_rule("p > h");
+    assert(s != NULL && strstr(s, "\"ok\":true") != NULL
+           && strstr(s, "\"likely_telescoped\":true") != NULL);
     alteruphono_free(s);
 
     printf("test_wasm_adapter: OK\n");

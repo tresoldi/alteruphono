@@ -2025,6 +2025,53 @@ fail:
     return ret;
 }
 
+/* diagnose_rule(ctx, rule_text[, model]) -> dict */
+static PyObject *diagnose_rule_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap;
+    const char *rule_text;
+    PyObject *mcap = Py_None;
+    native_ctx *n;
+    ap_model *mod = NULL;
+    ap_rule_diagnosis d;
+    ap_status st;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "Os|O", &cap, &rule_text, &mcap) || (n = get_ctx(cap)) == NULL) {
+        return NULL;
+    }
+    if (mcap != Py_None) {
+        mod = (ap_model *)PyCapsule_GetPointer(mcap, MODEL_NAME);
+        if (mod == NULL) {
+            return NULL;
+        }
+    }
+    st = ap_diagnose_rule(n->ctx, rule_text, mod, &d);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    return Py_BuildValue(
+        "{s:O,s:O,s:O,s:O,s:O,s:n,s:N,s:i,s:O,s:d,s:d,s:O,s:d,s:d,s:s,s:s,s:s,s:s}",
+        "valid", d.valid ? Py_True : Py_False,
+        "is_deletion", d.is_deletion ? Py_True : Py_False,
+        "is_insertion", d.is_insertion ? Py_True : Py_False,
+        "is_class_rule", d.is_class_rule ? Py_True : Py_False,
+        "has_context", d.has_context ? Py_True : Py_False,
+        "feature_delta", (Py_ssize_t)d.feature_delta,
+        "merkmal_distance", d.merkmal_distance >= 0.0 ? PyFloat_FromDouble(d.merkmal_distance) : (Py_INCREF(Py_None), Py_None),
+        "direction", d.direction,
+        "likely_telescoped", d.likely_telescoped ? Py_True : Py_False,
+        "naturalness_prob", d.naturalness_prob,
+        "uncertainty", d.uncertainty,
+        "has_empirical", d.has_empirical ? Py_True : Py_False,
+        "empirical_eta", d.empirical_eta,
+        "empirical_logprob", d.empirical_logprob,
+        "source_seg", d.source_seg,
+        "target_seg", d.target_seg,
+        "suggested_intermediate", d.suggested_intermediate,
+        "summary", d.summary);
+}
+
 /* featureless_tested(ctx) -> [id] */
 static PyObject *featureless_tested(PyObject *self, PyObject *args)
 {
@@ -2076,6 +2123,8 @@ static PyMethodDef methods[] = {
     { "model_eta", model_eta, METH_VARARGS, "model_eta(ctx, model, s, left, right, candidates[, offset]) -> [eta]" },
     { "model_logprob", model_logprob, METH_VARARGS,
       "model_logprob(ctx, model, s, left, right, candidates[, offset]) -> [log p]" },
+    { "diagnose_rule", diagnose_rule_py, METH_VARARGS,
+      "diagnose_rule(ctx, rule[, model]) -> dict" },
     { "watch_featureless", watch_featureless, METH_VARARGS, "watch_featureless(ctx, on) -> None" },
     { "featureless_tested", featureless_tested, METH_VARARGS, "featureless_tested(ctx) -> [id]" },
     { "version", version, METH_NOARGS, "version() -> (version, abi)" },

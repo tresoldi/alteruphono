@@ -87,6 +87,7 @@ add_library(alteruphono
     src/prosody.c
     src/induction.c
     src/chronology.c
+    src/diagnose.c
     src/generated/compat1x.c
 )
 add_library(alteruphono::alteruphono ALIAS alteruphono)
@@ -132,7 +133,7 @@ endif()
 
 if(AP_BUILD_TESTS)
     include(CTest)
-    foreach(t context parser forward backward catalogue model derivation induction chronology latents_morphology nonlocal_syllable_tone)
+    foreach(t context parser forward backward catalogue model derivation induction chronology latents_morphology nonlocal_syllable_tone diagnose)
         add_executable(test_${t} tests/c/test_${t}.c)
         target_link_libraries(test_${t} PRIVATE alteruphono)
         target_compile_options(test_${t} PRIVATE -UNDEBUG)

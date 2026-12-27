@@ -604,6 +604,38 @@ AP_API ap_status ap_model_logprob(
     ap_model *model, ap_context *context, const char *source, const char *left, const char *right,
     const char *const *candidates, size_t count, double branch_offset, double *logp);
 
+/* ---- rule naturalness, telescoping, and uncertainty diagnostics ------------
+ *
+ * Evaluates a sound-change rule against merkmal feature geometry, typological
+ * directionality, telescoping heuristics, and (optionally) an empirical
+ * ap_model (e.g. exported from cms). Always reports both a calibrated
+ * naturalness probability and explicit binary entropy uncertainty in [0, 1]. */
+
+typedef struct ap_rule_diagnosis {
+    int valid;
+    int is_deletion;
+    int is_insertion;
+    int is_class_rule;
+    int has_context;
+    size_t feature_delta;
+    double merkmal_distance;          /* [0, 1], or -1.0 when not applicable */
+    int direction;                    /* +1 natural, -1 unnatural, 0 neutral */
+    int likely_telescoped;            /* 1 if likely multi-step telescoped change */
+    double naturalness_prob;          /* calibrated P(natural single-step) in (0, 1) */
+    double uncertainty;               /* binary entropy H(P) in [0, 1] bits */
+    int has_empirical;                /* 1 when optional_model scored this rule */
+    double empirical_eta;             /* ap_model_eta(dst | src, L, R) */
+    double empirical_logprob;         /* ap_model_logprob(dst | src, L, R) */
+    char source_seg[32];
+    char target_seg[32];
+    char suggested_intermediate[96];
+    char summary[256];
+} ap_rule_diagnosis;
+
+AP_API ap_status ap_diagnose_rule(
+    ap_context *context, const char *rule_text, ap_model *optional_model,
+    ap_rule_diagnosis *out);
+
 /* ---- cascade audit and relative chronology (ROADMAP C1, C2) ----------------
  *
  * ap_cascade_audit evaluates every entry of a reflex table through a cascade,

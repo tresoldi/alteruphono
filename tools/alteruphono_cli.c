@@ -632,6 +632,80 @@ int main(int argc, char **argv)
             free(a);
             ap_cascade_free(cas);
         }
+    } else if (strcmp(cmd, "diagnose") == 0) {
+        if (argi >= argc) {
+            fprintf(stderr, "alteruphono diagnose: expected <rule> [--model <pack>]\n");
+            exit_code = 2;
+        } else {
+            const char *rule_s = argv[argi];
+            const char *model_path = NULL;
+            ap_model *mod = NULL;
+            ap_rule_diagnosis rd;
+            ap_status st = AP_OK;
+            int k;
+            for (k = argi + 1; k < argc; k++) {
+                if (strcmp(argv[k], "--model") == 0 && k + 1 < argc) {
+                    model_path = argv[++k];
+                }
+            }
+            if (model_path != NULL) {
+                FILE *mf = fopen(model_path, "rb");
+                if (mf == NULL) {
+                    fprintf(stderr, "alteruphono diagnose: cannot open model %s\n", model_path);
+                    st = AP_ERR_INVALID_ARGUMENT;
+                } else {
+                    char *buf = NULL;
+                    long sz;
+                    fseek(mf, 0, SEEK_END);
+                    sz = ftell(mf);
+                    fseek(mf, 0, SEEK_SET);
+                    if (sz > 0) {
+                        buf = (char *)malloc((size_t)sz + 1);
+                        if (buf != NULL && fread(buf, 1, (size_t)sz, mf) == (size_t)sz) {
+                            buf[sz] = '\0';
+                            st = ap_model_load(ctx, buf, (size_t)sz, &mod, &diag);
+                        } else {
+                            st = AP_ERR_OOM;
+                        }
+                        free(buf);
+                    }
+                    fclose(mf);
+                }
+            }
+            if (st == AP_OK) {
+                st = ap_diagnose_rule(ctx, rule_s, mod, &rd);
+            }
+            if (st != AP_OK) {
+                fprintf(stderr, "alteruphono diagnose: %s\n",
+                        diag.message[0] ? diag.message : ap_status_string(st));
+                exit_code = 1;
+            } else if (json) {
+                printf("{\"valid\":%s,\"source_seg\":", rd.valid ? "true" : "false");
+                print_json_str(rd.source_seg);
+                printf(",\"target_seg\":");
+                print_json_str(rd.target_seg);
+                printf(",\"feature_delta\":%zu,\"merkmal_distance\":", rd.feature_delta);
+                if (rd.merkmal_distance >= 0.0) printf("%.4f", rd.merkmal_distance);
+                else fputs("null", stdout);
+                printf(",\"direction\":%d,\"likely_telescoped\":%s,"
+                       "\"naturalness_prob\":%.4f,\"uncertainty\":%.4f,"
+                       "\"has_empirical\":%s,\"empirical_eta\":%.4f,"
+                       "\"suggested_intermediate\":",
+                       rd.direction, rd.likely_telescoped ? "true" : "false",
+                       rd.naturalness_prob, rd.uncertainty,
+                       rd.has_empirical ? "true" : "false", rd.empirical_eta);
+                print_json_str(rd.suggested_intermediate);
+                printf(",\"summary\":");
+                print_json_str(rd.summary);
+                fputs("}\n", stdout);
+            } else {
+                printf("%s\n", rd.summary);
+                if (rd.suggested_intermediate[0] != '\0') {
+                    printf("  suggested intermediate: %s\n", rd.suggested_intermediate);
+                }
+            }
+            ap_model_free(mod);
+        }
     } else {
         fprintf(stderr, "alteruphono: unknown command %s\n", cmd);
         print_usage(stderr);

@@ -40,6 +40,7 @@ EMSCRIPTEN_KEEPALIVE char *alteruphono_check(const char *rules_text, const char 
 EMSCRIPTEN_KEEPALIVE char *alteruphono_replay_window(const char *rule_text,
                                                      const char *input_tokens,
                                                      const char *expected_tokens);
+EMSCRIPTEN_KEEPALIVE char *alteruphono_diagnose_rule(const char *rule_text);
 
 /* ---- growable JSON buffer ----------------------------------------------- */
 
@@ -748,5 +749,35 @@ EMSCRIPTEN_KEEPALIVE char *alteruphono_replay_window(const char *rule_text,
     jb_printf(&b, ",\"matches_expected\":%s,\"full_word_derivation\":false}",
               matches ? "true" : "false");
     ap_free(rendered);
+    return jb_finish(&b);
+}
+
+EMSCRIPTEN_KEEPALIVE char *alteruphono_diagnose_rule(const char *rule_text)
+{
+    ap_context *ctx = get_ctx();
+    ap_rule_diagnosis rd;
+    ap_status st;
+    jbuf b;
+
+    if (ctx == NULL) {
+        return jb_error("init", "engine init failed");
+    }
+    st = ap_diagnose_rule(ctx, rule_text != NULL ? rule_text : "", NULL, &rd);
+    if (st != AP_OK) {
+        return jb_error(ap_status_string(st), ap_status_string(st));
+    }
+    jb_init(&b);
+    jb_puts(&b, "{\"ok\":true,\"source_seg\":");
+    jb_str(&b, rd.source_seg);
+    jb_puts(&b, ",\"target_seg\":");
+    jb_str(&b, rd.target_seg);
+    jb_printf(&b, ",\"feature_delta\":%zu,\"direction\":%d,\"likely_telescoped\":%s,"
+                  "\"naturalness_prob\":%.4f,\"uncertainty\":%.4f,\"suggested_intermediate\":",
+              rd.feature_delta, rd.direction, rd.likely_telescoped ? "true" : "false",
+              rd.naturalness_prob, rd.uncertainty);
+    jb_str(&b, rd.suggested_intermediate);
+    jb_puts(&b, ",\"summary\":");
+    jb_str(&b, rd.summary);
+    jb_putc(&b, '}');
     return jb_finish(&b);
 }
