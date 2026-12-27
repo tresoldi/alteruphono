@@ -146,6 +146,9 @@ class Law:
     only: tuple[str, ...] = ()
     unless: tuple[str, ...] = ()
     block_morpheme: bool = False
+    optional: bool = False
+    sporadic: bool = False
+    prob: float | None = None
 
     def __post_init__(self) -> None:
         for name in ("only", "unless"):
@@ -154,6 +157,13 @@ class Law:
             if any(not isinstance(t, str) or not t for t in tags):
                 raise ValueError(f"{name}: tags are non-empty strings")
             object.__setattr__(self, name, tags)
+        if self.prob is None:
+            p = 0.15 if self.sporadic else (0.5 if self.optional else 1.0)
+            object.__setattr__(self, "prob", p)
+        elif not (0.0 < float(self.prob) <= 1.0):
+            raise ValueError("prob must be in (0.0, 1.0]")
+        else:
+            object.__setattr__(self, "prob", float(self.prob))
         # fail early, with the parser's diagnosis; a law can stand for
         # several rules applied simultaneously (see ``rules``)
         parsed = tuple(parse_rule(r) for r in _core._native.law_split(self.rule))
@@ -260,6 +270,27 @@ class Derivation:
 
 
 @dataclass(frozen=True)
+class FormDistribution:
+    """Probability distribution over phonological forms with Shannon entropy (bits)."""
+
+    entries: tuple[tuple[tuple[str, ...], float, float], ...]
+    entropy: float
+    total_mass: float = 1.0
+    complete: bool = True
+
+    @property
+    def probs(self) -> dict[tuple[str, ...], float]:
+        return {f: p for f, p, _lp in self.entries}
+
+    @property
+    def map_form(self) -> tuple[str, ...] | None:
+        return self.entries[0][0] if self.entries else None
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
+@dataclass(frozen=True)
 class Antecedents:
     """Every form the cascade maps onto ``reflex``, verified by derivation.
 
@@ -309,9 +340,22 @@ class Cascade:
         return iter(self.laws)
 
     def _native(self):
-        key = tuple((law.rule, law.id, law.source, law.locus, law.note, law.only, law.unless,
-                     1 if law.block_morpheme else 0)
-                    for law in self.laws)
+        key = tuple(
+            (
+                law.rule,
+                law.id,
+                law.source,
+                law.locus,
+                law.note,
+                law.only,
+                law.unless,
+                (1 if law.block_morpheme else 0)
+                | (2 if law.optional else 0)
+                | (4 if law.sporadic else 0),
+                float(law.prob if law.prob is not None else 1.0),
+            )
+            for law in self.laws
+        )
         cached = self.__dict__.get("_native_cache")
         if cached is None or cached[0] != key or cached[1] != (self.name, self.max_onset):
             handle = _core._native.cascade_new(_core.context(), self.name, list(key), self.max_onset or 0)
@@ -330,6 +374,72 @@ class Cascade:
         tags = _tags(tags)
         stages = _core._native.cascade_derive(_core.context(), self._native(), _ids(_split(form)), tags)
         return self._derivation(stages, tags)
+
+    def derive_prob(
+        self,
+        form: str | Iterable[str],
+        tags: str | Iterable[str] = (),
+        *,
+        max_states: int = 256,
+    ) -> FormDistribution:
+        """Propagate ``form`` through optional/sporadic/probabilistic laws, returning
+        an exact posterior distribution over output forms and Shannon entropy (bits)."""
+        tags = _tags(tags)
+        items, ent, mass = _core._native.cascade_derive_prob(
+            _core.context(), self._native(), _ids(_split(form)), tags, int(max_states)
+        )
+        return FormDistribution(
+            entries=tuple((_graphemes(ids), float(p), float(lp)) for ids, p, lp in items),
+            entropy=float(ent),
+            total_mass=float(mass),
+        )
+
+    def derive_dist(
+        self,
+        inputs: Iterable[tuple[str | Iterable[str], float]],
+        tags: str | Iterable[str] = (),
+        *,
+        max_states: int = 256,
+    ) -> FormDistribution:
+        """Propagate an uncertain/polymorphic input distribution ``[(form, prior), ...]``
+        through a deterministic or probabilistic cascade."""
+        tags = _tags(tags)
+        encoded = [(_ids(_split(f)), float(pr)) for f, pr in inputs]
+        items, ent, mass = _core._native.cascade_derive_dist(
+            _core.context(), self._native(), encoded, tags, int(max_states)
+        )
+        return FormDistribution(
+            entries=tuple((_graphemes(ids), float(p), float(lp)) for ids, p, lp in items),
+            entropy=float(ent),
+            total_mass=float(mass),
+        )
+
+    def antecedents_prob(
+        self,
+        reflex: str | Iterable[str],
+        limit: int = 1000,
+        tags: str | Iterable[str] = (),
+        *,
+        allow_latents: bool = False,
+        max_latents: int = 2,
+    ) -> FormDistribution:
+        """Return forward-verified antecedents scored by exact cascade likelihood
+        P(reflex | antecedent, cascade), normalized to posterior probabilities
+        with Shannon entropy H(antecedent | reflex) in bits."""
+        if limit < 1:
+            raise ValueError("limit must be at least 1")
+        tags = _tags(tags)
+        target = _split(reflex)
+        lat = max_latents if allow_latents else 0
+        items, ent, complete = _core._native.cascade_antecedents_prob(
+            _core.context(), self._native(), _ids(target), int(limit), tags, int(lat)
+        )
+        return FormDistribution(
+            entries=tuple((_graphemes(ids), float(p), float(lp)) for ids, p, lp in items),
+            entropy=float(ent),
+            total_mass=1.0,
+            complete=bool(complete),
+        )
 
     def antecedents(self, reflex: str | Iterable[str], limit: int = 1000,
                     tags: str | Iterable[str] = (), *, allow_latents: bool = False,

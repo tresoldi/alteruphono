@@ -294,11 +294,19 @@ AP_API ap_status ap_cascade_set_law_tags(
     const char *const *except, size_t except_count);
 /* Law flags (ap_cascade_set_law_flags):
  * AP_LAW_BLOCK_MORPHEME: the law treats "+" as an opaque morpheme boundary
- * rather than seeing through it (tautomorphemic / boundary-blocked change). */
+ * rather than seeing through it (tautomorphemic / boundary-blocked change).
+ * AP_LAW_OPTIONAL: variable/optional rule (e.g. dialectal variation or lexical
+ * diffusion); defaults to prob=0.5 when prob is still 1.0.
+ * AP_LAW_SPORADIC: sporadic change (metathesis, dissimilation, haplology);
+ * defaults to prob=0.15 when prob is still 1.0. */
 #define AP_LAW_BLOCK_MORPHEME 1u
+#define AP_LAW_OPTIONAL       2u
+#define AP_LAW_SPORADIC       4u
 
 AP_API ap_status ap_cascade_set_law_flags(ap_cascade *cascade, size_t index, unsigned int flags);
 AP_API ap_status ap_cascade_law_flags(const ap_cascade *cascade, size_t index, unsigned int *flags);
+AP_API ap_status ap_cascade_set_law_prob(ap_cascade *cascade, size_t index, double prob);
+AP_API ap_status ap_cascade_law_prob(const ap_cascade *cascade, size_t index, double *prob);
 /* Borrowed, valid until the law's tags are set again or the cascade freed. */
 AP_API ap_status ap_cascade_law_tags(
     const ap_cascade *cascade, size_t index, const char *const **only, size_t *only_count,
@@ -343,6 +351,43 @@ AP_API ap_status ap_cascade_antecedents_latent(
     ap_context *context, const ap_cascade *cascade,
     const ap_seg *reflex, size_t length, const char *const *tags, size_t tag_count,
     size_t max_latents, size_t limit, ap_candidates **out, int *complete);
+
+/* ---- probabilistic forward distributions & posterior-scored antecedents ----
+ *
+ * Propagates single forms or uncertain polymorphic input distributions through
+ * cascades containing optional/sporadic/probabilistic laws (prob in (0, 1]),
+ * and scores forward-verified antecedents by exact cascade likelihood
+ * P(reflex | antecedent, cascade), returning normalized posteriors and
+ * Shannon entropy H = -sum p log2 p (bits). */
+
+typedef struct ap_form_dist ap_form_dist;
+
+AP_API void ap_form_dist_free(ap_form_dist *dist);
+AP_API size_t ap_form_dist_count(const ap_form_dist *dist);
+AP_API ap_status ap_form_dist_get(
+    const ap_form_dist *dist, size_t index,
+    const ap_seg **form, size_t *length, double *prob, double *log_prob);
+AP_API double ap_form_dist_entropy(const ap_form_dist *dist);
+AP_API double ap_form_dist_total_mass(const ap_form_dist *dist);
+
+AP_API ap_status ap_cascade_derive_prob(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *form, size_t length,
+    const char *const *tags, size_t tag_count,
+    size_t max_states, ap_form_dist **out);
+
+AP_API ap_status ap_cascade_derive_dist(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *const *forms, const size_t *lengths, const double *priors, size_t form_count,
+    const char *const *tags, size_t tag_count,
+    size_t max_states, ap_form_dist **out);
+
+AP_API ap_status ap_cascade_antecedents_prob(
+    ap_context *context, const ap_cascade *cascade,
+    const ap_seg *reflex, size_t length,
+    const char *const *tags, size_t tag_count,
+    size_t max_latents, size_t limit,
+    ap_form_dist **out, int *complete);
 
 AP_API ap_status ap_cascade_check(
     ap_context *context, const ap_cascade *cascade,

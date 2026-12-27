@@ -985,9 +985,10 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
         if (t == NULL) {
             goto fail;
         }
-        if (!PyTuple_Check(t) || (PyTuple_Size(t) != 5 && PyTuple_Size(t) != 7 && PyTuple_Size(t) != 8)) {
+        if (!PyTuple_Check(t) || (PyTuple_Size(t) != 5 && PyTuple_Size(t) != 7
+                                  && PyTuple_Size(t) != 8 && PyTuple_Size(t) != 9)) {
             Py_DECREF(t);
-            PyErr_SetString(PyExc_TypeError, "a law is (rule, id, source, locus, note[, only, unless[, flags]])");
+            PyErr_SetString(PyExc_TypeError, "a law is (rule, id, source, locus, note[, only, unless[, flags[, prob]]])");
             goto fail;
         }
         for (k = 0; k < 5; k++) {
@@ -1016,7 +1017,7 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
                 goto fail;
             }
         }
-        if (st == AP_OK && PyTuple_Size(t) == 8) {
+        if (st == AP_OK && PyTuple_Size(t) >= 8) {
             unsigned long fl = PyLong_AsUnsignedLong(PyTuple_GetItem(t, 7));
             if (fl == (unsigned long)-1 && PyErr_Occurred()) {
                 Py_DECREF(t);
@@ -1029,6 +1030,19 @@ static PyObject *cascade_new(PyObject *self, PyObject *args)
                     raise_status(st, NULL, NULL);
                     goto fail;
                 }
+            }
+        }
+        if (PyTuple_Size(t) >= 9) {
+            double pr = PyFloat_AsDouble(PyTuple_GetItem(t, 8));
+            if (pr == -1.0 && PyErr_Occurred()) {
+                Py_DECREF(t);
+                goto fail;
+            }
+            st = ap_cascade_set_law_prob(c, (size_t)i, pr);
+            if (st != AP_OK) {
+                Py_DECREF(t);
+                raise_status(st, NULL, NULL);
+                goto fail;
             }
         }
         Py_DECREF(t);
@@ -2025,6 +2039,193 @@ fail:
     return ret;
 }
 
+static PyObject *form_dist_to_py(const ap_form_dist *d, int include_complete, int complete)
+{
+    size_t i, n = ap_form_dist_count(d);
+    PyObject *items = PyList_New((Py_ssize_t)n);
+    if (items == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < n; i++) {
+        const ap_seg *s = NULL;
+        size_t sl = 0;
+        double pr = 0.0, lp = 0.0;
+        PyObject *ids, *tup;
+        ap_form_dist_get(d, i, &s, &sl, &pr, &lp);
+        ids = ids_to_list(s, sl);
+        if (ids == NULL) {
+            Py_DECREF(items);
+            return NULL;
+        }
+        tup = Py_BuildValue("(Ndd)", ids, pr, lp);
+        if (tup == NULL) {
+            Py_DECREF(items);
+            return NULL;
+        }
+        PyList_SetItem(items, (Py_ssize_t)i, tup);
+    }
+    if (include_complete) {
+        return Py_BuildValue("(NdO)", items, ap_form_dist_entropy(d),
+                             complete ? Py_True : Py_False);
+    }
+    return Py_BuildValue("(Ndd)", items, ap_form_dist_entropy(d), ap_form_dist_total_mass(d));
+}
+
+/* cascade_derive_prob(ctx, cascade, ids[, tags, max_states]) -> ([(ids, p, logp)], H, mass) */
+static PyObject *cascade_derive_prob_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *seq, *tags = NULL;
+    Py_ssize_t max_states = 256;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_seg *in;
+    size_t len = 0, nt = 0;
+    const char **tv;
+    ap_form_dist *d = NULL;
+    ap_status st;
+    PyObject *ret;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO|On", &cap, &ccap, &seq, &tags, &max_states)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL
+        || (tv = str_array(tags, &nt)) == NULL) {
+        return NULL;
+    }
+    if ((in = list_to_ids(seq, &len)) == NULL) {
+        free((void *)tv);
+        return NULL;
+    }
+    st = ap_cascade_derive_prob(n->ctx, c, in, len, tv, nt,
+                                max_states > 0 ? (size_t)max_states : 256, &d);
+    free((void *)tv);
+    free(in);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, NULL);
+    }
+    ret = form_dist_to_py(d, 0, 1);
+    ap_form_dist_free(d);
+    return ret;
+}
+
+/* cascade_derive_dist(ctx, cascade, [(ids, prior), ...][, tags, max_states]) */
+static PyObject *cascade_derive_dist_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *inputs_obj, *tags = NULL, *fast = NULL;
+    Py_ssize_t max_states = 256, i, nf;
+    native_ctx *n;
+    ap_cascade *c;
+    const char **tv = NULL;
+    size_t nt = 0;
+    ap_seg **forms = NULL;
+    size_t *lens = NULL;
+    double *priors = NULL;
+    ap_form_dist *d = NULL;
+    ap_status st = AP_OK;
+    PyObject *ret = NULL;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOO|On", &cap, &ccap, &inputs_obj, &tags, &max_states)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL
+        || (tv = str_array(tags, &nt)) == NULL) {
+        return NULL;
+    }
+    fast = PySequence_Fast(inputs_obj, "inputs must be a sequence of (ids, prior) pairs");
+    if (fast == NULL) {
+        free((void *)tv);
+        return NULL;
+    }
+    nf = PySequence_Size(fast);
+    if (nf <= 0) {
+        Py_DECREF(fast);
+        free((void *)tv);
+        PyErr_SetString(PyExc_ValueError, "inputs must be non-empty");
+        return NULL;
+    }
+    forms = (ap_seg **)calloc((size_t)nf, sizeof(ap_seg *));
+    lens = (size_t *)calloc((size_t)nf, sizeof(size_t));
+    priors = (double *)calloc((size_t)nf, sizeof(double));
+    if (forms == NULL || lens == NULL || priors == NULL) {
+        PyErr_NoMemory();
+        goto cleanup;
+    }
+    for (i = 0; i < nf; i++) {
+        PyObject *item = PySequence_GetItem(fast, i);
+        PyObject *seq_o;
+        double pr;
+        if (item == NULL || !PyArg_ParseTuple(item, "Od", &seq_o, &pr)) {
+            Py_XDECREF(item);
+            goto cleanup;
+        }
+        forms[i] = list_to_ids(seq_o, &lens[i]);
+        priors[i] = pr;
+        Py_DECREF(item);
+        if (forms[i] == NULL) {
+            goto cleanup;
+        }
+    }
+    st = ap_cascade_derive_dist(n->ctx, c, (const ap_seg *const *)forms, lens, priors, (size_t)nf,
+                                tv, nt, max_states > 0 ? (size_t)max_states : 256, &d);
+    if (st != AP_OK) {
+        raise_status(st, NULL, NULL);
+        goto cleanup;
+    }
+    ret = form_dist_to_py(d, 0, 1);
+cleanup:
+    ap_form_dist_free(d);
+    if (forms != NULL) {
+        for (i = 0; i < nf; i++) free(forms[i]);
+    }
+    free(forms);
+    free(lens);
+    free(priors);
+    Py_DECREF(fast);
+    free((void *)tv);
+    return ret;
+}
+
+/* cascade_antecedents_prob(ctx, cascade, ids, limit[, tags, max_latents]) */
+static PyObject *cascade_antecedents_prob_py(PyObject *self, PyObject *args)
+{
+    PyObject *cap, *ccap, *seq, *tags = NULL;
+    Py_ssize_t limit, max_latents = 0;
+    native_ctx *n;
+    ap_cascade *c;
+    ap_seg *in;
+    size_t len = 0, nt = 0;
+    const char **tv;
+    ap_form_dist *d = NULL;
+    int complete = 1;
+    ap_status st;
+    PyObject *ret;
+
+    (void)self;
+    if (!PyArg_ParseTuple(args, "OOOn|On", &cap, &ccap, &seq, &limit, &tags, &max_latents)
+        || (n = get_ctx(cap)) == NULL || (c = get_cascade(ccap, n)) == NULL
+        || (tv = str_array(tags, &nt)) == NULL) {
+        return NULL;
+    }
+    if (limit < 1) {
+        free((void *)tv);
+        PyErr_SetString(PyExc_ValueError, "limit must be >= 1");
+        return NULL;
+    }
+    if ((in = list_to_ids(seq, &len)) == NULL) {
+        free((void *)tv);
+        return NULL;
+    }
+    st = ap_cascade_antecedents_prob(n->ctx, c, in, len, tv, nt,
+                                     max_latents > 0 ? (size_t)max_latents : 0,
+                                     (size_t)limit, &d, &complete);
+    free((void *)tv);
+    free(in);
+    if (st != AP_OK) {
+        return raise_status(st, NULL, PyExc_IndexError);
+    }
+    ret = form_dist_to_py(d, 1, complete);
+    ap_form_dist_free(d);
+    return ret;
+}
+
 /* diagnose_rule(ctx, rule_text[, model]) -> dict */
 static PyObject *diagnose_rule_py(PyObject *self, PyObject *args)
 {
@@ -2110,7 +2311,10 @@ static PyMethodDef methods[] = {
     { "grapheme_features", grapheme_features, METH_VARARGS, "grapheme_features(ctx, g) -> labels | None" },
     { "cascade_new", cascade_new, METH_VARARGS, "cascade_new(ctx, name, laws[, max_onset]) -> cascade" },
     { "cascade_derive", cascade_derive, METH_VARARGS, "cascade_derive(ctx, cascade, ids[, tags]) -> stages" },
+    { "cascade_derive_prob", cascade_derive_prob_py, METH_VARARGS, "cascade_derive_prob(ctx, cascade, ids[, tags, max_states]) -> (items, entropy, mass)" },
+    { "cascade_derive_dist", cascade_derive_dist_py, METH_VARARGS, "cascade_derive_dist(ctx, cascade, [(ids, prior)][, tags, max_states]) -> (items, entropy, mass)" },
     { "cascade_antecedents", cascade_antecedents, METH_VARARGS, "cascade_antecedents(ctx, cascade, ids, limit[, tags]) -> (forms, complete)" },
+    { "cascade_antecedents_prob", cascade_antecedents_prob_py, METH_VARARGS, "cascade_antecedents_prob(ctx, cascade, ids, limit[, tags, max_latents]) -> (items, entropy, complete)" },
     { "cascade_check", cascade_check, METH_VARARGS, "cascade_check(ctx, cascade, proto, attested, gap[, tags]) -> (stages, attested, residue)" },
     { "cascade_audit", cascade_audit_py, METH_VARARGS, "cascade_audit(ctx, cascade, rows[, gap]) -> (regular, irregular, law_applied, entries)" },
     { "chronology_infer", chronology_infer_py, METH_VARARGS, "chronology_infer(ctx, cascade, rows[, max_exhaustive, restarts, seed]) -> chronology" },

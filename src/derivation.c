@@ -24,7 +24,8 @@ typedef struct api_law {
     char **except;
     size_t except_count;
     int juncture;        /* a rule of the law mentions the morpheme boundary "+" */
-    unsigned int flags;  /* AP_LAW_BLOCK_MORPHEME, etc. */
+    unsigned int flags;  /* AP_LAW_BLOCK_MORPHEME | AP_LAW_OPTIONAL | AP_LAW_SPORADIC */
+    double prob;         /* application probability in (0, 1]; default 1.0 */
 } api_law;
 
 static int rule_mentions_plus(const ap_context *ctx, const ap_rule *r);
@@ -429,6 +430,7 @@ ap_status ap_cascade_add(
             l.juncture |= rule_mentions_plus(ctx, l.rules[r]);
         }
     }
+    l.prob = 1.0;
     c->laws[c->count++] = l;
     return AP_OK;
 }
@@ -512,10 +514,18 @@ ap_status ap_cascade_law_tags(
 
 ap_status ap_cascade_set_law_flags(ap_cascade *c, size_t index, unsigned int flags)
 {
-    if (c == NULL || index >= c->count || (flags & ~AP_LAW_BLOCK_MORPHEME) != 0u) {
+    unsigned int allowed = AP_LAW_BLOCK_MORPHEME | AP_LAW_OPTIONAL | AP_LAW_SPORADIC;
+    if (c == NULL || index >= c->count || (flags & ~allowed) != 0u) {
         return AP_ERR_INVALID_ARGUMENT;
     }
     c->laws[index].flags = flags;
+    if (c->laws[index].prob >= 1.0) {
+        if ((flags & AP_LAW_SPORADIC) != 0u) {
+            c->laws[index].prob = 0.15;
+        } else if ((flags & AP_LAW_OPTIONAL) != 0u) {
+            c->laws[index].prob = 0.5;
+        }
+    }
     return AP_OK;
 }
 
@@ -525,6 +535,24 @@ ap_status ap_cascade_law_flags(const ap_cascade *c, size_t index, unsigned int *
         return AP_ERR_INVALID_ARGUMENT;
     }
     *flags = c->laws[index].flags;
+    return AP_OK;
+}
+
+ap_status ap_cascade_set_law_prob(ap_cascade *c, size_t index, double prob)
+{
+    if (c == NULL || index >= c->count || !(prob > 0.0 && prob <= 1.0)) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    c->laws[index].prob = prob;
+    return AP_OK;
+}
+
+ap_status ap_cascade_law_prob(const ap_cascade *c, size_t index, double *prob)
+{
+    if (c == NULL || index >= c->count || prob == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *prob = c->laws[index].prob;
     return AP_OK;
 }
 
@@ -1146,7 +1174,7 @@ static ap_status set_add(const ap_context *ctx, form_set *s, const form_t *f, in
     char *key = form_key(ctx, f);
     ap_status st;
 
-    *added = 0;
+    if (added != NULL) *added = 0;
     if (key == NULL) {
         return AP_ERR_OOM;
     }
@@ -1175,7 +1203,7 @@ static ap_status set_add(const ap_context *ctx, form_set *s, const form_t *f, in
         return st;
     }
     s->count++;
-    *added = 1;
+    if (added != NULL) *added = 1;
     return AP_OK;
 }
 
@@ -2269,5 +2297,422 @@ ap_status ap_check_residue(const ap_check *ch, size_t i, ap_residue *out)
         return AP_ERR_INVALID_ARGUMENT;
     }
     *out = ch->residue[i];
+    return AP_OK;
+}
+
+/* ---- probabilistic forward distributions & posterior-scored antecedents --- */
+
+typedef struct dist_entry {
+    form_t form;
+    char *key;
+    double prob;
+    double log_prob;
+} dist_entry;
+
+struct ap_form_dist {
+    dist_entry *items;
+    size_t count;
+    size_t capacity;
+    double entropy;
+    double total_mass;
+};
+
+void ap_form_dist_free(ap_form_dist *d)
+{
+    size_t i;
+    if (d == NULL) {
+        return;
+    }
+    for (i = 0; i < d->count; i++) {
+        api_segbuf_free(&d->items[i].form);
+        free(d->items[i].key);
+    }
+    free(d->items);
+    free(d);
+}
+
+size_t ap_form_dist_count(const ap_form_dist *d)
+{
+    return d != NULL ? d->count : 0;
+}
+
+ap_status ap_form_dist_get(
+    const ap_form_dist *d, size_t index,
+    const ap_seg **form, size_t *length, double *prob, double *log_prob)
+{
+    if (d == NULL || index >= d->count) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    if (form != NULL) {
+        *form = inner_items(&d->items[index].form);
+    }
+    if (length != NULL) {
+        *length = inner_count(&d->items[index].form);
+    }
+    if (prob != NULL) {
+        *prob = d->items[index].prob;
+    }
+    if (log_prob != NULL) {
+        *log_prob = d->items[index].log_prob;
+    }
+    return AP_OK;
+}
+
+double ap_form_dist_entropy(const ap_form_dist *d)
+{
+    return d != NULL ? d->entropy : 0.0;
+}
+
+double ap_form_dist_total_mass(const ap_form_dist *d)
+{
+    return d != NULL ? d->total_mass : 0.0;
+}
+
+static ap_status dist_add_mass(
+    const ap_context *ctx, ap_form_dist *d, const form_t *f, double mass)
+{
+    char *k;
+    size_t i;
+
+    if (mass <= 0.0) {
+        return AP_OK;
+    }
+    k = form_key(ctx, f);
+    if (k == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i < d->count; i++) {
+        if (strcmp(d->items[i].key, k) == 0) {
+            d->items[i].prob += mass;
+            free(k);
+            return AP_OK;
+        }
+    }
+    if (d->count == d->capacity) {
+        size_t nc = d->capacity == 0 ? 8 : d->capacity * 2;
+        dist_entry *grown = (dist_entry *)realloc(d->items, nc * sizeof(dist_entry));
+        if (grown == NULL) {
+            free(k);
+            return AP_ERR_OOM;
+        }
+        d->items = grown;
+        d->capacity = nc;
+    }
+    memset(&d->items[d->count], 0, sizeof(dist_entry));
+    if (form_copy(f, &d->items[d->count].form) != AP_OK) {
+        free(k);
+        return AP_ERR_OOM;
+    }
+    d->items[d->count].key = k;
+    d->items[d->count].prob = mass;
+    d->items[d->count].log_prob = log(mass);
+    d->count++;
+    return AP_OK;
+}
+
+static int dist_entry_cmp(const void *a, const void *b)
+{
+    const dist_entry *x = (const dist_entry *)a;
+    const dist_entry *y = (const dist_entry *)b;
+    if (x->prob > y->prob + 1e-15) return -1;
+    if (y->prob > x->prob + 1e-15) return 1;
+    return strcmp(x->key, y->key);
+}
+
+static void dist_finalize(ap_form_dist *d, size_t max_states, int renormalize)
+{
+    size_t i;
+    double mass = 0.0, h = 0.0;
+
+    if (d->count > 1) {
+        qsort(d->items, d->count, sizeof(dist_entry), dist_entry_cmp);
+    }
+    if (max_states > 0 && d->count > max_states) {
+        for (i = max_states; i < d->count; i++) {
+            api_segbuf_free(&d->items[i].form);
+            free(d->items[i].key);
+        }
+        d->count = max_states;
+    }
+    for (i = 0; i < d->count; i++) {
+        mass += d->items[i].prob;
+    }
+    d->total_mass = mass;
+    if (renormalize && mass > 0.0) {
+        for (i = 0; i < d->count; i++) {
+            d->items[i].prob /= mass;
+        }
+    }
+    for (i = 0; i < d->count; i++) {
+        double p = d->items[i].prob;
+        d->items[i].log_prob = p > 0.0 ? log(p) : -1e300;
+        if (p > 1e-15) {
+            h -= p * log2(p);
+        }
+    }
+    d->entropy = h < 0.0 ? 0.0 : h;
+}
+
+ap_status ap_cascade_derive_dist(
+    ap_context *ctx, const ap_cascade *c,
+    const ap_seg *const *forms, const size_t *lengths, const double *priors, size_t form_count,
+    const char *const *tags, size_t tag_count,
+    size_t max_states, ap_form_dist **out)
+{
+    ap_form_dist *cur = NULL;
+    tagset ts;
+    size_t i, k;
+    double psum = 0.0;
+    ap_status st = AP_OK;
+
+    if (ctx == NULL || c == NULL || forms == NULL || lengths == NULL || form_count == 0 || out == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *out = NULL;
+    if (max_states == 0) {
+        max_states = 256;
+    }
+    ts.tags = tags;
+    ts.count = tag_count;
+
+    cur = (ap_form_dist *)calloc(1, sizeof(*cur));
+    if (cur == NULL) {
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i < form_count; i++) {
+        double pr = priors != NULL ? priors[i] : 1.0;
+        if (pr < 0.0) {
+            ap_form_dist_free(cur);
+            return AP_ERR_INVALID_ARGUMENT;
+        }
+        psum += pr;
+    }
+    if (psum <= 0.0) {
+        ap_form_dist_free(cur);
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    for (i = 0; i < form_count && st == AP_OK; i++) {
+        form_t nf;
+        size_t inner = 0;
+        double pr = (priors != NULL ? priors[i] : 1.0) / psum;
+        if (pr <= 0.0) continue;
+        memset(&nf, 0, sizeof(nf));
+        st = normalize(ctx, forms[i], lengths[i], &nf, &inner);
+        if (st == AP_OK && inner == 0) {
+            st = AP_ERR_INVALID_ARGUMENT;
+        }
+        if (st == AP_OK) {
+            st = dist_add_mass(ctx, cur, &nf, pr);
+        }
+        api_segbuf_free(&nf);
+    }
+
+    for (k = 0; k < c->count && st == AP_OK; k++) {
+        const api_law *law = &c->laws[k];
+        ap_form_dist *next;
+        if (!law_applies(law, &ts)) {
+            continue;
+        }
+        next = (ap_form_dist *)calloc(1, sizeof(*next));
+        if (next == NULL) {
+            st = AP_ERR_OOM;
+            break;
+        }
+        for (i = 0; i < cur->count && st == AP_OK; i++) {
+            form_t applied;
+            int changed = 0;
+            memset(&applied, 0, sizeof(applied));
+            st = apply_law(ctx, law, &cur->items[i].form, &applied);
+            if (st == AP_OK) {
+                changed = !form_equal(ctx, &cur->items[i].form, &applied);
+                if (!changed || law->prob >= 1.0) {
+                    st = dist_add_mass(ctx, next, &applied, cur->items[i].prob);
+                } else {
+                    st = dist_add_mass(ctx, next, &applied, cur->items[i].prob * law->prob);
+                    if (st == AP_OK) {
+                        st = dist_add_mass(ctx, next, &cur->items[i].form,
+                                           cur->items[i].prob * (1.0 - law->prob));
+                    }
+                }
+            }
+            api_segbuf_free(&applied);
+        }
+        ap_form_dist_free(cur);
+        cur = next;
+        if (st == AP_OK) {
+            dist_finalize(cur, max_states, 0);
+        }
+    }
+
+    if (st != AP_OK) {
+        ap_form_dist_free(cur);
+        return st;
+    }
+    dist_finalize(cur, max_states, 1);
+    *out = cur;
+    return AP_OK;
+}
+
+ap_status ap_cascade_derive_prob(
+    ap_context *ctx, const ap_cascade *c,
+    const ap_seg *form, size_t length,
+    const char *const *tags, size_t tag_count,
+    size_t max_states, ap_form_dist **out)
+{
+    const ap_seg *forms[1];
+    size_t lengths[1];
+    double priors[1] = {1.0};
+    if (form == NULL) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    forms[0] = form;
+    lengths[0] = length;
+    return ap_cascade_derive_dist(ctx, c, forms, lengths, priors, 1, tags, tag_count, max_states, out);
+}
+
+ap_status ap_cascade_antecedents_prob(
+    ap_context *ctx, const ap_cascade *c,
+    const ap_seg *reflex, size_t length,
+    const char *const *tags, size_t tag_count,
+    size_t max_latents, size_t limit,
+    ap_form_dist **out, int *complete_out)
+{
+    form_t target;
+    size_t inner = 0, i, k;
+    form_set cur, next, pool;
+    tagset ts;
+    int complete = 1;
+    ap_form_dist *res = NULL;
+    char *target_key = NULL;
+    ap_status st = AP_OK;
+
+    if (ctx == NULL || c == NULL || reflex == NULL || out == NULL || limit == 0) {
+        return AP_ERR_INVALID_ARGUMENT;
+    }
+    *out = NULL;
+    if (complete_out != NULL) *complete_out = 1;
+    memset(&target, 0, sizeof(target));
+    memset(&cur, 0, sizeof(cur));
+    memset(&next, 0, sizeof(next));
+    memset(&pool, 0, sizeof(pool));
+    ts.tags = tags;
+    ts.count = tag_count;
+
+    st = normalize(ctx, reflex, length, &target, &inner);
+    if (st == AP_OK && inner == 0) {
+        st = AP_ERR_INVALID_ARGUMENT;
+    }
+    if (st == AP_OK) {
+        target_key = form_key(ctx, &target);
+        if (target_key == NULL) st = AP_ERR_OOM;
+    }
+    if (st == AP_OK) {
+        st = set_add(ctx, &cur, &target, NULL);
+    }
+
+    /* 1. Backward pass honoring optional/probabilistic laws (both applied and skipped branches) */
+    for (k = c->count; k-- > 0 && st == AP_OK;) {
+        const api_law *law = &c->laws[k];
+        if (!law_applies(law, &ts)) {
+            continue;
+        }
+        memset(&next, 0, sizeof(next));
+        for (i = 0; i < cur.count && st == AP_OK; i++) {
+            size_t j;
+            /* If optional/probabilistic, the law may have been skipped */
+            if (law->prob < 1.0) {
+                if (next.count >= limit) {
+                    complete = 0;
+                } else {
+                    st = set_add(ctx, &next, &cur.items[i], NULL);
+                }
+            }
+            memset(&pool, 0, sizeof(pool));
+            if (st == AP_OK) {
+                st = law_proposals(ctx, law, &cur.items[i], &pool);
+            }
+            for (j = 0; j < pool.count && st == AP_OK; j++) {
+                form_t chk;
+                memset(&chk, 0, sizeof(chk));
+                st = apply_law(ctx, law, &pool.items[j], &chk);
+                if (st == AP_OK && form_equal(ctx, &chk, &cur.items[i])) {
+                    if (next.count >= limit) {
+                        complete = 0;
+                    } else {
+                        st = set_add(ctx, &next, &pool.items[j], NULL);
+                    }
+                }
+                api_segbuf_free(&chk);
+            }
+            set_free(&pool);
+        }
+        set_free(&cur);
+        cur = next;
+        memset(&next, 0, sizeof(next));
+    }
+
+    /* 2. Union in trace-licensed latent antecedents if max_latents > 0 */
+    if (st == AP_OK && max_latents > 0) {
+        ap_candidates *lat = NULL;
+        int lat_comp = 1;
+        if (ap_cascade_antecedents_latent(ctx, c, reflex, length, tags, tag_count,
+                                          max_latents, limit, &lat, &lat_comp) == AP_OK) {
+            size_t li, ln = ap_candidates_count(lat);
+            if (!lat_comp) complete = 0;
+            for (li = 0; li < ln && st == AP_OK; li++) {
+                const ap_seg *ls = NULL;
+                size_t ll = 0;
+                form_t lf;
+                size_t linner = 0;
+                memset(&lf, 0, sizeof(lf));
+                if (ap_candidates_get(lat, li, &ls, &ll) == AP_OK
+                    && normalize(ctx, ls, ll, &lf, &linner) == AP_OK && linner > 0) {
+                    st = set_add(ctx, &cur, &lf, NULL);
+                }
+                api_segbuf_free(&lf);
+            }
+            ap_candidates_free(lat);
+        }
+    }
+
+    /* 3. Exact forward-probabilistic likelihood verification & posterior normalization */
+    if (st == AP_OK) {
+        res = (ap_form_dist *)calloc(1, sizeof(*res));
+        if (res == NULL) {
+            st = AP_ERR_OOM;
+        }
+    }
+    for (i = 0; i < cur.count && st == AP_OK; i++) {
+        ap_form_dist *fwd = NULL;
+        double lik = 0.0;
+        size_t fi;
+        st = ap_cascade_derive_prob(ctx, c, inner_items(&cur.items[i]), inner_count(&cur.items[i]),
+                                    tags, tag_count, 256, &fwd);
+        if (st == AP_OK) {
+            for (fi = 0; fi < fwd->count; fi++) {
+                if (strcmp(fwd->items[fi].key, target_key) == 0) {
+                    lik = fwd->items[fi].prob;
+                    break;
+                }
+            }
+            ap_form_dist_free(fwd);
+        }
+        if (st == AP_OK && lik > 0.0) {
+            /* Exact cascade likelihood P(reflex | antecedent, cascade) with uniform prior */
+            st = dist_add_mass(ctx, res, &cur.items[i], lik);
+        }
+    }
+
+    set_free(&cur);
+    free(target_key);
+    api_segbuf_free(&target);
+
+    if (st != AP_OK) {
+        ap_form_dist_free(res);
+        return st;
+    }
+    dist_finalize(res, limit, 1);
+    *out = res;
+    if (complete_out != NULL) *complete_out = complete;
     return AP_OK;
 }

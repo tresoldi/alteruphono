@@ -133,7 +133,7 @@ endif()
 
 if(AP_BUILD_TESTS)
     include(CTest)
-    foreach(t context parser forward backward catalogue model derivation induction chronology latents_morphology nonlocal_syllable_tone diagnose)
+    foreach(t context parser forward backward catalogue model derivation induction chronology latents_morphology nonlocal_syllable_tone diagnose prob_cascade)
         add_executable(test_${t} tests/c/test_${t}.c)
         target_link_libraries(test_${t} PRIVATE alteruphono)
         target_compile_options(test_${t} PRIVATE -UNDEBUG)
