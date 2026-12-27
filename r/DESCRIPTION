@@ -1,7 +1,7 @@
 Package: alteruphono
 Type: Package
 Title: Sound Change Rules, Derivations, Chronology, and Law Induction
-Version: 2.0.0.9000
+Version: 2.0.0
 Authors@R: person("Tiago", "Tresoldi", email = "tiago.tresoldi@lingfil.uu.se",
     role = c("aut", "cre"))
 Description: Thin R bindings to the alteruphono C99 library (built on merkmal's

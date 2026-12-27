@@ -38,7 +38,7 @@ extern "C" {
 #define AP_VERSION_MAJOR 2
 #define AP_VERSION_MINOR 0
 #define AP_VERSION_PATCH 0
-#define AP_VERSION_STRING "2.0.0.dev0"
+#define AP_VERSION_STRING "2.0.0"
 /* Moves on any change to an exported struct layout, enum, signature or
  * ownership rule. */
 #define AP_ABI_VERSION 1

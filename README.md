@@ -101,7 +101,7 @@ commit only if configured with `-DAP_GIT_COMMIT=...`.
 
 ```python
 >>> alteruphono.version_info()
-{'alteruphono': '2.0.0.dev0', 'abi': 1, 'git_commit': '875b482…', 'merkmal': '1.0.0',
+{'alteruphono': '2.0.0', 'abi': 1, 'git_commit': '875b482…', 'merkmal': '1.0.0',
  'merkmal_data_profile': 'cc-by', 'merkmal_system': 'descriptive',
  'merkmal_behavior_version': '10', 'merkmal_fingerprint': '339fdc03…'}
 ```

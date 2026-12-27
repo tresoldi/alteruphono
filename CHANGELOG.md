@@ -2,7 +2,7 @@
 
 All notable changes to AlteruPhono will be documented in this file.
 
-## [Unreleased]
+## [2.0.0] - 2026-12-27
 
 ### Engine completion & scope separation: morpheme-boundary blocking, trace-licensed latent backward, and extraction of `comparative/` to `historia`
 - **Morpheme-boundary blocking (`AP_LAW_BLOCK_MORPHEME`):** added

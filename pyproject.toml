@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "alteruphono"
-version = "2.0.0.dev0"
+version = "2.0.0"
 description = "Phonological sound change modeling for historical linguistics"
 authors = [
     {name = "Tiago Tresoldi", email = "tiago.tresoldi@lingfil.uu.se"}
