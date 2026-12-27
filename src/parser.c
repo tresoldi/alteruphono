@@ -343,6 +343,50 @@ static ap_status parse_alternatives(ap_context *ctx, const char *text, size_t n,
     return AP_OK;
 }
 
+static int parse_syllable_role(const char *atom, api_role *role_out)
+{
+    const char *p;
+    api_role mask = API_ROLE_NONE;
+
+    if (strncmp(atom, "_.", 2) != 0 || atom[2] == '\0') {
+        return 0;
+    }
+    p = atom + 2;
+    while (*p != '\0') {
+        const char *dot = strchr(p, '.');
+        size_t len = dot != NULL ? (size_t)(dot - p) : strlen(p);
+        if (len == 5 && memcmp(p, "onset", 5) == 0) {
+            mask |= API_ROLE_ONSET;
+        } else if (len == 7 && memcmp(p, "nucleus", 7) == 0) {
+            mask |= API_ROLE_NUCLEUS;
+        } else if (len == 4 && memcmp(p, "coda", 4) == 0) {
+            mask |= API_ROLE_CODA;
+        } else if (len == 4 && memcmp(p, "open", 4) == 0) {
+            mask |= API_ROLE_OPEN;
+        } else if (len == 6 && memcmp(p, "closed", 6) == 0) {
+            mask |= API_ROLE_CLOSED;
+        } else if (len == 8 && memcmp(p, "stressed", 8) == 0) {
+            mask |= API_ROLE_STRESSED;
+        } else if (len == 10 && memcmp(p, "unstressed", 10) == 0) {
+            mask |= API_ROLE_UNSTRESSED;
+        } else {
+            return 0;
+        }
+        if (dot == NULL) {
+            break;
+        }
+        p = dot + 1;
+        if (*p == '\0') {
+            return 0;
+        }
+    }
+    if (mask == API_ROLE_NONE) {
+        return 0;
+    }
+    *role_out = mask;
+    return 1;
+}
+
 static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
 {
     /* Atoms come from splitting preprocessed text on single spaces, so the
@@ -350,9 +394,49 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
      * the parts of a choice, which cannot contain spaces either. */
     const char *atom = raw;
     size_t n = strlen(atom);
+    api_role srole = API_ROLE_NONE;
     ap_status st;
 
     memset(out, 0, sizeof(*out));
+    if (strcmp(atom, "...") == 0) {
+        /* Non-local variable-span wildcard: zero or more non-boundary,
+         * non-morpheme-boundary segments (!(#|+))* */
+        api_tok *neg = NULL, *ch = NULL;
+        ap_seg plus_seg = AP_SEG_BOUNDARY;
+        st = api_make_sound(ctx, "+", &plus_seg);
+        if (st != AP_OK) {
+            return st;
+        }
+        neg = (api_tok *)calloc(1, sizeof(api_tok));
+        ch = (api_tok *)calloc(1, sizeof(api_tok));
+        if (neg == NULL || ch == NULL) {
+            free(neg);
+            free(ch);
+            return AP_ERR_OOM;
+        }
+        ch->kind = API_TOK_CHOICE;
+        ch->children = (api_tok *)calloc(2, sizeof(api_tok));
+        if (ch->children == NULL) {
+            free(neg);
+            free(ch);
+            return AP_ERR_OOM;
+        }
+        ch->child_count = 2;
+        ch->children[0].kind = API_TOK_BOUNDARY;
+        ch->children[0].index = 0;
+        ch->children[1].kind = API_TOK_SEGMENT;
+        ch->children[1].seg = plus_seg;
+
+        neg->kind = API_TOK_NEGATION;
+        neg->children = ch;
+        neg->child_count = 1;
+
+        out->kind = API_TOK_QUANT;
+        out->quantifier = '*';
+        out->children = neg;
+        out->child_count = 1;
+        return AP_OK;
+    }
     if (n > 0 && atom[0] == '!') {
         out->kind = API_TOK_NEGATION;
         out->children = (api_tok *)calloc(1, sizeof(api_tok));
@@ -386,9 +470,9 @@ static ap_status parse_atom(ap_context *ctx, const char *raw, api_tok *out)
         out->kind = API_TOK_EMPTY;
         return AP_OK;
     }
-    if (strcmp(atom, "_.onset") == 0 || strcmp(atom, "_.nucleus") == 0 || strcmp(atom, "_.coda") == 0) {
+    if (parse_syllable_role(atom, &srole)) {
         out->kind = API_TOK_SYLLABLE;
-        out->role = atom[2] == 'o' ? API_ROLE_ONSET : atom[2] == 'n' ? API_ROLE_NUCLEUS : API_ROLE_CODA;
+        out->role = srole;
         return AP_OK;
     }
     if (n >= 2 && atom[0] == '@') {
@@ -939,11 +1023,38 @@ static void jtok(jbuf *b, const ap_context *ctx, const api_tok *t)
         jtok(b, ctx, &t->children[0]);
         jlit(b, "}");
         return;
-    case API_TOK_SYLLABLE:
-        jlit(b, t->role == API_ROLE_ONSET ? "{\"kind\":\"syllable\",\"position\":\"onset\"}"
-              : t->role == API_ROLE_NUCLEUS ? "{\"kind\":\"syllable\",\"position\":\"nucleus\"}"
-                                            : "{\"kind\":\"syllable\",\"position\":\"coda\"}");
+    case API_TOK_SYLLABLE: {
+        char rbuf[96];
+        size_t pos = 0;
+        static const struct { api_role bit; const char *name; } parts[] = {
+            {API_ROLE_ONSET, "onset"},
+            {API_ROLE_NUCLEUS, "nucleus"},
+            {API_ROLE_CODA, "coda"},
+            {API_ROLE_OPEN, "open"},
+            {API_ROLE_CLOSED, "closed"},
+            {API_ROLE_STRESSED, "stressed"},
+            {API_ROLE_UNSTRESSED, "unstressed"},
+        };
+        size_t pi;
+        rbuf[0] = '\0';
+        for (pi = 0; pi < sizeof(parts) / sizeof(parts[0]); pi++) {
+            if ((t->role & parts[pi].bit) == parts[pi].bit) {
+                size_t nl = strlen(parts[pi].name);
+                if (pos > 0 && pos + 1 < sizeof(rbuf)) {
+                    rbuf[pos++] = '.';
+                }
+                if (pos + nl < sizeof(rbuf)) {
+                    memcpy(rbuf + pos, parts[pi].name, nl);
+                    pos += nl;
+                    rbuf[pos] = '\0';
+                }
+            }
+        }
+        jlit(b, "{\"kind\":\"syllable\",\"position\":");
+        jstr(b, rbuf);
+        jlit(b, "}");
         return;
+    }
     case API_TOK_NEGATION:
         jlit(b, "{\"kind\":\"negation\",\"inner\":");
         jtok(b, ctx, &t->children[0]);

@@ -211,7 +211,15 @@ typedef enum api_tok_kind {
     API_TOK_NEGATION
 } api_tok_kind;
 
-typedef enum api_role { API_ROLE_NONE = 0, API_ROLE_ONSET, API_ROLE_NUCLEUS, API_ROLE_CODA } api_role;
+typedef unsigned int api_role;
+#define API_ROLE_NONE       0u
+#define API_ROLE_ONSET      (1u << 0)
+#define API_ROLE_NUCLEUS    (1u << 1)
+#define API_ROLE_CODA       (1u << 2)
+#define API_ROLE_OPEN       (1u << 3)
+#define API_ROLE_CLOSED     (1u << 4)
+#define API_ROLE_STRESSED   (1u << 5)
+#define API_ROLE_UNSTRESSED (1u << 6)
 
 typedef struct api_modifier {
     char *text;           /* as written, for 1.x invert_modifiers */
@@ -306,6 +314,13 @@ ap_status api_match_pattern(
     const ap_context *ctx, const ap_seg *seq, size_t n,
     const api_tok *pattern, size_t pattern_len,
     int *matched, api_binding **bindings, size_t *binding_count);
+
+/* Match a context token sequence (may contain quantifiers *, +, ? including ...)
+ * forwards starting at `edge` (forward_dir=1) or backwards ending before `edge`
+ * (forward_dir=0). Returns 1 if matched, 0 if not, -1 on step-budget overflow. */
+int api_match_ctx_span(
+    const ap_context *ctx, const ap_seg *seq, size_t n,
+    const api_tok *toks, size_t ntoks, size_t edge, int forward_dir);
 
 /* forward application, and the modifier step it shares with backward */
 ap_status api_apply_backref_modifier(

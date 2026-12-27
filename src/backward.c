@@ -95,8 +95,11 @@ static ap_status carry(ap_context *ctx, const api_tok *ante, const api_tok *post
     return st;
 }
 
-/* 1.x invert step for a back-reference with a modifier */
-static ap_status uncarry(ap_context *ctx, ap_seg elem, const api_modifier *m, ap_seg *out)
+/* 1.x invert step for a back-reference with a modifier, restoring any
+ * category-specific positive constraint stated on `ante` (e.g. V[+tone_55]
+ * when inverted from @1[+tone_21]). */
+static ap_status uncarry(
+    ap_context *ctx, ap_seg elem, const api_modifier *m, const api_tok *ante, ap_seg *out)
 {
     api_modifier *inv = NULL;
     const ap_segment *s;
@@ -118,6 +121,39 @@ static ap_status uncarry(ap_context *ctx, ap_seg elem, const api_modifier *m, ap
     s = api_seg(ctx, elem); /* inverting may intern labels, not segments */
     st = api_modify_labels(ctx, inv, &s->labels, &labels);
     api_modifier_free(inv);
+    if (st == AP_OK && ante != NULL && ante->kind == API_TOK_SEGMENT) {
+        const ap_segment *as = api_seg(ctx, ante->seg);
+        if (as->partial && !api_labels_empty(&as->positive)) {
+            size_t j, lid;
+            int changed = 0;
+            for (j = 0; j < m->add_count; j++) {
+                uint32_t added = m->adds[j];
+                int cat = added < ctx->label_count ? ctx->label_category[added] : -1;
+                if (cat < 0) {
+                    continue;
+                }
+                for (lid = 0; lid < ctx->label_count; lid++) {
+                    if (ctx->label_category[lid] == cat && api_labels_has(&as->positive, (uint32_t)lid)) {
+                        size_t c;
+                        for (c = 0; c < ctx->label_count; c++) {
+                            if (ctx->label_category[c] == cat) {
+                                api_labels_clear(&labels, (uint32_t)c);
+                            }
+                        }
+                        api_labels_set(&labels, (uint32_t)lid);
+                        changed = 1;
+                        break;
+                    }
+                }
+            }
+            if (changed && ctx->cat_contour >= 0) {
+                /* Re-derive H/M/L/rising/falling/tone bits if contour changed */
+                api_modifier empty_m;
+                memset(&empty_m, 0, sizeof(empty_m));
+                (void)api_prosody_after_modifier(ctx, &empty_m, &labels);
+            }
+        }
+    }
     if (st == AP_OK) {
         char *old = api_strdup(api_seg(ctx, elem)->grapheme);
         if (old == NULL) {
@@ -184,7 +220,7 @@ static ap_status translate(
             recons[k].is_token = 0;
             recons[k].seg = elem;
             if (p->modifier != NULL) {
-                st = uncarry(ctx, elem, p->modifier, &recons[k].seg);
+                st = uncarry(ctx, elem, p->modifier, &rule->ante[k], &recons[k].seg);
             }
         } else if (p->kind == API_TOK_SET && b.is_set) {
             if (set_cursor < nset) {
@@ -329,6 +365,154 @@ static int cmp_cand(const void *a, const void *b)
     return x->order < y->order ? -1 : x->order > y->order ? 1 : 0;
 }
 
+/* Reconstruct ONLY the focus slice [left_len .. ante_count - right_len) for a
+ * contextual rule whose left/right context contains quantifiers (e.g. ..., C+). */
+static ap_status translate_focus(
+    ap_context *ctx, const ap_rule *rule, const ap_seg *sub, size_t sub_len,
+    const api_binding *bindings, size_t nb, alt_list *alts)
+{
+    size_t left = rule->left_len;
+    size_t right = rule->right_len;
+    size_t f_ante_n = rule->ante_count - left - right;
+    size_t f_post_end = rule->post_count - right;
+    recon_item *recons = (recon_item *)calloc(f_ante_n + 1, sizeof(recon_item));
+    size_t *set_positions = (size_t *)calloc(f_ante_n + 1, sizeof(size_t));
+    size_t nset = 0, set_cursor = 0, seq_idx = 0, i;
+    ap_status st = AP_OK;
+
+    if (recons == NULL || set_positions == NULL) {
+        free(recons);
+        free(set_positions);
+        return AP_ERR_OOM;
+    }
+    for (i = 0; i < f_ante_n; i++) {
+        const api_tok *t = &rule->ante[left + i];
+        if (t->kind == API_TOK_SEGMENT) {
+            recons[i].seg = t->seg;
+        } else if (t->kind == API_TOK_BOUNDARY) {
+            recons[i].seg = AP_SEG_BOUNDARY;
+        } else if (t->kind == API_TOK_CHOICE || t->kind == API_TOK_SET) {
+            recons[i].is_token = 1;
+            recons[i].tok = t;
+            if (t->kind == API_TOK_SET) {
+                set_positions[nset++] = i;
+            }
+        } else {
+            recons[i].seg = AP_SEG_BOUNDARY;
+        }
+    }
+    for (i = left; i < f_post_end && st == AP_OK; i++) {
+        const api_tok *p = &rule->post[i];
+        ap_seg elem;
+        api_binding b;
+        if (p->kind == API_TOK_EMPTY) {
+            continue;
+        }
+        if (seq_idx >= sub_len || seq_idx >= nb) {
+            break;
+        }
+        elem = sub[seq_idx];
+        b = bindings[seq_idx];
+        seq_idx++;
+        if (p->kind == API_TOK_BACKREF) {
+            int ok;
+            long k = py_index(p->index, rule->ante_count, &ok);
+            if (!ok) {
+                st = AP_ERR_RULE;
+                break;
+            }
+            if ((size_t)k >= left && (size_t)k < left + f_ante_n) {
+                size_t fi = (size_t)k - left;
+                recons[fi].is_token = 0;
+                recons[fi].seg = elem;
+                if (p->modifier != NULL) {
+                    st = uncarry(ctx, elem, p->modifier, &rule->ante[k], &recons[fi].seg);
+                }
+            }
+        } else if (p->kind == API_TOK_SET && b.is_set) {
+            if (set_cursor < nset) {
+                size_t at = set_positions[set_cursor++];
+                const api_tok *set = &rule->ante[left + at];
+                const api_tok *choice;
+                if (b.set_index >= set->child_count) {
+                    st = AP_ERR_RULE;
+                    break;
+                }
+                choice = &set->children[b.set_index];
+                if (choice->kind == API_TOK_SEGMENT) {
+                    recons[at].is_token = 0;
+                    recons[at].seg = choice->seg;
+                }
+            }
+        }
+    }
+    if (st == AP_OK) {
+        size_t *choice_count = (size_t *)calloc(f_ante_n + 1, sizeof(size_t));
+        size_t *odo = (size_t *)calloc(f_ante_n + 1, sizeof(size_t));
+        ap_seg *run = (ap_seg *)malloc((f_ante_n + 1) * sizeof(ap_seg));
+        size_t total = 1;
+        if (choice_count == NULL || odo == NULL || run == NULL) {
+            st = AP_ERR_OOM;
+        } else {
+            for (i = 0; i < f_ante_n; i++) {
+                size_t c = 1;
+                if (recons[i].is_token) {
+                    size_t j;
+                    c = 0;
+                    for (j = 0; j < recons[i].tok->child_count; j++) {
+                        if (recons[i].tok->children[j].kind == API_TOK_SEGMENT) {
+                            c++;
+                        }
+                    }
+                    if (c == 0) c = 1;
+                }
+                choice_count[i] = c;
+                if (total > ctx->options.max_backward_candidates / c) {
+                    st = AP_ERR_LIMIT;
+                }
+                total *= c;
+            }
+            while (st == AP_OK) {
+                for (i = 0; i < f_ante_n; i++) {
+                    if (!recons[i].is_token) {
+                        run[i] = recons[i].seg;
+                    } else {
+                        size_t j, seen = 0;
+                        run[i] = AP_SEG_BOUNDARY;
+                        for (j = 0; j < recons[i].tok->child_count; j++) {
+                            if (recons[i].tok->children[j].kind == API_TOK_SEGMENT) {
+                                if (seen == odo[i]) {
+                                    run[i] = recons[i].tok->children[j].seg;
+                                    break;
+                                }
+                                seen++;
+                            }
+                        }
+                    }
+                }
+                st = alt_add(alts, run, f_ante_n);
+                i = f_ante_n;
+                while (i > 0) {
+                    i--;
+                    if (++odo[i] < choice_count[i]) break;
+                    odo[i] = 0;
+                    if (i == 0) {
+                        i = f_ante_n + 1;
+                        break;
+                    }
+                }
+                if (f_ante_n == 0 || i == f_ante_n + 1) break;
+            }
+        }
+        free(choice_count);
+        free(odo);
+        free(run);
+    }
+    free(recons);
+    free(set_positions);
+    return st;
+}
+
 ap_status ap_backward(ap_context *ctx, const ap_rule *rule, const ap_seg *input, size_t length, ap_candidates **out)
 {
     api_tok *post_ast = NULL;
@@ -405,28 +589,82 @@ ap_status ap_backward(ap_context *ctx, const ap_rule *rule, const ap_seg *input,
     if (st == AP_OK && alts == NULL) {
         st = AP_ERR_OOM;
     }
-    while (st == AP_OK && idx < length) {
-        if (idx + len_post <= length) {
-            int matched = 0;
-            api_binding *b = NULL;
-            size_t nb = 0;
-            st = api_match_pattern(ctx, input + idx, len_post, post_ast, len_post, &matched, &b, &nb);
-            if (st == AP_OK && matched) {
-                st = alt_add(&alts[nalts], input + idx, len_post);
-                if (st == AP_OK) {
-                    st = translate(ctx, rule, input + idx, len_post, b, nb, &alts[nalts]);
+    {
+        /* Detect contextual quantified rules (e.g. non-local `...` or `C+` in
+         * left/right context with a fixed-length focus) so backward matches
+         * variable-span contexts cleanly instead of fixed len_post windows. */
+        int use_ctx_quant = 0;
+        size_t left = rule->left_len, right = rule->right_len;
+        size_t focus_post_len = 0;
+        if (len_post >= left + right) {
+            int ctx_q = 0, foc_q = 0;
+            focus_post_len = len_post - left - right;
+            for (i = 0; i < left; i++) {
+                if (post_ast[i].kind == API_TOK_QUANT) ctx_q = 1;
+            }
+            for (i = left; i < left + focus_post_len; i++) {
+                if (post_ast[i].kind == API_TOK_QUANT) foc_q = 1;
+            }
+            for (i = left + focus_post_len; i < len_post; i++) {
+                if (post_ast[i].kind == API_TOK_QUANT) ctx_q = 1;
+            }
+            if (ctx_q && !foc_q && focus_post_len > 0 && rule->ante_count > left + right) {
+                use_ctx_quant = 1;
+            }
+        }
+        while (st == AP_OK && idx < length) {
+            if (use_ctx_quant) {
+                if (idx + focus_post_len <= length) {
+                    int matched = 0;
+                    api_binding *b = NULL;
+                    size_t nb = 0;
+                    st = api_match_pattern(ctx, input + idx, focus_post_len,
+                                           post_ast + left, focus_post_len, &matched, &b, &nb);
+                    if (st == AP_OK && matched) {
+                        int l_ok = api_match_ctx_span(ctx, input, length, post_ast, left, idx, 0);
+                        int r_ok = l_ok == 1
+                            ? api_match_ctx_span(ctx, input, length,
+                                                 post_ast + left + focus_post_len, right,
+                                                 idx + focus_post_len, 1)
+                            : 0;
+                        if (l_ok == -1 || r_ok == -1) {
+                            st = AP_ERR_LIMIT;
+                        } else if (l_ok == 1 && r_ok == 1) {
+                            st = alt_add(&alts[nalts], input + idx, focus_post_len);
+                            if (st == AP_OK) {
+                                st = translate_focus(ctx, rule, input + idx, focus_post_len,
+                                                     b, nb, &alts[nalts]);
+                            }
+                            free(b);
+                            nalts++;
+                            idx += focus_post_len;
+                            continue;
+                        }
+                    }
+                    free(b);
+                }
+            } else if (idx + len_post <= length) {
+                int matched = 0;
+                api_binding *b = NULL;
+                size_t nb = 0;
+                st = api_match_pattern(ctx, input + idx, len_post, post_ast, len_post, &matched, &b, &nb);
+                if (st == AP_OK && matched) {
+                    st = alt_add(&alts[nalts], input + idx, len_post);
+                    if (st == AP_OK) {
+                        st = translate(ctx, rule, input + idx, len_post, b, nb, &alts[nalts]);
+                    }
+                    free(b);
+                    nalts++;
+                    idx += len_post;
+                    continue;
                 }
                 free(b);
-                nalts++;
-                idx += len_post;
-                continue;
             }
-            free(b);
-        }
-        if (st == AP_OK) {
-            st = alt_add(&alts[nalts], input + idx, 1);
-            nalts++;
-            idx++;
+            if (st == AP_OK) {
+                st = alt_add(&alts[nalts], input + idx, 1);
+                nalts++;
+                idx++;
+            }
         }
     }
     if (st == AP_OK) {

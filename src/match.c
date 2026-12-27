@@ -37,11 +37,12 @@ int api_match_one(
     out->is_set = 0;
     out->seg = elem;
     out->set_index = 0;
-    /* v2 extension: a focus token carrying a syllable position ("_.coda");
-     * without a syllable map (backward) the condition is not checked, and
-     * backward results are verified forward by their callers */
+    /* v2 extension: a focus token carrying syllable predicates ("_.coda",
+     * "_.open.stressed", etc.); without a syllable map (backward) the
+     * condition is not checked, and backward results are verified forward by
+     * their callers */
     if (tok->kind != API_TOK_SYLLABLE && tok->role != API_ROLE_NONE && roles != NULL
-        && (position >= roles_len || roles[position] != tok->role)) {
+        && (position >= roles_len || (roles[position] & tok->role) != tok->role)) {
         return 0;
     }
     switch (tok->kind) {
@@ -81,7 +82,7 @@ int api_match_one(
         return 0;
     case API_TOK_SYLLABLE:
         return roles != NULL && position < roles_len && roles[position] != API_ROLE_NONE
-            && roles[position] == tok->role;
+            && (roles[position] & tok->role) == tok->role;
     case API_TOK_NEGATION:
         return !api_match_one(ctx, elem, &tok->children[0], roles, roles_len, position, seq_len, &scratch);
     case API_TOK_BACKREF:
@@ -462,14 +463,30 @@ static ap_status syllable_roles_span(
         }
         for (k = 0; k < nn; k++) {
             size_t j;
+            api_role open_bit = (co_len[k] == 0) ? API_ROLE_OPEN : API_ROLE_CLOSED;
+            api_role stress_bit = API_ROLE_UNSTRESSED;
+            for (j = ns[k]; j <= ne[k]; j++) {
+                ap_seg s = seq[pos[j]];
+                if (s != AP_SEG_BOUNDARY) {
+                    const ap_segment *seg = api_seg(ctx, s);
+                    if ((ctx->cat_stress >= 0
+                         && (api_labels_has(&seg->labels, ctx->lab_stress)
+                             || api_labels_has(&seg->labels, ctx->lab_stress2)))
+                        || strstr(seg->grapheme, "\xCB\x88") != NULL
+                        || strstr(seg->grapheme, "\xCB\x8C") != NULL) {
+                        stress_bit = API_ROLE_STRESSED;
+                        break;
+                    }
+                }
+            }
             for (j = 0; j < on_len[k]; j++) {
-                assigned[na++] = API_ROLE_ONSET;
+                assigned[na++] = API_ROLE_ONSET | open_bit | stress_bit;
             }
             for (j = ns[k]; j <= ne[k]; j++) {
-                assigned[na++] = API_ROLE_NUCLEUS;
+                assigned[na++] = API_ROLE_NUCLEUS | open_bit | stress_bit;
             }
             for (j = 0; j < co_len[k]; j++) {
-                assigned[na++] = API_ROLE_CODA;
+                assigned[na++] = API_ROLE_CODA | open_bit | stress_bit;
             }
         }
         free(on_len);
@@ -510,4 +527,93 @@ ap_status api_syllable_roles(ap_context *ctx, const ap_seg *seq, size_t n, size_
         }
     }
     return st;
+}
+
+/* ---- Context span matcher (forward or backward with quantifiers) -------- */
+
+typedef struct ctx_match_state {
+    const ap_context *ctx;
+    const ap_seg *seq;
+    size_t n;
+    const api_tok *toks;
+    size_t ntoks;
+    int forward_dir;
+    size_t steps;
+} ctx_match_state;
+
+static int ctx_span_rec(ctx_match_state *s, long ti, size_t edge)
+{
+    const api_tok *tok;
+    const api_tok *inner;
+    size_t avail;
+    api_binding b;
+
+    if (++s->steps > BT_MAX_STEPS) {
+        return -1;
+    }
+    if (s->forward_dir ? ((size_t)ti >= s->ntoks) : (ti < 0)) {
+        return 1;
+    }
+    tok = &s->toks[ti];
+    avail = s->forward_dir ? (s->n - edge) : edge;
+    inner = tok->kind == API_TOK_QUANT ? &tok->children[0] : tok;
+
+    if (tok->kind == API_TOK_QUANT) {
+        size_t k = 0, take;
+        int r;
+        while (k < avail) {
+            size_t pos = s->forward_dir ? (edge + k) : (edge - 1 - k);
+            if (!api_match_one(s->ctx, s->seq[pos], inner, NULL, 0, pos, s->n, &b)) {
+                break;
+            }
+            k++;
+        }
+        if (tok->quantifier == '?') {
+            r = ctx_span_rec(s, s->forward_dir ? ti + 1 : ti - 1, edge);
+            if (r != 0) return r;
+            if (k >= 1) {
+                return ctx_span_rec(s, s->forward_dir ? ti + 1 : ti - 1,
+                                    s->forward_dir ? edge + 1 : edge - 1);
+            }
+            return 0;
+        }
+        for (take = k; take >= 1; take--) {
+            r = ctx_span_rec(s, s->forward_dir ? ti + 1 : ti - 1,
+                             s->forward_dir ? edge + take : edge - take);
+            if (r != 0) return r;
+        }
+        if (tok->quantifier == '*') {
+            return ctx_span_rec(s, s->forward_dir ? ti + 1 : ti - 1, edge);
+        }
+        return 0;
+    }
+    if (avail == 0) {
+        return 0;
+    }
+    {
+        size_t pos = s->forward_dir ? edge : (edge - 1);
+        if (!api_match_one(s->ctx, s->seq[pos], tok, NULL, 0, pos, s->n, &b)) {
+            return 0;
+        }
+        return ctx_span_rec(s, s->forward_dir ? ti + 1 : ti - 1,
+                            s->forward_dir ? edge + 1 : edge - 1);
+    }
+}
+
+int api_match_ctx_span(
+    const ap_context *ctx, const ap_seg *seq, size_t n,
+    const api_tok *toks, size_t ntoks, size_t edge, int forward_dir)
+{
+    ctx_match_state st;
+    if (ntoks == 0) {
+        return 1;
+    }
+    st.ctx = ctx;
+    st.seq = seq;
+    st.n = n;
+    st.toks = toks;
+    st.ntoks = ntoks;
+    st.forward_dir = forward_dir;
+    st.steps = 0;
+    return ctx_span_rec(&st, forward_dir ? 0L : (long)ntoks - 1L, edge);
 }
