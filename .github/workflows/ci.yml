@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  c99-and-bindings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: alteruphono
+
+      - name: Checkout sibling merkmal
+        run: git clone --depth 1 https://github.com/tresoldi/merkmal.git merkmal
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build & test dependencies
+        run: python -m pip install setuptools wheel pytest hypothesis
+
+      - name: Build & test with GCC -Werror
+        working-directory: alteruphono
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-O3 -Werror" -DCMAKE_POSITION_INDEPENDENT_CODE=ON
+          cmake --build build -j4
+          ctest --test-dir build --output-on-failure
+
+      - name: Build & test with Clang -Werror
+        working-directory: alteruphono
+        run: |
+          cmake -S . -B build-clang -DCMAKE_C_COMPILER=clang -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-O3 -Werror"
+          cmake --build build-clang -j4
+          ctest --test-dir build-clang --output-on-failure
+
+      - name: Build & test with ASan + UBSan
+        working-directory: alteruphono
+        run: |
+          cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          cmake --build build-asan -j4
+          ctest --test-dir build-asan --output-on-failure
+
+      - name: Install CPython Stable ABI package & verify version, R sync, golden bindings, pytest
+        working-directory: alteruphono
+        run: |
+          python -m pip install --no-build-isolation -e .
+          python tools/check_version.py
+          python tools/sync_r_sources.py --check
+          python tools/record_bindings.py --check --cli build/alteruphono
+          pytest tests -q
