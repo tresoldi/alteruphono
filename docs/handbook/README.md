@@ -80,8 +80,9 @@ control), `historia` builds directly on what you learn here.
    Hoenigswald's typology, Garde's Principle, why backward search yields sets of
    ancestors, exact posterior probabilities (under a uniform prior over
    forward-verified antecedents) and Shannon entropy (`antecedents_prob`), and
-   propagating philological uncertainty (`derive_dist`) — illustrated with
-   Quechuan sibilants, Hawaiian mergers, and colonial Tupinambá orthography.
+   propagating reconstructive uncertainty (`derive_dist`) — illustrated with
+   Quechuan sibilants (Cusco vs. Huanca), Hawaiian mergers, Sanskrit Grassmann's
+   Law, Kikuyu Dahl's Law, Sinitic/MSEA register splits, and Proto-Tupí-Guaraní.
 5. **[Optional Change, Sporadic Processes, and Lexical Strata](05-optional-sporadic-and-strata.md)**  
    Lexical diffusion, sporadic sound changes, and competing dialectal or
    literary strata modeled with exact discrete distributions (`derive_prob`) —
