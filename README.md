@@ -445,58 +445,40 @@ rule = GradientRule(source="p > b", strength=1.0, name="voicing")
 result = apply_gradient(seq, "p > b", strength=1.0)
 ```
 
-## Comparative Analysis
+## Cascades, Morpheme-Boundary Blocking, and Latent Antecedents
 
-Pure-Python comparative method tools — no numpy/pandas needed.
+Ordered sound-law cascades, regularity audits, relative chronology,
+morpheme-boundary blocking (`block_morpheme=True` / `AP_LAW_BLOCK_MORPHEME`),
+and trace-licensed latent backward (`allow_latents=True` /
+`ap_cascade_antecedents_latent`) all execute in the C99 core:
 
 ```python
-from alteruphono.comparative import ComparativeAnalysis, reconstruct_proto
+from alteruphono.derivation import Cascade, audit
+from alteruphono.chronology import infer_chronology
 
-# Build cognate sets
-ca = ComparativeAnalysis()
-ca.add_cognate_set({
-    "latin":   ["p", "a", "t", "e", "r"],
-    "spanish": ["p", "a", "d", "r", "e"],
-    "french":  ["p", "ɛ", "ʁ"],
-})
-ca.add_cognate_set({
-    "latin":   ["m", "a", "t", "e", "r"],
-    "spanish": ["m", "a", "d", "r", "e"],
-    "french":  ["m", "ɛ", "ʁ"],
-})
-
-# Find correspondences (using Needleman-Wunsch alignment)
-corr = ca.find_correspondences()
-for c in corr[:3]:
-    print(f"Position {c.position}: {c.sounds}")
-
-# Distance matrix
-langs, matrix = ca.calculate_distance_matrix()
-for i, lang in enumerate(langs):
-    print(f"{lang}: {[f'{d:.2f}' for d in matrix[i]]}")
-
-# Phylogeny (agglomerative clustering)
-edges = ca.build_phylogeny()
-for a, b, dist in edges:
-    print(f"{a} — {b}  (distance {dist:.3f})")
-
-# Proto-form reconstruction
-proto = reconstruct_proto(
-    {"A": ["p", "a"], "B": ["p", "a"], "C": ["b", "a"]},
-    method="majority",  # or "conservative", "parsimony", "sankoff"
+# PIE laryngeals: vanished segments recovered strictly where an earlier law licenses them
+pie = (
+    Cascade("PIE")
+    .add("e > a / h₂ _", id="h2-color")
+    .add("e > o / h₃ _", id="h3-color")
+    .add("V > @1[+long] / _ h₁|h₂|h₃ C", id="comp-len")
+    .add("h₁|h₂|h₃ > :null:", id="loss")
 )
-print(proto)  # → ['p', 'a']
+pie.derive("h₂ e k").output                                    # ('a', 'k')
+pie.antecedents("a k", allow_latents=True, max_latents=1).forms  # includes ('h₂', 'e', 'k')
+
+# Morphology-blocked voicing + later boundary fusion
+morph = (
+    Cascade("Romance")
+    .add("p > b / V _ V", id="voicing", block_morpheme=True)
+    .add("+ > :null:", id="fusion")
+)
+morph.derive("r e + p u t a").output                           # ('r', 'e', 'p', 'u', 't', 'a')
+morph.antecedents("r e p u t a", allow_latents=True).forms     # recovers ('r', 'e', '+', 'p', 'u', 't', 'a')
 ```
 
-### Reconstruction methods
-
-- **majority** — selects the most frequent sound at each aligned position.
-- **conservative** — weights sounds by phylogenetic branch independence;
-  prefers less marked (simpler) sounds as tiebreaker.
-- **parsimony** — Fitch algorithm minimizing the total number of changes
-  on a phylogenetic tree.
-- **sankoff** — Weighted parsimony using feature-based cost matrix for
-  non-uniform transition costs.
+Multi-language comparative reconstruction (correspondence algebra, phylogeny,
+and rival-history inference) lives in the sibling C99 library `historia`.
 
 ## Prosody
 

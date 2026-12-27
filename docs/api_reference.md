@@ -334,58 +334,50 @@ Generate human-readable ordering recommendations with topological sort.
 
 ---
 
-## `alteruphono.comparative`
+## `alteruphono.derivation`, `alteruphono.chronology`, `alteruphono.induction`, `alteruphono.cms_bridge`
+
+*(Multi-language comparative reconstruction from `alteruphono.comparative` was
+extracted to the sibling C99 library `historia` prior to 2.0.0.)*
 
 ```python
+@dataclass(frozen=True)
+class Law:
+    rule: str
+    id: str = ""
+    source: str = ""
+    locus: str = ""
+    note: str = ""
+    only: tuple[str, ...] = ()
+    unless: tuple[str, ...] = ()
+    block_morpheme: bool = False  # AP_LAW_BLOCK_MORPHEME: "+" blocks matches and splits syllables
+
 @dataclass
-class CorrespondenceSet:
-    position: int
-    sounds: dict[str, str]    # language → sound
-    @property
-    def languages(self) -> list[str]: ...
+class Cascade:
+    name: str = ""
+    laws: list[Law] = field(default_factory=list)
+    source: str = ""
+    max_onset: int | None = None
+
+    def add(self, rule: str | Law, **meta) -> "Cascade": ...
+    def derive(self, form: str | Iterable[str], tags: str | Iterable[str] = ()) -> Derivation: ...
+    def antecedents(
+        self,
+        reflex: str | Iterable[str],
+        limit: int = 1000,
+        tags: str | Iterable[str] = (),
+        *,
+        allow_latents: bool = False,
+        max_latents: int = 2,
+    ) -> Antecedents: ...
 ```
 
 ```python
-def needleman_wunsch(
-    seq_a: list[str],
-    seq_b: list[str],
-    gap_open: float = -2.0,
-    gap_extend: float = -0.5,
-    system_name: str | None = None,
-) -> tuple[list[str | None], list[str | None], float]
+def check(proto, cascade: Cascade, attested, tags=()) -> Check: ...
+def audit(protos, cascades: Mapping[str, Cascade], reflexes) -> Audit: ...
+def infer_chronology(cascade: Cascade, protos, reflexes, ...) -> Chronology: ...
+def induce_laws(cascade: Cascade, protos, reflexes, ...) -> Induction: ...
+def replay_reviewed_windows(windows_path, ...) -> dict: ...  # alteruphono.cms_bridge
 ```
-Affine-gap Needleman-Wunsch alignment. Returns `(aligned_a, aligned_b, score)`. `None` = gap.
-
-```python
-def multi_align(
-    forms: dict[str, list[str]],
-    system_name: str | None = None,
-) -> dict[str, list[str | None]]
-```
-Progressive multi-alignment using pairwise NW.
-
-```python
-@dataclass
-class ComparativeAnalysis:
-    cognates: list[dict[str, list[str]]]
-    system_name: str | None = None
-
-    def add_cognate_set(self, forms: dict[str, list[str]]) -> None: ...
-    def find_correspondences(self) -> list[CorrespondenceSet]: ...
-    def calculate_distance_matrix(self) -> tuple[list[str], list[list[float]]]: ...
-    def build_phylogeny(self, method: str = "nj") -> list[tuple[str, str, float]]: ...
-```
-`method`: `"nj"` (neighbor-joining) or `"upgma"`.
-
-```python
-def reconstruct_proto(
-    forms: dict[str, list[str]],
-    method: str = "majority",
-    phylogeny: list[tuple[str, str, float]] | None = None,
-    system_name: str | None = None,
-) -> list[str]
-```
-`method`: `"majority"`, `"conservative"`, `"parsimony"`, or `"sankoff"`.
 
 ---
 

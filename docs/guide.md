@@ -961,390 +961,60 @@ suggest a consistent rule ordering.
 
 ---
 
-## 7. Comparative Method
+## 7. Cascades, Morpheme-Boundary Blocking, Latent Antecedents, and Law Induction
 
-### 7.1 Theory
+*(Multi-language wordlist alignment, correspondence pooling, phylogeny, and
+proto-form reconstruction previously in `alteruphono.comparative` were
+extracted into the sibling C99 library `historia` prior to 2.0.0 so that
+AlteruPhono stays strictly focused as the C99 sound-change and derivation
+engine.)*
 
-The comparative method reconstructs proto-languages by systematically
-comparing cognate words across related languages. The key steps are:
+### 7.1 Morpheme-Boundary Blocking (`block_morpheme` / `AP_LAW_BLOCK_MORPHEME`)
 
-1. Assemble cognate sets (words with shared ancestry)
-2. Align the sounds in each cognate set
-3. Identify systematic sound correspondences
-4. Reconstruct proto-sounds at each correspondence position
-
-AlteruPhono implements all of these steps.
-
-### 7.2 Setting Up a Comparative Analysis
-
-```python
-from alteruphono.comparative import ComparativeAnalysis, reconstruct_proto
-
-ca = ComparativeAnalysis()
-
-# Add cognate sets: each is a dict of {language: [sound, sound, ...]}
-ca.add_cognate_set({
-    "latin":   ["p", "a", "t", "e", "r"],
-    "spanish": ["p", "a", "d", "r", "e"],
-    "french":  ["p", "ɛ", "ʁ"],
-})
-ca.add_cognate_set({
-    "latin":   ["m", "a", "t", "e", "r"],
-    "spanish": ["m", "a", "d", "r", "e"],
-    "french":  ["m", "ɛ", "ʁ"],
-})
-```
-
-### 7.3 Sound Alignment
-
-AlteruPhono uses Needleman-Wunsch global alignment with affine gap penalties
-for pairwise alignment, then progressive multi-alignment for three or more
-languages:
+By default, a law that does not write `+` sees through morpheme boundaries.
+Setting `block_morpheme=True` on a `Law` (in C: `ap_cascade_set_law_flags(cas,
+idx, AP_LAW_BLOCK_MORPHEME)`; in CLI/WASM/R rule files: `[block-morpheme]`
+prefix) makes `+` an opaque barrier that blocks cross-morpheme matches and
+splits syllabification domains (`_.onset`, `_.nucleus`, `_.coda`):
 
 ```python
-from alteruphono.comparative import needleman_wunsch
+from alteruphono.derivation import Cascade
 
-# Pairwise alignment
-aligned_a, aligned_b, score = needleman_wunsch(
-    ["p", "a", "t", "e", "r"],
-    ["p", "a", "d", "r", "e"],
-    gap_open=-2.0,     # penalty for opening a gap
-    gap_extend=-0.5,   # penalty for extending a gap
-    system_name="ipa", # use feature-weighted costs (optional)
+cas = (
+    Cascade("Romance")
+    .add("p > b / V _ V", id="voicing", block_morpheme=True)
+    .add("+ > :null:", id="fusion")
 )
-# aligned_a: ['p', 'a', 't', 'e', 'r']
-# aligned_b: ['p', 'a', 'd', 'r', 'e']
-# None in aligned sequences represents a gap
+cas.derive("r e + p u t a").output   # ("r", "e", "p", "u", "t", "a")
+cas.derive("r e + p a p a").output   # ("r", "e", "p", "a", "b", "a")
+cas.derive("l u p u").output         # ("l", "u", "b", "u")
 ```
 
-When `system_name` is provided, the cost function uses feature-based sound
-distance instead of simple match/mismatch scoring. Vowel-consonant mismatches
-receive an extra penalty.
+### 7.2 Trace-Licensed Latent Backward (`allow_latents` / `ap_cascade_antecedents_latent`)
 
-For multi-sequence alignment:
-
-```python
-from alteruphono.comparative.analysis import multi_align
-
-aligned = multi_align({
-    "latin":   ["p", "a", "t", "e", "r"],
-    "spanish": ["p", "a", "d", "r", "e"],
-    "french":  ["p", "ɛ", "ʁ"],
-}, system_name="ipa")
-# Returns: {language: [sound_or_None, ...]}
-```
-
-### 7.4 Finding Correspondences
+Single-rule `backward` cannot invert a context-free deletion (`h₂ > :null:`,
+`+ > :null:`) without inventing infinitely many preimages. Passing
+`allow_latents=True, max_latents=2` to `Cascade.antecedents()` (in C:
+`ap_cascade_antecedents_latent`; in CLI: `alteruphono antecedents --latents 2`)
+restores deleted segments strictly where an earlier law in the cascade
+counterfactually licenses each insertion — either triggering a change (such as
+PIE laryngeal colouring or compensatory lengthening) or blocking a
+`block_morpheme` law before boundary fusion. Unlicensed insertions are dropped
+and every survivor is verified forward through the entire cascade:
 
 ```python
-correspondences = ca.find_correspondences()
-for c in correspondences[:5]:
-    print(f"Position {c.position}: {c.sounds}")
-# → Position 0: {'latin': 'p', 'spanish': 'p', 'french': 'p'}
-# → Position 1: {'latin': 'a', 'spanish': 'a', 'french': 'ɛ'}
-# → ...
-```
-
-### 7.5 Distance Matrix and Phylogeny
-
-```python
-# Compute pairwise phonological distances
-langs, matrix = ca.calculate_distance_matrix()
-for i, lang in enumerate(langs):
-    print(f"{lang}: {[f'{d:.3f}' for d in matrix[i]]}")
-
-# Build a phylogenetic tree
-edges = ca.build_phylogeny(method="nj")  # or "upgma"
-for node_a, node_b, dist in edges:
-    print(f"{node_a} — {node_b}  (distance {dist:.3f})")
-```
-
-**Neighbor-Joining (`nj`)** — Does not assume a molecular clock. Computes a
-Q-matrix to find the optimal pair to join at each step. Preferred for
-linguistic phylogenies where rates of change vary.
-
-**UPGMA (`upgma`)** — Assumes a molecular clock (equal rates of change across
-branches). Simpler but less realistic for language phylogenies.
-
-### 7.6 Proto-Form Reconstruction
-
-```python
-proto = reconstruct_proto(
-    {"latin": ["p", "a", "t"], "spanish": ["p", "a", "d"], "french": ["p", "a"]},
-    method="majority",
+pie = (
+    Cascade("PIE")
+    .add("e > a / h₂ _", id="h2-color")
+    .add("e > o / h₃ _", id="h3-color")
+    .add("V > @1[+long] / _ h₁|h₂|h₃ C", id="comp-len")
+    .add("h₁|h₂|h₃ > :null:", id="loss")
 )
-print(proto)  # → ['p', 'a', 't'] or ['p', 'a', 'd'] depending on alignment
+pie.antecedents("a k", allow_latents=True, max_latents=1).forms      # includes ("h₂", "e", "k")
+cas.antecedents("r e p u t a", allow_latents=True, max_latents=1).forms  # recovers ("r", "e", "+", "p", "u", "t", "a")
 ```
 
-**Reconstruction methods:**
-
-- **`majority`** — Selects the most frequent sound at each aligned position.
-  Simple and effective when most languages preserve the proto-sound.
-
-- **`conservative`** — Weights sounds by phylogenetic branch independence
-  (deeper branches get higher weight). Uses feature markedness (fewer features
-  = simpler = preferred) as a tiebreaker. Requires a `phylogeny` argument for
-  best results.
-
-- **`parsimony`** — Fitch algorithm: bottom-up intersect child sets (union on
-  conflict), top-down select from set. Minimizes total changes on the tree.
-  Requires `phylogeny`.
-
-- **`sankoff`** — Weighted parsimony using feature-based cost matrix for
-  non-uniform transition costs. More realistic than Fitch parsimony because
-  p→b (voicing change) costs less than p→ʃ (place + manner change). Requires
-  `phylogeny`.
-
-```python
-# With phylogeny for tree-based methods
-edges = ca.build_phylogeny()
-proto = reconstruct_proto(
-    cognate_set,
-    method="sankoff",
-    phylogeny=edges,
-    system_name="ipa",
-)
-```
-
-#### Reconstruction by correspondence sets
-
-`reconstruct_by_correspondences(form_groups, tree, costs)` (in
-`alteruphono.comparative`) aligns every group of forms, pools the columns'
-correspondences into set groups, and gives each set group one proto-segment
-(the module's docstring states the steps). Its `proto_forms` keep one item per
-non-gap column: the stressed vowel carries `ˈ`, and a unit keeps its `·`
-(`["p", "ˈj·e", "d", "e"]`). `reconstruct_by_columns` decides each column of
-one group alone, with the same output.
-
-**Plain output.** With `plain=True` (on both functions), a proto-form is one
-segment per item, `["p", "j", "e", "d", "e"]`: no `ˈ`, units split at `·`, no
-empty items (`plain_form()` does this to any form, and
-`CorrespondenceAnalysis.plain_forms()` to a default analysis). Two things are
-lost: which vowel was stressed (the stress column), and which items formed one
-unit, so an item no longer stands for one column of the alignment. Nothing
-else changes: alignments, sets and proto-segments are the same. The default
-output is unchanged.
-
-**Per-group errors.** A group whose forms cannot be read, aligned or labelled
-(a segment that is not a string, say) raises by default, with a note naming
-the group (`"in the group of forms 'g7'"`). With `on_error="record"`, the
-failure goes into `CorrespondenceAnalysis.errors` (group id to
-`"TypeError: ..."`) and the other groups are reconstructed without it: the
-failed group has no alignment and no proto-form, and its columns are not
-pooled, so they neither vote nor form sets. The default stays `"raise"`
-because a dropped group changes the pooled sets of the others, which a caller
-should choose knowingly. A failure in the pooled steps belongs to no one group
-and raises in either mode.
-
-**Empty proto-forms.** A group whose every column the presence rule sends to
-the gap has no proto-form to return, and none is returned silently: by default
-`EmptyProtoFormError` (a `ValueError`) is raised, with a note naming the
-group; with `on_error="record"` the group goes into `errors`
-(`"EmptyProtoFormError: the presence rule (presence 'counted-languages')
-removed every column: ..."`) and has no proto-form. Unlike a group that fails
-to align, its columns were pooled and voted as usual, so recording it changes
-no other group's output. `reconstruct_by_columns` raises the same error. How a
-column with material in every language can be sent to the gap (a
-correspondence attached by the *missing* relation takes its set group's
-decision without voting) is in docs/v2/bench/empty-forms-diagnosis.md;
-version 4, the default, no longer does it (below), so its empty outputs are
-only groups with no such column at all.
-
-**A tree without an expert.** `infer_tree(form_groups, method="upgma",
-distance="ned")` (in `alteruphono.comparative`) returns a rooted tree of nested
-tuples, the format above. It is a convenience, not phylogenetic inference: it
-clusters languages by how alike their forms are (shared retentions, contact and
-chance included) and gives no support values. The distance of two languages is
-the mean, over the groups where both have a form, of the normalised edit
-distance of their forms read by `plain_form()` (no stress marks, units split,
-gaps dropped): Levenshtein over the longer length (`"ned"`), or with each
-substitution costing merkmal's feature distance of the two segments
-(`"feature"`, with `system_name`; a vowel against a consonant costs 1).
-`method="star"` returns the flat tree `tuple(languages)`. Two languages sharing
-fewer than `min_shared` (1) groups have no distance; clusters with no defined
-distance between them are never joined and end as children of the root, as
-does a language sharing no group with any other. A language without a form is
-left out. Ties go to the pair that comes first in the language order (sorted,
-or `languages=`).
-
-**Method versions: whether a column has a proto-segment.** Version 2 (the
-default until version 4, which keeps its rule) counts gains and losses: on the tree, a column (or a set group) has a
-proto-segment when keeping one needs no more changes than its absence, each
-gain and each loss one change, a tie keeping the segment (loss is the natural
-direction, and direction only decides between equal counts). Which segment is
-then chosen is unchanged: the weighted parsimony among the attested segments.
-On a star a segment is kept when at least half the languages present have it,
-and a lone segment survives only in a leaf with one sister clade of evidence.
-Version 1, the method as first published, weighs the gap as one more Sankoff
-candidate (a loss 0.8, a gain 2.0 to 2.5), so material in a minority of the
-languages could win and forms ran long (docs/v2/bench/long-forms-diagnosis.md).
-Choose with `version=1` or `version=2` on `reconstruct_by_correspondences`
-and `reconstruct_by_columns`, or `ChangeCosts(presence="weighted")` /
-`"counted"`; version 1 reproduces every earlier output exactly, and so does
-version 2 for the outputs of the earlier default. The results
-behind the change are in docs/v2/bench/long-forms-results.md.
-
-```python
-from alteruphono.comparative import reconstruct_by_columns
-
-forms = {x: ["t", "i", "r", "o"] for x in "ABCD"}
-forms |= {x: ["t", "i", "r", "o", "n", "a"] for x in "EF"}  # a suffix in two of six
-reconstruct_by_columns(forms, tuple("ABCDEF"))             # ['t', 'i', 'r', 'o']
-reconstruct_by_columns(forms, tuple("ABCDEF"), version=1)  # ['t', 'i', 'r', 'o', 'n', 'a']
-```
-
-**Version 3 (opt-in): tied blocks to the gap.** Version 3 changes only version
-2's tie. A tie in a single column still keeps the segment. A column in a
-*block* (an adjacent column has material in exactly the same languages, and
-some language present has the gap) is read as a morpheme gained or lost whole,
-to which the direction of sound change does not speak, so its tie goes to the
-gap. A set group's tie is decided by its attestations, single against in a
-block (`alteruphono.comparative.correspondence.block_columns()`;
-`ChangeCosts(presence="counted-blocks")` or
-`version=3`). With `boundaries=True` (version 3 only), `+` in the forms is read
-as a morpheme boundary instead: it is removed before alignment, and a block is
-material that is a whole morpheme in every language having it; adjacency no
-longer counts. It is not the default: on the Romance bench it drops inherited
-segments that two languages lost side by side by sound change (French above
-all), which adjacency cannot tell from a morpheme, and its NED is measurably
-worse on the UPGMA and feature trees (docs/v2/bench/v3-results.md). It
-shortens forms on deep inferred trees and is better on synthetic families
-with gained morphemes.
-
-```python
-tree = (("A", "B"), ("C", "D"))
-forms = {x: ["t", "i", "r", "o"] for x in "AB"} | {x: ["t", "i", "r", "o", "n", "a"] for x in "CD"}
-reconstruct_by_columns(forms, tree)             # ['t', 'i', 'r', 'o', 'n', 'a']  (tie keeps)
-reconstruct_by_columns(forms, tree, version=3)  # ['t', 'i', 'r', 'o']  (a tied block)
-lost = {x: ["t", "r", "o"] for x in "AB"} | {x: ["t", "i", "n", "r", "o"] for x in "CD"}
-reconstruct_by_columns(lost, tree, version=3)   # ['t', 'r', 'o']  (adjacent losses read as a block too)
-```
-
-**Version 4: a set group never drops a gap-free member.** In the
-pooled reconstruction a correspondence attached to a set group only because
-it lacks some languages (the *missing* relation) does not vote, and under
-versions 1 to 3 it took the group's decision. So material that every language
-of a set has could be dropped by a decision about other, fuller sets: a
-two-language set `h e v a` / `ʔ e v a` joins, column by column, the columns of
-a long form that most of thirty languages lack, and came back `h e` (or empty,
-under A1). Version 4 is version 2 with one change: when a group's
-proto-segment is the gap, each member with a segment in every language it
-attests takes the proto-segment of its own attestations instead. Nothing else
-moves: the groups, their proto-segments and voters, every other member, and
-`reconstruct_by_columns` (each column is its own group). The rule is
-`ChangeCosts(members="gap-free")`, and it applies to any presence rule
-(`ChangeCosts(presence="counted-blocks", members="gap-free")` is version 3
-with it). `ChangeCosts()` and `version=None` give version 4; a presence named
-alone keeps the old members rule (`"group"`), so `ChangeCosts(presence="counted")`
-and `version=2` are version 2 byte for byte, and `"counted-languages"` is
-still A1. Two measured alternatives stay opt-in: `members="own-presence"` (a
-member attached by the missing relation decides presence from its own
-attestations, in both directions) and `members="at-formation"` (it joins a
-head only if their own decisions agree). Version 4 became the default by the
-maintainer's rule: no Romance run measurably worse than version 2, and a
-measured gain on a wide sparse synthetic family (many languages, most sets
-attested in a few); it changes nothing on families where sets lacking most
-languages are rare (docs/v2/bench/v4-results.md).
-
-```python
-from alteruphono.comparative import reconstruct_by_correspondences
-
-star = tuple("ABCDRS")
-groups = {"long": {x: ["t", "u"] for x in "ABCD"}
-          | {"R": ["t", "u", "h", "e", "v", "a"], "S": ["t", "u", "ʔ", "e", "v", "a"]},
-          "eva": {"R": ["h", "e", "v", "a"], "S": ["ʔ", "e", "v", "a"]}}
-reconstruct_by_correspondences(groups, star).proto_forms["eva"]  # ['ʔ', 'e', 'v', 'a']
-reconstruct_by_correspondences(groups, star, version=2, on_error="record").errors
-# {'eva': 'EmptyProtoFormError: the presence rule ... removed every column: ...'}
-```
-
-**Version 5, the default: recurrent-head pooling, Gotoh affine gaps, and tone
-awareness.** Investigation of why pooling had been worse than columns on the
-sparse pooling benchmark (PO1) traced 97.9% of regressions to `support == 1`
-hapax correspondences acting as group heads and outranking regular
-correspondences by `present`, plus forcing conflicting ambiguous sparse
-correspondences onto an arbitrary head. `version=5`
-(`ChangeCosts(presence="counted", members="gap-free", pooling="recurrent",
-align="affine")`; now `ChangeCosts()` and `version=None`) fixes both, enforces
-disjoint environments and non-voting sparse attachments in `_fits()`, adds tone
-recognition (`is_tone()` so tones are not treated as consonants or cluster
-triggers), and replaces linear gaps in profile alignment with Gotoh affine gaps
-(`gap_open=-1.5, gap_extend=-0.5`) so affixes and reduplicants open one
-contiguous gap. `version=5` became the default after improving on `version=4`
-across all five Romance F2 runs, improving unseen `probatio` real families
-(`−0.009`), beating column-by-column reconstruction on synthetic sparse and 3/5
-real families, and running 4–5× faster (`docs/v2/bench/v5-results.md`).
-Explicit earlier calls (`version=1..4`, `ChangeCosts(presence="counted")` for
-v2, `ChangeCosts(members="gap-free")` for v4) keep their exact earlier outputs.
-For gain-heavy / deep-tree families where tied blocks are mostly morphological
-gains rather than shared losses, opt-in `v5-blocks`
-(`ChangeCosts(presence="counted-blocks", members="gap-free",
-pooling="recurrent", align="affine")`) gives a further `−0.024` gain on
-`probatio`'s real families while staying opt-in because `counted-blocks` still
-hurts inferred-tree Romance (`B5` `+0.026`).
-
-**Pooling.** Under versions 1 to 4 (`pooling="legacy"`), pooling columns into
-set groups was worse than column-by-column reconstruction on the sparse family
-built for it (`docs/v2/bench/v3-results.md`) because hapax correspondences
-could absorb regular ones. Under `version=5` (`pooling="recurrent"`), pooling
-outperforms `reconstruct_by_columns` on the sparse family (`−0.0075` true,
-`−0.0065` UPGMA) while still producing the correspondence sets and reports;
-`reconstruct_by_columns` remains available when each column should be decided
-alone.
-
-**Several forms per language.** The reconstruction takes one form per
-language and group (its unit is the correspondence, one value per language at
-a column); a list of forms is refused with a `TypeError`. `select_forms(groups,
-method="medoid")` keeps, for a language with several forms, the one with the
-least mean normalised edit distance to the other languages' forms (ties and
-groups with no other language: the first; `"first"` always takes the first),
-and returns the choices made.
-
-**Groups outside the tree.** A group with forms but none in a language of the
-tree is an error (raised, or recorded with `on_error="record"`); before, it
-took the first set group's proto-segment. A group with no non-empty form is
-skipped.
-
-**Tree shape and lone segments.** The tree decides whether a segment found in
-one language only is reconstructed. Under version 1, with the gap in every
-other language present, reconstructing it costs one loss per sister clade on that language's
-path from the root (deletion 0.8 each), leaving it out costs one gain (vowel
-insertion 2.0; 2.5 for a consonant, 1.2 for a vowel breaking a cluster). So
-with s sister clades a lone vowel is reconstructed when 0.8 s < 2.0, s ≤ 2: a
-consonant at s ≤ 3, an epenthetic vowel at s ≤ 1. A star of n languages gives
-every leaf s = n - 1, so from n = 4 a lone vowel is inserted; a binary tree
-gives a leaf s equal to its depth, and the leaves near the root keep their lone
-segments: the deeper the tree for its number of languages, the longer the
-forms. The F2 tree `((spa, por, cat, fra), ita, ron)` gives Italian and
-Romanian s = 2 and the Western languages s = 5. Under version 2 the threshold
-is s ≤ 1 for every segment (one loss against one gain is a tie), whatever the
-costs. Reconstruction keeps the tree
-it is given (the defaults are unchanged), and reports instead:
-`CorrespondenceAnalysis.tree_note` (a `TreeNote`: languages, internal nodes,
-depth, `sister_clades` per leaf, the threshold K, the lone columns, how many
-were kept, and how many of those are *tree-driven*, kept by this tree's column
-arithmetic where the star tree's would drop them, by language), and a
-`TreeShapeWarning` when the tree-driven count is above zero. It never fires on
-a star tree. The design, stated before any run, is in
-docs/v2/bench/reconstruction-trees-units-design.md.
-
-**Units without an expert.** `infer_units(form_groups, min_count=3,
-min_share=2/3)` returns, per language, the adjacent segment pairs to read as
-one unit (`{"spa": {("j", "e"), ...}}`); `apply_units()` writes them with `·`,
-and `reconstruct_by_correspondences(..., units=...)` takes either such a
-mapping or `"infer"` (inferred from the same forms, aligned along the tree;
-`CorrespondenceAnalysis.units` records what was applied). A pair is a unit when
-it occurs in at least k = 3 groups and at least s = 2/3 of those occurrences
-are *single*: aligned against the other languages, at least as many of the
-languages with material over its two columns have one segment there as have
-two. The values were fixed in advance: a unit re-tokenises every occurrence of
-the pair, so it needs two single occurrences (the reconstruction's
-`min_support`) and recurrence beyond them, k = 3; at k = 3, s = 2/3 requires
-those two and allows one exception. Inference looks neither at stress nor at
-the segment before the pair, unlike the F2 bench's declared units. Without
-`units`, nothing is inferred.
-
-### 7.7 Law Induction from Residue
+### 7.3 Law Induction from Residue
 
 `alteruphono.induction.induce_laws` proposes laws for what a daughter's cascade
 leaves unexplained (ROADMAP C3). The cognate sets are split, seeded, into
@@ -1644,73 +1314,30 @@ for step in trajectory.steps:
         print(f"  {step.rule_name}: {step.input_str} → {step.output_str}")
 ```
 
-### 9.3 Compare Daughter Languages
+### 9.3 Executable Derivations, Audit, and Chronology
 
 ```python
-from alteruphono.comparative import ComparativeAnalysis, reconstruct_proto
+from alteruphono.chronology import infer_chronology
+from alteruphono.derivation import Cascade, audit
 
-ca = ComparativeAnalysis(system_name="ipa")
-
-# Cognate: PATER (father)
-ca.add_cognate_set({
-    "spanish": ["p", "a", "d", "r", "e"],
-    "french":  ["p", "ɛ", "ʁ"],
-    "italian": ["p", "a", "d", "r", "e"],
-})
-
-# Cognate: MATER (mother)
-ca.add_cognate_set({
-    "spanish": ["m", "a", "d", "r", "e"],
-    "french":  ["m", "ɛ", "ʁ"],
-    "italian": ["m", "a", "d", "r", "e"],
-})
-
-# Cognate: LUPUS (wolf)
-ca.add_cognate_set({
-    "spanish": ["l", "o", "b", "o"],
-    "french":  ["l", "u"],
-    "italian": ["l", "u", "p", "o"],
-})
-```
-
-### 9.4 Build Phylogeny
-
-```python
-# Distance matrix
-langs, matrix = ca.calculate_distance_matrix()
-print("Languages:", langs)
-for i, lang in enumerate(langs):
-    print(f"  {lang}: {[f'{d:.3f}' for d in matrix[i]]}")
-
-# Build tree
-edges = ca.build_phylogeny(method="nj")
-for a, b, dist in edges:
-    print(f"  {a} — {b}  ({dist:.3f})")
-```
-
-### 9.5 Reconstruct Proto-Forms
-
-```python
-# Reconstruct the proto-form for 'father'
-cognate = {
-    "spanish": ["p", "a", "d", "r", "e"],
-    "french":  ["p", "ɛ", "ʁ"],
-    "italian": ["p", "a", "d", "r", "e"],
-}
-
-# Simple majority vote
-proto_majority = reconstruct_proto(cognate, method="majority", system_name="ipa")
-print(f"Majority: *{''.join(proto_majority)}")
-
-# Weighted parsimony with phylogeny
-proto_sankoff = reconstruct_proto(
-    cognate,
-    method="sankoff",
-    phylogeny=edges,
-    system_name="ipa",
+west = (
+    Cascade("WestRomance")
+    .add("p > b / V _ V", id="p-voicing", block_morpheme=True)
+    .add("t > d / V _ V", id="t-voicing", block_morpheme=True)
+    .add("+ > :null:", id="boundary-fusion")
 )
-print(f"Sankoff:  *{''.join(proto_sankoff)}")
+
+protos = {"pater": "p a t e r", "lupu": "l u p u", "reputa": "r e + p u t a"}
+reflexes = {"pater": "p a d e r", "lupu": "l u b u", "reputa": "r e p u d a"}
+
+aud = audit(protos, {"W": west}, {k: {"W": v} for k, v in reflexes.items()})
+print(aud.summary())
+print(infer_chronology(west, protos, reflexes).summary())
 ```
+
+*(Multi-language wordlist alignment, correspondence pooling, phylogeny, and
+proto-form reconstruction from `alteruphono.comparative` were extracted into
+the sibling C99 library `historia` prior to 2.0.0.)*
 
 ---
 
