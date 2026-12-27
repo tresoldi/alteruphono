@@ -4,6 +4,40 @@ All notable changes to AlteruPhono will be documented in this file.
 
 ## [2.0.0] - 2026-12-27
 
+### Publication-ready linguistic calculus: non-local `...`, syllable predicates, diagnostics, probabilistic cascades & cross-family showcases
+- **Non-local `...` contexts, syllable openness/stress predicates & tonogenesis backward recovery:**
+  added variable-span non-local wildcard `...` (`!(#|+)*`) in forward and
+  verified backward (Grassmann's Law, Dahl's Law, liquid dissimilation,
+  long-distance vowel harmony; respects `AP_LAW_BLOCK_MORPHEME` `+` boundaries),
+  bitmask syllable predicates (`_.open`, `_.closed`, `_.stressed`,
+  `_.unstressed`, and dot-joined compounds such as `_.open.stressed`), and
+  antecedent category restoration in `uncarry()` enabling clean backward
+  recovery of Yin/Yang voicing register splits alongside trace-licensed coda
+  tonogenesis (`tests/c/test_nonlocal_syllable_tone.c`,
+  `tests/test_nonlocal_syllable_tone.py`).
+- **Rule naturalness, telescoping & uncertainty diagnostics (`ap_diagnose_rule`):**
+  implemented `src/diagnose.c` combining `merkmal` feature distance, label delta,
+  typological directionality, phonetic telescoping detection with suggested
+  intermediate stages (`p > f > h`, `k > tʃ > s`), calibrated `naturalness_prob`,
+  binary Shannon uncertainty `H(P)`, and optional Bayesian logit updating from
+  empirical `ap_model` (`cms`) packs; exposed in Python (`diagnose_rule`), CLI
+  (`alteruphono diagnose`), and WASM (`alteruphono_diagnose_rule`).
+- **Probabilistic, optional & sporadic rules with uncertain distributions:**
+  added `AP_LAW_OPTIONAL`, `AP_LAW_SPORADIC`, `ap_cascade_set_law_prob`,
+  `ap_form_dist`, `ap_cascade_derive_prob`, `ap_cascade_derive_dist` (uncertain
+  polymorphic inputs), and `ap_cascade_antecedents_prob` (exact likelihood
+  posterior scoring + Shannon entropy over verified and trace-licensed latent
+  antecedents), exposed via `Law(optional=..., sporadic=..., prob=...)`,
+  `FormDistribution`, `Cascade.derive_prob()`, `Cascade.derive_dist()`, and
+  `Cascade.antecedents_prob()`.
+- **Cross-family showcase suite & reproducible evaluation (`bench/paper_eval.py`,
+  `docs/PAPER_EVAL.md`):** validated across Oceanic (Proto-Polynesian → Hawaiian
+  chain shift + merger entropy), Niger-Congo (Proto-Bantu → Kikuyu Dahl's Law +
+  spirantization), Sino-Tibetan (tonogenesis + register split + optional
+  *wen/bai* doublets), and Indo-European (PIE laryngeals + Italian
+  `_.open.stressed` + 84-law Latin → Spanish `v2`), with 100% forward-verified
+  soundness and `--latex` table export.
+
 ### Engine completion & scope separation: morpheme-boundary blocking, trace-licensed latent backward, and extraction of `comparative/` to `historia`
 - **Morpheme-boundary blocking (`AP_LAW_BLOCK_MORPHEME`):** added
   `ap_cascade_set_law_flags` / `ap_cascade_law_flags` in `include/alteruphono.h`
