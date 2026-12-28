@@ -60,9 +60,12 @@ tagged `v1.0.0rc1-simultaneous`; use it to reproduce results made with 1.x.
 
 ## Documentation
 
-- **[Comprehensive Guide](docs/guide.md)** — Theory, tutorials, 2.0 notation,
-  probabilistic cascades, rule diagnostics, and a worked Proto-Romance case
-  study for grad students and researchers
+- **[Historical Phonology with AlteruPhono (Handbook)](docs/handbook/README.md)** —
+  A 7-chapter linguist-first handbook covering regularity, prosody & non-local
+  rules, relative chronology, mergers & reconstruction entropy, optional/sporadic
+  changes & lexical strata, morphology & vanished phonemes, and rule diagnostics
+  & law induction (all Python examples CI-verified via
+  `tests/test_handbook_examples.py`; [docs/guide.md](docs/guide.md) links here)
 - **[API Reference](docs/api_reference.md)** — Signatures and descriptions
   for all 2.0 public Python, C99, CLI, and WASM interfaces
 - **[Cross-Family Evaluation & Benchmarks](docs/PAPER_EVAL.md)** — Reproducible

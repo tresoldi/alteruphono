@@ -1,7 +1,8 @@
 # AlteruPhono API Reference
 
-Signatures and brief descriptions for all public modules. See
-[guide.md](guide.md) for tutorials and worked examples.
+Signatures and brief descriptions for all public modules. See the
+[AlteruPhono Handbook](handbook/README.md) for linguist-oriented chapters and
+worked historical-phonology examples.
 
 ---
 
