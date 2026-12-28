@@ -371,12 +371,12 @@ in Proto-Nuclear-Polynesian):
 | 'wrong, err' | `*sala` | `hala` (*hala*) | `s > h` (`*l` retained) |
 | 'sky' | `*laŋi` | `lani` (*lani*) | `ŋ > n` (`*l` retained) |
 | 'two' | `*rua` | `lua` (*lua*) | `r > l` (cf. Tongan *ua* `< *r > ∅`) |
-| 'five, hand' | `*rima` | `lima` (*lima*) | `r > l` (cf. Tongan *nima*) |
+| 'hear, news' | `*roŋo` | `lono` (*lono*) | `r > l`, `ŋ > n` (cf. Tongan *ongo* `< *r > ∅`) |
 
-*(Comparative precision: Note that PPN `*fale`, `*sala`, `*laŋi` reconstruct
-with **`*l`** — not `*r`, which was a later Eastern Polynesian/Māori shift
-`*l > r`! Genuine PPN `*r > l` is witnessed by `*rua > lua` and `*rima > lima`,
-where Tongan deletes `*r > ∅` while keeping `*l`.)*
+*(Comparative precision: Note that PPN `*fale`, `*sala`, `*laŋi`, and `*lima`
+'five' reconstruct with **`*l`** — not `*r`, which was a later Eastern
+Polynesian/Māori shift `*l > r`! Genuine PPN `*r > l` is witnessed by `*rua >
+lua` and `*roŋo > lono`, where Tongan deletes `*r > ∅` while keeping `*l`.)*
 
 ```python
 from collections import Counter
@@ -396,12 +396,12 @@ hawaiian = Cascade(
 protos = {
     "eat": "k a i", "person": "t a ŋ a t a", "house": "f a l e",
     "wrong": "s a l a", "sky": "l a ŋ i", "eye": "m a t a",
-    "louse": "k u t u", "two": "r u a", "five": "r i m a",
+    "louse": "k u t u", "two": "r u a", "hear": "r o ŋ o",
 }
 reflexes = {
     "eat": "ʔ a i", "person": "k a n a k a", "house": "h a l e",
     "wrong": "h a l a", "sky": "l a n i", "eye": "m a k a",
-    "louse": "ʔ u k u", "two": "l u a", "five": "l i m a",
+    "louse": "ʔ u k u", "two": "l u a", "hear": "l o n o",
 }
 
 chron = infer_chronology(hawaiian, protos, reflexes)

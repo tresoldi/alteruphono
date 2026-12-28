@@ -51,3 +51,27 @@ def test_diagnose_rule_cli_json() -> None:
     assert "f" in doc["suggested_intermediate"]
     assert 0.0 < doc["naturalness_prob"] < 1.0
     assert 0.0 <= doc["uncertainty"] <= 1.0
+
+
+def test_diagnose_rule_with_change_model(tmp_path: Path) -> None:
+    from alteruphono.model import ChangeModel
+
+    try:
+        import merkmal
+    except ImportError:
+        return
+
+    labels = "\t".join(merkmal.vector_labels(system="descriptive"))
+    pack = tmp_path / "mini.pack"
+    pack.write_text(
+        f"alteruphono-change-model\t1\nsystem\tdescriptive\nlabels\t{labels}\n"
+        "param\ta_sub\t-1.5\nparam\ta_del\t-2.5\n",
+        encoding="utf-8",
+    )
+    cm = ChangeModel(pack)
+    d0 = diagnose_rule("p > b / V _ V")
+    d1 = diagnose_rule("p > b / V _ V", model=cm)
+    assert d0["has_empirical"] is False
+    assert d1["has_empirical"] is True
+    assert abs(d1["empirical_eta"] - (-1.5)) < 1e-9
+    assert d1["naturalness_prob"] < d0["naturalness_prob"]
