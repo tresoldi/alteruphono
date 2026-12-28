@@ -83,8 +83,9 @@ def test_handbook_python_block(filename: str, block_index: int, code: str) -> No
             exec(compile(code, f"{filename}#block{block_index}", "exec"), ns)
         seen_graphemes = seen.graphemes
 
-    assert not seen_graphemes, (
-        f"{filename} block {block_index} used featureless graphemes: {seen_graphemes}"
+    unexpected = tuple(g for g in seen_graphemes if g != "+")
+    assert not unexpected, (
+        f"{filename} block {block_index} used featureless graphemes: {unexpected}"
     )
 
     expected = _expected_outputs(code)

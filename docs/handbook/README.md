@@ -92,8 +92,9 @@ control), `historia` builds directly on what you learn here.
    Word vs. utterance boundaries (`#` vs. `##`), morpheme boundaries (`+`),
    opaque blocking (`block_morpheme`), paradigm tags (`only`/`unless`), and
    trace-licensed latent backward recovery (`allow_latents`) — illustrated with
-   Quechuan and Tupí-Guaraní morphophonemics, PIE laryngeals, Sino-Tibetan
-   tonogenetic codas, Hausa, and Latin/Romance.
+   non-rhotic English sandhi, Cusco Quechua suffixation, Hausa Klingenheben's
+   Law, correlated Sinitic *wén/bái* strata, Latin rhotacism, PIE laryngeals,
+   and Proto-Vietic coda tonogenesis.
 7. **[Phonetic Naturalness, Telescoping, Auditing Exceptions, and Inducing Laws](07-naturalness-telescoping-and-audit.md)**  
    Evaluating proposed rules (`diagnose_rule`), detecting multi-step
    telescoping, Bayesian updates with empirical `cms` models, auditing cognate
