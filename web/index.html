@@ -46,12 +46,14 @@
       <button type="button" class="preset-btn" data-preset="ptg">PTG → Guaraní</button>
       <button type="button" class="preset-btn" data-preset="quechua">Cusco Quechua (max_onset=1)</button>
       <button type="button" class="preset-btn" data-preset="italian">Italian open-stressed</button>
-      <button type="button" class="preset-btn" data-preset="kikuyu">Kikuyu Dahl's Law (...)</button>
-      <button type="button" class="preset-btn" data-preset="sinitic">Sino-Tibetan + wen/bai</button>
+      <button type="button" class="preset-btn" data-preset="kikuyu">Kikuyu Dahl's Law</button>
+      <button type="button" class="preset-btn" data-preset="sinitic">East/SE Asian tonogenesis</button>
       <button type="button" class="preset-btn" data-preset="pie">PIE laryngeals</button>
       <button type="button" class="preset-btn" data-preset="morpheme">Morpheme boundary (+)</button>
     </div>
-    <textarea id="rules" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off">[id=k-glottal] k > ʔ
+    <textarea id="rules" rows="7" spellcheck="false" autocapitalize="off" autocorrect="off">[id=h-loss] h > :null:
+[id=glot-loss] ʔ > :null:
+[id=k-glottal] k > ʔ
 [id=t-velar] t > k
 [id=ng-merge] ŋ > n
 [id=fs-debucc] f|s > h
@@ -162,11 +164,13 @@ t a p u	0.5</textarea>
     <div class="subpanel">
       <h3>Cognate-set cascade audit</h3>
       <p class="cascade-hint">One pair per line, tab-separated: <code>id&#9;proto&#9;attested</code> (or <code>proto&#9;attested</code>).</p>
-      <textarea id="aud-pairs" rows="6" spellcheck="false">eat	k a i	ʔ a i
+      <textarea id="aud-pairs" rows="8" spellcheck="false">path	h a l a	a l a
+rain	ʔ u h a	u a
+eat	k a i	ʔ a i
 person	t a ŋ a t a	k a n a k a
-house	f a r e	h a l e
-wrong	s a r a	h a l a
-sky	r a ŋ i	l a n i
+house	f a l e	h a l e
+wrong	s a l a	h a l a
+hear	r o ŋ o	l o n o
 eye	m a t a	m a k a
 sacred	t a p u	k a p u
 louse	k u t u	ʔ u k u</textarea>
@@ -180,11 +184,13 @@ louse	k u t u	ʔ u k u</textarea>
   <!-- 4. Relative Chronology -->
   <div class="tab-content" id="tab-chronology" hidden>
     <p class="cascade-hint">Evaluates orderings of the laws in the shared cascade editor against the tab-separated cognate table below (exhaustive up to 8 laws; seeded local search beyond).</p>
-    <textarea id="chr-pairs" rows="8" spellcheck="false">eat	k a i	ʔ a i
+    <textarea id="chr-pairs" rows="10" spellcheck="false">path	h a l a	a l a
+rain	ʔ u h a	u a
+eat	k a i	ʔ a i
 person	t a ŋ a t a	k a n a k a
-house	f a r e	h a l e
-wrong	s a r a	h a l a
-sky	r a ŋ i	l a n i
+house	f a l e	h a l e
+wrong	s a l a	h a l a
+hear	r o ŋ o	l o n o
 eye	m a t a	m a k a
 sacred	t a p u	k a p u
 louse	k u t u	ʔ u k u</textarea>
