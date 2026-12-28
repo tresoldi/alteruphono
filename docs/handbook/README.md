@@ -86,8 +86,8 @@ control), `historia` builds directly on what you learn here.
 5. **[Optional Change, Sporadic Processes, and Lexical Strata](05-optional-sporadic-and-strata.md)**  
    Lexical diffusion, sporadic sound changes, and competing dialectal or
    literary strata modeled with exact discrete distributions (`derive_prob`) —
-   illustrated with Sinitic *wen/bai* doublets, Cariban/Tupian variation, and
-   Ibero-Romance metathesis.
+   illustrated with Sinitic *wén/bái* doublets, Cusco Quechua coda variation,
+   Ibero-Romance sporadic metathesis, and Cariban `*p > h` cross-branch priors.
 6. **[Morphological Conditioning, Boundary Blocking, and Vanished Phonemes](06-morphology-and-vanished-segments.md)**  
    Word vs. utterance boundaries (`#` vs. `##`), morpheme boundaries (`+`),
    opaque blocking (`block_morpheme`), paradigm tags (`only`/`unless`), and
