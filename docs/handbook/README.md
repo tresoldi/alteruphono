@@ -128,14 +128,16 @@ entrypoints, see the technical [API Reference](../api_reference.md).
   The Python snippets use AlteruPhono 2.0's declarative high-level objects
   (`Cascade`, `Law`, `audit` from `alteruphono.derivation`; `diagnose_rule`
   from `alteruphono`; `infer_chronology` from `alteruphono.chronology`;
-  `induce_laws` from `alteruphono.induction`). Core single-rule and cascade
-  operations (`forward`, `backward`, `derive`, `antecedents`/`allow_latents`,
-  `check`, `diagnose_rule`) are already exposed in the C99 WebAssembly adapter
-  (`web/alteruphono_wasm.c`); dataset-level analytics (`audit`,
-  `infer_chronology`, `induce_laws`, probabilistic cascades, `max_onset`, and
-  morphological tags) run in C99 and Python today and inform the planned
-  browser workbench. Every `# => ...` output annotation in Python blocks is
-  verified automatically by `tests/test_handbook_examples.py`.
+  `induce_laws` from `alteruphono.induction`). Single-rule and cascade
+  operations (`forward`, `backward`, `derive`, `derive_prob`, `derive_dist`,
+  `antecedents`/`allow_latents`/`antecedents_prob`, `check`, `audit`,
+  `infer_chronology`, `diagnose_rule`, `@max_onset`, `[block-morpheme]`,
+  `[optional]`/`[sporadic]`/`[prob=...]`, and `[only=...]`/`[unless=...]`)
+  are exposed in the C99 WebAssembly adapter (`web/alteruphono_wasm.c`) and
+  browser workbench (`web/index.html`); `induce_laws` and runtime empirical
+  `ChangeModel` packs run in C99 and Python. Every `# => ...` output
+  annotation in Python blocks is verified automatically by
+  `tests/test_handbook_examples.py`.
 - **Two recurring callout boxes:**
   - **Quantitative & Formal Note** — unpacks the probability, entropy, or
     formal semantics behind a linguistic claim for readers who want the exact

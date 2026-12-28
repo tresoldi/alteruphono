@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build web/alteruphono.wasm + web/alteruphono_em.js using Emscripten (emcc).
+# Build web/alteruphono_em.wasm + web/alteruphono_em.js using Emscripten (emcc).
 # Uses merkmal's cc-by data profile (MIT + CC-BY-4.0 only, no NC-SA/SA tables).
 set -euo pipefail
 
@@ -22,7 +22,7 @@ for f in "$MERKMAL"/src/*.c "$MERKMAL"/src/generated/unicode_data.c "$MERKMAL"/s
     MERKMAL_SRCS+=("$f")
 done
 
-EXPORTED='["_alteruphono_version","_alteruphono_free","_alteruphono_build_info","_alteruphono_validate","_alteruphono_features","_alteruphono_distance","_alteruphono_forward","_alteruphono_backward","_alteruphono_derive","_alteruphono_antecedents","_alteruphono_antecedents_latent","_alteruphono_check","_alteruphono_replay_window","_alteruphono_diagnose_rule"]'
+EXPORTED='["_alteruphono_version","_alteruphono_free","_alteruphono_build_info","_alteruphono_validate","_alteruphono_features","_alteruphono_distance","_alteruphono_forward","_alteruphono_backward","_alteruphono_derive","_alteruphono_derive_tagged","_alteruphono_derive_prob","_alteruphono_derive_dist","_alteruphono_antecedents","_alteruphono_antecedents_latent","_alteruphono_antecedents_prob","_alteruphono_check","_alteruphono_check_tagged","_alteruphono_audit","_alteruphono_infer_chronology","_alteruphono_replay_window","_alteruphono_diagnose_rule"]'
 
 emcc -std=c99 -O2 -Wall -Wextra \
     -DAP_GIT_COMMIT="\"$COMMIT\"" \

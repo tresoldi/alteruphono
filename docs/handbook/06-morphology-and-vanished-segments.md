@@ -414,10 +414,11 @@ external constraint stating that Proto-Vietic was atonal!
 >    ruling out proto-tones or non-laryngeal PIE `*a` belongs to morphology and
 >    comparative reconstruction.
 
-*(Runtime note: In the browser WASM adapter, `[block-morpheme]` prefixes work
-on all cascade entry points and `allow_latents=True` is exposed via
-`alteruphono_antecedents_latent`, whereas `max_onset`, `only`/`unless` tags,
-and probabilistic methods currently run in C99 and Python.)*
+*(Runtime note: In the browser WASM adapter and workbench, `@max_onset N`,
+`[block-morpheme]`, `[optional]`/`[sporadic]`/`[prob=...]`,
+`[only=...]`/`[unless=...]`, `allow_latents` (`max_latents`), and the
+probabilistic methods `derive_prob`, `derive_dist`, and `antecedents_prob`
+are all supported alongside C99 and Python.)*
 
 ---
 

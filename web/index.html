@@ -1,31 +1,232 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AlteruPhono — Sound Change Engine (WebAssembly)</title>
-  <style>
-    body { font: 16px/1.5 system-ui, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fafafa; }
-    textarea, input { width: 100%; box-sizing: border-box; font: 15px ui-monospace, monospace; padding: .5rem; margin: .25rem 0 .75rem; }
-    button { font: inherit; padding: .45rem .9rem; margin-right: .5rem; cursor: pointer; }
-    pre { background: #fff; border: 1px solid #ddd; padding: .85rem; overflow-x: auto; }
-    .muted { color: #555; font-size: .9rem; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>alteruphono — sound-change modelling, inversion, and chronology</title>
+<meta name="description" content="Offline WebAssembly workbench for alteruphono 2.0: forward and probabilistic sound-change derivation, trace-licensed backward recovery, cascade audit, relative chronology, and rule diagnostics.">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>AlteruPhono (WebAssembly)</h1>
-  <p class="muted">Offline browser interface to the C99 <code>libalteruphono</code> engine (with <code>merkmal</code> CC-BY tables). Build with <code>web/build-wasm.sh</code>.</p>
-  <label>Rule or cascade (one law per line)<textarea id="rules" rows="4">k > t / _ i
-t > d / V _ V</textarea></label>
-  <label>Input form (space-separated segments)<input id="form" value="a k i"></label>
-  <label>Attested reflex (optional, for Check)<input id="attested" value="a d i"></label>
-  <div>
-    <button id="btn-derive">Derive</button>
-    <button id="btn-antecedents">Antecedents</button>
-    <button id="btn-check">Check</button>
-    <button id="btn-validate">Validate first line</button>
+
+<div class="wrap">
+
+  <div class="top">
+    <h1>alteruphono</h1>
+    <span class="version" id="version">v2.0.0</span>
+    <span class="spacer"></span>
+    <a href="https://github.com/tresoldi/alteruphono/tree/master/docs/handbook">Handbook</a>
+    <a href="https://github.com/tresoldi/alteruphono">Source</a>
   </div>
-  <pre id="out">Waiting for alteruphono_em.js (run web/build-wasm.sh)...</pre>
-  <script type="module" src="app.js"></script>
+
+  <p class="tagline">A C99 library for forward, backward, and probabilistic sound-change modelling over <code>merkmal</code> feature systems.</p>
+
+  <div class="status-banner" id="status-banner">
+    <span id="status-text">Loading WebAssembly module (<code>alteruphono_em.js</code>)…</span>
+    <span class="spacer"></span>
+    <button type="button" class="fp-badge" id="fp-toggle" disabled title="Inspect build and merkmal provenance">
+      provenance: <span id="fp-short">…</span>
+    </button>
+  </div>
+
+  <div class="fp-panel" id="fp-panel" hidden>
+    <strong>Build &amp; <code>merkmal</code> provenance</strong>
+    <pre class="fp-pre" id="fp-payload"></pre>
+  </div>
+
+  <!-- Shared cascade editor -->
+  <div class="cascade-box">
+    <div class="cascade-header">
+      <label for="rules">Sound-change cascade (one law per line)</label>
+      <span class="cascade-hint">Directives: <code>@max_onset N</code>, <code>[id=...]</code>, <code>[block-morpheme]</code>, <code>[optional]</code>, <code>[sporadic]</code>, <code>[prob=0.6]</code>, <code>[only=...]</code>, <code>[unless=...]</code></span>
+    </div>
+    <div class="preset-row">
+      <span class="preset-label">presets:</span>
+      <button type="button" class="preset-btn" data-preset="ppn">PPN → Hawaiian</button>
+      <button type="button" class="preset-btn" data-preset="ptg">PTG → Guaraní</button>
+      <button type="button" class="preset-btn" data-preset="quechua">Cusco Quechua (max_onset=1)</button>
+      <button type="button" class="preset-btn" data-preset="italian">Italian open-stressed</button>
+      <button type="button" class="preset-btn" data-preset="kikuyu">Kikuyu Dahl's Law (...)</button>
+      <button type="button" class="preset-btn" data-preset="sinitic">Sino-Tibetan + wen/bai</button>
+      <button type="button" class="preset-btn" data-preset="pie">PIE laryngeals</button>
+      <button type="button" class="preset-btn" data-preset="morpheme">Morpheme boundary (+)</button>
+    </div>
+    <textarea id="rules" rows="6" spellcheck="false" autocapitalize="off" autocorrect="off">[id=k-glottal] k > ʔ
+[id=t-velar] t > k
+[id=ng-merge] ŋ > n
+[id=fs-debucc] f|s > h
+[id=r-lateral] r > l</textarea>
+  </div>
+
+  <!-- Collapsible IPA & notation keyboard -->
+  <details class="ipa-kbd" id="ipa-kbd">
+    <summary>IPA &amp; rule-notation keyboard (inserts into last focused field)</summary>
+    <div class="ipa-grid" id="ipa-grid">
+      <div class="ipa-row">
+        <span class="ipa-label">notation</span>
+        <button type="button" class="sym" data-char=" > " title="rewrites as">&gt;</button>
+        <button type="button" class="sym" data-char=" / " title="in context">/</button>
+        <button type="button" class="sym" data-char="_" title="focus slot">_</button>
+        <button type="button" class="sym" data-char="#" title="word boundary">#</button>
+        <button type="button" class="sym" data-char="+" title="morpheme boundary">+</button>
+        <button type="button" class="sym" data-char="..." title="non-local skip">...</button>
+        <button type="button" class="sym" data-char=":null:" title="deletion / insertion">:null:</button>
+        <button type="button" class="sym" data-char="@1" title="back-reference">@1</button>
+        <button type="button" class="sym" data-char="_.coda" title="syllable coda">_.coda</button>
+        <button type="button" class="sym" data-char="_.open.stressed" title="open stressed syllable">_.open.stressed</button>
+        <button type="button" class="sym" data-char="[optional][prob=0.5] " title="optional law">[optional]</button>
+        <button type="button" class="sym" data-char="[block-morpheme] " title="block across +">[block-morpheme]</button>
+      </div>
+      <div class="ipa-row">
+        <span class="ipa-label">consonants</span>
+        <button type="button">p</button><button type="button">b</button><button type="button">t</button><button type="button">d</button>
+        <button type="button">k</button><button type="button">ɡ</button><button type="button">q</button><button type="button">ʔ</button>
+        <button type="button">ɸ</button><button type="button">β</button><button type="button">f</button><button type="button">v</button>
+        <button type="button">θ</button><button type="button">ð</button><button type="button">s</button><button type="button">z</button>
+        <button type="button">ʃ</button><button type="button">ʒ</button><button type="button">x</button><button type="button">ɣ</button>
+        <button type="button">χ</button><button type="button">h</button><button type="button">tʃ</button><button type="button">ts</button>
+        <button type="button">m</button><button type="button">n</button><button type="button">ɲ</button><button type="button">ŋ</button>
+        <button type="button">l</button><button type="button">r</button><button type="button">ɾ</button><button type="button">j</button><button type="button">w</button>
+      </div>
+      <div class="ipa-row">
+        <span class="ipa-label">vowels</span>
+        <button type="button">i</button><button type="button">y</button><button type="button">ɨ</button><button type="button">u</button>
+        <button type="button">e</button><button type="button">ø</button><button type="button">ə</button><button type="button">o</button>
+        <button type="button">ɛ</button><button type="button">ɔ</button><button type="button">a</button><button type="button">ɑ</button>
+        <button type="button">ˈ</button><button type="button">ː</button>
+        <button type="button" data-char="̃" title="nasalized">◌̃</button>
+        <button type="button" data-char="̌" title="rising tone">◌̌</button>
+        <button type="button" data-char="̂" title="falling tone">◌̂</button>
+        <button type="button">⁵⁵</button><button type="button">²¹</button>
+        <button type="button">h₁</button><button type="button">h₂</button><button type="button">h₃</button>
+      </div>
+    </div>
+  </details>
+
+  <!-- Tabs -->
+  <div class="tabs" id="tabs" role="tablist">
+    <button class="tab on" data-tab="derive" role="tab">Derive &amp; Distributions</button>
+    <button class="tab" data-tab="antecedents" role="tab">Antecedents &amp; Latents</button>
+    <button class="tab" data-tab="check" role="tab">Check &amp; Audit</button>
+    <button class="tab" data-tab="chronology" role="tab">Relative Chronology</button>
+    <button class="tab" data-tab="diagnose" role="tab">Diagnose &amp; Features</button>
+  </div>
+
+  <!-- 1. Derive & Probabilistic Distributions -->
+  <div class="tab-content" id="tab-derive">
+    <div class="tool-row">
+      <input id="der-form" type="text" value="k u t u" spellcheck="false" placeholder="space-separated proto-form, e.g. k u t u" aria-label="Proto-form">
+      <input id="der-tags" type="text" value="" spellcheck="false" placeholder="optional tags, e.g. literary, noun" aria-label="Morphological tags">
+      <button type="button" class="primary" id="btn-derive" disabled>Derive stages</button>
+      <button type="button" id="btn-derive-prob" disabled>Probabilistic distribution</button>
+    </div>
+    <div class="result" id="der-result"></div>
+
+    <div class="subpanel">
+      <h3>Uncertain prior distribution (<code>derive_dist</code>)</h3>
+      <p class="cascade-hint">One candidate proto-form per line, optionally followed by a tab and prior weight (e.g. <code>k a i&#9;0.5</code>).</p>
+      <textarea id="der-dist-input" rows="3" spellcheck="false">k a i	0.5
+t a p u	0.5</textarea>
+      <div class="tool-row">
+        <button type="button" id="btn-derive-dist" disabled>Propagate distribution</button>
+      </div>
+      <div class="result" id="der-dist-result"></div>
+    </div>
+  </div>
+
+  <!-- 2. Antecedents & Trace-Licensed Latents -->
+  <div class="tab-content" id="tab-antecedents" hidden>
+    <div class="tool-row">
+      <input id="ant-reflex" type="text" value="h a l a" spellcheck="false" placeholder="attested reflex, e.g. h a l a" aria-label="Attested reflex">
+      <input id="ant-tags" type="text" value="" spellcheck="false" placeholder="optional tags" aria-label="Tags">
+      <label>max latents <input id="ant-latents" type="number" min="0" max="4" value="0"></label>
+      <label>limit <input id="ant-limit" type="number" min="1" max="512" value="64"></label>
+      <button type="button" class="primary" id="btn-ant-prob" disabled>Posterior antecedents</button>
+    </div>
+    <div class="result" id="ant-result"></div>
+  </div>
+
+  <!-- 3. Check & Audit -->
+  <div class="tab-content" id="tab-check" hidden>
+    <div class="subpanel">
+      <h3>Single-form check (<code>gap = 0.55</code>)</h3>
+      <div class="tool-row">
+        <input id="chk-proto" type="text" value="t a ŋ a t a" spellcheck="false" placeholder="proto-form" aria-label="Proto-form">
+        <input id="chk-attested" type="text" value="k a n a k a" spellcheck="false" placeholder="attested reflex" aria-label="Attested reflex">
+        <input id="chk-tags" type="text" value="" spellcheck="false" placeholder="optional tags" aria-label="Tags">
+        <button type="button" class="primary" id="btn-check" disabled>Check</button>
+      </div>
+      <div class="result" id="chk-result"></div>
+    </div>
+
+    <div class="subpanel">
+      <h3>Cognate-set cascade audit</h3>
+      <p class="cascade-hint">One pair per line, tab-separated: <code>id&#9;proto&#9;attested</code> (or <code>proto&#9;attested</code>).</p>
+      <textarea id="aud-pairs" rows="6" spellcheck="false">eat	k a i	ʔ a i
+person	t a ŋ a t a	k a n a k a
+house	f a r e	h a l e
+wrong	s a r a	h a l a
+sky	r a ŋ i	l a n i
+eye	m a t a	m a k a
+sacred	t a p u	k a p u
+louse	k u t u	ʔ u k u</textarea>
+      <div class="tool-row">
+        <button type="button" class="primary" id="btn-audit" disabled>Audit cascade</button>
+      </div>
+      <div class="result" id="aud-result"></div>
+    </div>
+  </div>
+
+  <!-- 4. Relative Chronology -->
+  <div class="tab-content" id="tab-chronology" hidden>
+    <p class="cascade-hint">Evaluates orderings of the laws in the shared cascade editor against the tab-separated cognate table below (exhaustive up to 8 laws; seeded local search beyond).</p>
+    <textarea id="chr-pairs" rows="8" spellcheck="false">eat	k a i	ʔ a i
+person	t a ŋ a t a	k a n a k a
+house	f a r e	h a l e
+wrong	s a r a	h a l a
+sky	r a ŋ i	l a n i
+eye	m a t a	m a k a
+sacred	t a p u	k a p u
+louse	k u t u	ʔ u k u</textarea>
+    <div class="tool-row">
+      <button type="button" class="primary" id="btn-chron" disabled>Infer relative chronology</button>
+    </div>
+    <div class="result" id="chr-result"></div>
+  </div>
+
+  <!-- 5. Diagnose & Features -->
+  <div class="tab-content" id="tab-diagnose" hidden>
+    <div class="subpanel">
+      <h3>Rule naturalness, telescoping &amp; uncertainty diagnostics</h3>
+      <div class="preset-row">
+        <span class="preset-label">examples:</span>
+        <button type="button" class="preset-btn" data-diag="p > b / V _ V">p &gt; b / V _ V</button>
+        <button type="button" class="preset-btn" data-diag="k > tʃ / _ i">k &gt; tʃ / _ i</button>
+        <button type="button" class="preset-btn" data-diag="s > h / _ #">s &gt; h / _ #</button>
+        <button type="button" class="preset-btn" data-diag="k > s / _ i">k &gt; s / _ i (telescoped)</button>
+        <button type="button" class="preset-btn" data-diag="p > h">p &gt; h (telescoped)</button>
+        <button type="button" class="preset-btn" data-diag="v > p">v &gt; p (unnatural)</button>
+      </div>
+      <div class="tool-row">
+        <input id="diag-rule" type="text" value="k > s / _ i" spellcheck="false" placeholder="single sound-change rule" aria-label="Rule to diagnose">
+        <button type="button" class="primary" id="btn-diag" disabled>Diagnose rule</button>
+      </div>
+      <div class="result" id="diag-result"></div>
+    </div>
+
+    <div class="subpanel">
+      <h3>Segment features &amp; <code>merkmal</code> dissimilarity</h3>
+      <div class="tool-row">
+        <input id="feat-a" type="text" value="p" spellcheck="false" placeholder="segment A" aria-label="Segment A">
+        <input id="feat-b" type="text" value="b" spellcheck="false" placeholder="segment B (optional, for distance)" aria-label="Segment B">
+        <button type="button" id="btn-feat" disabled>Inspect &amp; compare</button>
+      </div>
+      <div class="result" id="feat-result"></div>
+    </div>
+  </div>
+
+</div>
+
+<script type="module" src="app.js"></script>
 </body>
 </html>

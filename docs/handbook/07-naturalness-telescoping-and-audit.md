@@ -402,12 +402,12 @@ step up to **`historia`**.
 
 *(Runtime note: `diagnose_rule` runs in C99, Python, the native CLI
 `alteruphono diagnose <rule> [--model <pack>]`, and WASM
-`alteruphono_diagnose_rule` [prior-only subset, no model pack]. Note also that
-Python `check()`/`audit()` and C99 `ap_induce` use alignment `GAP = 0.55`,
-whereas the native CLI `alteruphono check` and WASM `alteruphono_check`
-currently use `gap = 1.0`, which can change substitution-vs.-gap alignments;
-and Python `induce_laws(seed=...)` uses Python's RNG while C99 `ap_induce` uses
-SplitMix64 unless explicit held-out IDs are passed.)*
+`alteruphono_diagnose_rule` [prior-only subset, no model pack]. Python
+`check()`/`audit()`, C99 `ap_induce`, and WASM `alteruphono_check`/`audit`
+all align with `gap = 0.55`, whereas the native CLI `alteruphono check`
+currently defaults to `gap = 1.0`. Python `induce_laws(seed=...)` uses
+Python's RNG while C99 `ap_induce` uses SplitMix64 unless explicit held-out
+IDs are passed.)*
 
 ---
 

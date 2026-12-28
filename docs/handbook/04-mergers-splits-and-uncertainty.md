@@ -421,8 +421,8 @@ That single equation unifies the entire chapter:
 >    (Labov 1994), spelling pronunciations, and dialect borrowing can produce
 >    apparent reversals outside pure single-cascade phonology.
 
-*(Runtime note: `antecedents` and `allow_latents` run across C99, Python, and
-WASM; `antecedents_prob` and `derive_dist` run in C99 and Python;
+*(Runtime note: `antecedents`, `allow_latents`, `antecedents_prob`, and
+`derive_dist` run across C99, Python, and the browser WASM workbench;
 `reconstruct()` is a Python-only helper.)*
 
 ---

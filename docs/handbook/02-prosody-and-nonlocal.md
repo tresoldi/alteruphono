@@ -65,9 +65,9 @@ q > χ / _.coda
 
 *(Historical note: Mannheim 1991 traces colonial orthography and dialect
 geography to show that Cusco coda lenition spread gradually across places of
-articulation rather than as a single instantaneous mutation. Note also that the
-current browser WASM adapter does not yet expose a `max_onset` parameter, so
-`max_onset=1` cascades currently run in C99 and Python.)*
+articulation rather than as a single instantaneous mutation. In the browser
+WASM workbench, `max_onset=1` is enabled by writing `@max_onset 1` or
+`[max-onset=1]` at the top of the cascade.)*
 
 ```python
 from alteruphono.derivation import Cascade
