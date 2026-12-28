@@ -75,3 +75,14 @@ def test_diagnose_rule_with_change_model(tmp_path: Path) -> None:
     assert d1["has_empirical"] is True
     assert abs(d1["empirical_eta"] - (-1.5)) < 1e-9
     assert d1["naturalness_prob"] < d0["naturalness_prob"]
+
+    # Class context V _ V must map to representative vowel "a" (not "#"),
+    # matching ChangeModel.eta("p", "a", "a", ["b"]) when z:voice assimilation is active.
+    cms_pack = ROOT.parent / "cms" / "build" / "models" / "cms-empirical-v1.pack"
+    if cms_pack.exists():
+        cms_cm = ChangeModel(cms_pack)
+        d_pb = diagnose_rule("p > b / V _ V", model=cms_cm)
+        d_bp = diagnose_rule("b > p / V _ V", model=cms_cm)
+        eta_pb_direct = cms_cm.eta("p", "a", "a", ["b"])[0]
+        assert abs(d_pb["empirical_eta"] - eta_pb_direct) < 1e-9
+        assert d_pb["empirical_eta"] > d_bp["empirical_eta"]

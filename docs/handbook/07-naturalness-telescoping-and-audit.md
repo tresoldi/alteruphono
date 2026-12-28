@@ -322,7 +322,9 @@ establish simultaneously:
 >      generic prior (`P = 0.731` with context, `0.634` without);
 >    - With `model=cm`, empirical scoring applies only to concrete
 >      substitutions and deletions (`logit += 0.35 * empirical_eta`, where
->      class contexts like `V` fall back to `"#"`). Note that `empirical_eta`
+>      class contexts like `V`, `C`, `N`, `F` map to canonical exemplars `a`,
+>      `t`, `n`, `s` so intervocalic and consonantal asymmetries are
+>      preserved). Note that `empirical_eta`
 >      is a multinomial change-rate log-odds relative to retention (`x > x`),
 >      not a binary Bayes factor.
 > 2. **Placement scores & ties in `induce_laws()`:** When `place=True`, read

@@ -167,9 +167,32 @@ static const char *ctx_seg_name(const ap_context *ctx, const api_tok *t)
     if (t == NULL) return "#";
     if (t->kind == API_TOK_BOUNDARY) return "#";
     c = first_concrete_tok(t);
-    if (c != NULL && c->kind == API_TOK_SEGMENT && c->seg != AP_SEG_BOUNDARY
-        && !api_seg(ctx, c->seg)->partial) {
-        return api_seg(ctx, c->seg)->grapheme;
+    if (c != NULL && c->kind == API_TOK_SEGMENT && c->seg != AP_SEG_BOUNDARY) {
+        const ap_segment *si = api_seg(ctx, c->seg);
+        if (!si->partial) {
+            return si->grapheme;
+        }
+        /* Map common phonological class contexts to canonical representative
+         * segments so empirical ap_model_eta captures intervocalic/consonantal
+         * conditioning rather than collapsing class contexts to "#". */
+        if (strcmp(si->grapheme, "V") == 0 || strcmp(si->grapheme, "VL") == 0) return "a";
+        if (strcmp(si->grapheme, "VN") == 0) return "a\xcc\x83";
+        if (strcmp(si->grapheme, "C") == 0 || strcmp(si->grapheme, "S") == 0
+            || strcmp(si->grapheme, "SVL") == 0) return "t";
+        if (strcmp(si->grapheme, "SV") == 0) return "d";
+        if (strcmp(si->grapheme, "N") == 0) return "n";
+        if (strcmp(si->grapheme, "F") == 0) return "s";
+        if (strcmp(si->grapheme, "L") == 0) return "l";
+        if (strcmp(si->grapheme, "R") == 0) return "r";
+        if (strcmp(si->grapheme, "K") == 0) return "k";
+        if (strcmp(si->grapheme, "H") == 0) return "h";
+        {
+            diag_flags f;
+            inspect_seg_flags(ctx, c->seg, &f);
+            if (f.vowel) return "a";
+            if (f.manner == 2) return f.voiced ? "z" : "s";
+            if (f.consonant) return f.voiced ? "d" : "t";
+        }
     }
     return "#";
 }
