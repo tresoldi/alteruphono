@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: >-
+  If you use alteruphono, please cite it as below, and also cite merkmal
+  (and CLTS) for the underlying phonological feature representation.
+title: "alteruphono: forward, backward, and probabilistic sound-change modelling for historical linguistics"
+type: software
+authors:
+  - family-names: Tresoldi
+    given-names: Tiago
+    affiliation: Uppsala University
+    email: tiago.tresoldi@lingfil.uu.se
+version: 2.0.0
+date-released: "2026-12-28"
+repository-code: "https://github.com/tresoldi/alteruphono"
+license:
+  - MIT
+  - CC-BY-4.0
+keywords:
+  - historical linguistics
+  - sound change
+  - comparative method
+  - phonology
+  - relative chronology
+  - probabilistic modelling
+  - IPA
+  - WebAssembly

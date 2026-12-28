@@ -49,6 +49,10 @@ def main() -> int:
             found("r/DESCRIPTION", r"^Version: (\S+)$"),
             rf"^{re.escape(ref)}(?:\.\d+)?$",
         ),
+        "CITATION.cff": (
+            found("CITATION.cff", r"^version:\s*\"?([^\"\s]+)\"?$"),
+            rf"^{re.escape(ref)}$",
+        ),
     }
 
     r_hdr = ROOT / "r" / "src" / "alteruphono" / "include" / "alteruphono.h"

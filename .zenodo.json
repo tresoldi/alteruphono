@@ -1,0 +1,24 @@
+{
+  "upload_type": "software",
+  "title": "alteruphono: forward, backward, and probabilistic sound-change modelling for historical linguistics",
+  "creators": [
+    {
+      "name": "Tresoldi, Tiago",
+      "affiliation": "Uppsala University"
+    }
+  ],
+  "description": "Standalone C99 library, CLI, and Python, R, and WebAssembly bindings for formalizing, applying, inverting, auditing, and probabilistically propagating phonological sound-change cascades over merkmal feature systems. Supports feature-based and prosodic/non-local rules, trace-licensed backward recovery of vanished segments and morpheme boundaries, optional/sporadic probabilistic cascades with Shannon entropy reporting, relative chronology inference, law induction from residue, and rule naturalness and telescoping diagnostics with optional empirical change-rate models. Combined SPDX license expression: MIT AND CC-BY-4.0 (code is MIT; bundled merkmal descriptive tables and CLTS-derived data are CC-BY-4.0).",
+  "access_right": "open",
+  "license": "mit",
+  "notes": "Combined SPDX expression: MIT AND CC-BY-4.0. Source code is MIT (see LICENSE); built against merkmal's cc-by data profile (CC-BY-4.0, derived from CLTS).",
+  "keywords": [
+    "historical linguistics",
+    "sound change",
+    "comparative method",
+    "phonology",
+    "relative chronology",
+    "probabilistic modelling",
+    "IPA",
+    "WebAssembly"
+  ]
+}
